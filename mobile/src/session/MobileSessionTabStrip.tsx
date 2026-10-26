@@ -60,9 +60,7 @@ export function MobileSessionTabStrip({
     visibleTabs,
     terminals
   } = controller
-  console.log('DBG strip 1')
   const tabBarKeepsKeyboard = useKeyboardPersistingTaps('handled')
-  console.log('DBG strip 2')
   const lastTabTapRef = useRef<{ id: string; at: number } | null>(null)
   const now = useNow(60_000)
   const tabStates = useMemo(() => {
@@ -92,9 +90,7 @@ export function MobileSessionTabStrip({
         : next
     )
   }
-  console.log('DBG strip 3')
   const leftHint = resolveTabStripEdgeHint(hiddenTabs.left, tabStates)
-  console.log('DBG strip 4')
   const rightHint = resolveTabStripEdgeHint(hiddenTabs.right, tabStates)
   const pressTab = useCallback(
     (t: (typeof visibleTabs)[number]) => {

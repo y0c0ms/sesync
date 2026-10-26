@@ -69,9 +69,7 @@ export function MobileSessionCommandDock({ controller }: { controller: MobileSes
     activeBrowserTab,
     keyboardLift
   } = controller
-  console.log('DBG dock 1')
   const accessoryBarKeepsKeyboard = useKeyboardPersistingTaps('always')
-  console.log('DBG dock 2')
   return (
     !activeMarkdownTab &&
     !activeFileTab &&
