@@ -1,33 +1,21 @@
 import Constants from 'expo-constants'
 import * as Linking from 'expo-linking'
 import { useSyncExternalStore } from 'react'
-import { AppState, Platform } from 'react-native'
+import { AppState } from 'react-native'
 import {
   loadAppUpdatePreferences,
   saveAppUpdateCheck,
   saveDismissedAppUpdateVersion
 } from '../storage/app-update-preferences'
-import { appStoreUpdateSource } from './app-store-update-source'
 import { createAppUpdateChecker, type AppUpdateState } from './app-update-checker'
-import type { AppUpdateSource } from './app-update-source'
-import { githubReleaseUpdateSource } from './github-release-update-source'
 
 // expoConfig is embedded binary manifest because app does not use expo-updates; SDK 55 removed nativeAppVersion. Revisit version source if adopting OTA updates.
 export const installedAppVersion: string | null = Constants.expoConfig?.version ?? null
 
-/** The channel that installed this binary. */
-function resolveAppUpdateSource(): AppUpdateSource | null {
-  if (Platform.OS === 'android') {
-    return githubReleaseUpdateSource
-  }
-  if (Platform.OS === 'ios') {
-    return appStoreUpdateSource
-  }
-  return null
-}
-
+// Agent Hub has no update channel: the upstream GitHub-release and App Store lookups are removed. With no source the
+// checker never requests anything, so no update endpoint is contacted.
 export const appUpdateChecker = createAppUpdateChecker({
-  source: resolveAppUpdateSource(),
+  source: null,
   installedVersion: installedAppVersion,
   now: () => Date.now(),
   setTimer: (run, delayMs) => setTimeout(run, delayMs),

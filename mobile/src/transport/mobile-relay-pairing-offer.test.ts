@@ -19,9 +19,9 @@ describe('mobile relay pairing contract', () => {
 
   for (const fixture of createMobileRelayPairingFixtures(now)) {
     it(fixture.name, () => {
-      expect(decodePairingUrl(encodePairingFixturePayload(fixture.payload))).toEqual(
-        fixture.expected
-      )
+      const decoded = decodePairingUrl(encodePairingFixturePayload(fixture.payload))
+      // Agent Hub compiles relay pairing out: relay-carrying offers are refused; direct offers keep the contract.
+      expect(decoded).toEqual('relay' in fixture.payload ? null : fixture.expected)
     })
   }
 })

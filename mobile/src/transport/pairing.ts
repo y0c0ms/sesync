@@ -22,7 +22,7 @@ export function extractPairingCodeFromUrl(url: string): string | null {
     return null
   }
   const trimmed = url.trim()
-  const match = /^orca:\/\/([^/?#]*)([^?#]*)?/i.exec(trimmed)
+  const match = /^(?:orca|agenthub):\/\/([^/?#]*)([^?#]*)?/i.exec(trimmed)
   if (!match) {
     return null
   }
@@ -58,7 +58,7 @@ export function parsePairingCode(input: string): PairingOffer | null {
     return null
   }
   try {
-    if (/^orca:\/\//i.test(trimmed)) {
+    if (/^(?:orca|agenthub):\/\//i.test(trimmed)) {
       return decodePairingUrl(trimmed)
     }
     return decodePairingBase64(trimmed)
@@ -70,5 +70,10 @@ export function parsePairingCode(input: string): PairingOffer | null {
 function decodePairingBase64(base64url: string): PairingOffer {
   // Restore desktop-stripped QR padding for runtimes that reject unpadded atob input.
   const json = atob(normalizePairingBase64(base64url))
-  return PairingOfferSchema.parse(JSON.parse(json))
+  const offer = PairingOfferSchema.parse(JSON.parse(json))
+  // Relay (cloud director/cell) pairing is off in this build: only direct offers are accepted.
+  if (offer.relay) {
+    throw new Error('relay pairing is disabled in this build')
+  }
+  return offer
 }

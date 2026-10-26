@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   boundConnectionDiagnosticsReport,
   submitConnectionDiagnostics
@@ -35,32 +35,13 @@ describe('submitConnectionDiagnostics', () => {
     expect(boundConnectionDiagnosticsReport(input, limit)).toBe(expected)
   })
 
-  it('sends a bounded report through the diagnostics lane', async () => {
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }))
-    const result = await submitConnectionDiagnostics(
-      { report: 'x'.repeat(100_000), appVersion: '0.0.47', platform: 'android 36' },
-      fetchImpl
-    )
-
-    expect(result).toEqual({ ok: true })
-    expect(fetchImpl).toHaveBeenCalledWith(
-      'https://www.onorca.dev/v1/feedback',
-      expect.objectContaining({ method: 'POST' })
-    )
-    const request = fetchImpl.mock.calls[0]?.[1]
-    const body = JSON.parse(String(request?.body)) as { feedback: string; submissionType: string }
-    expect(body.submissionType).toBe('connection_diagnostics')
-    expect(new TextEncoder().encode(body.feedback).byteLength).toBeLessThanOrEqual(64 * 1024)
-  })
-
-  it('returns a safe failure for a rejected response', async () => {
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 503 }))
-    await expect(
-      submitConnectionDiagnostics(
-        { report: 'report', appVersion: '0.0.47', platform: 'android' },
-        fetchImpl
-      )
-    ).resolves.toEqual({ ok: false, error: 'status 503' })
+  it('refuses the upload: the report never leaves the device', async () => {
+    const result = await submitConnectionDiagnostics({
+      report: 'report',
+      appVersion: '0.0.59',
+      platform: 'android'
+    })
+    expect(result).toEqual({ ok: false, error: 'report upload is disabled in this build' })
   })
 
   it('preserves the newest complete events when bounding a UTF-8 report', () => {

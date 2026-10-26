@@ -1,7 +1,7 @@
 import { clampUtf8TextPrefix } from '../../../src/shared/utf8-byte-limits'
 
-const CONNECTION_DIAGNOSTICS_ENDPOINT = 'https://www.onorca.dev/v1/feedback'
-const SUBMISSION_TIMEOUT_MS = 10_000
+// Report upload is disabled in Agent Hub: no diagnostics leave the device. The endpoint of the upstream build was
+// https://www.onorca.dev/v1/feedback and has been removed.
 const MAX_SUBMISSION_BYTES = 64 * 1024
 
 export type ConnectionDiagnosticsSubmission = {
@@ -12,43 +12,11 @@ export type ConnectionDiagnosticsSubmission = {
 
 export type ConnectionDiagnosticsSubmissionResult = { ok: true } | { ok: false; error: string }
 
-/** Sends only the already-redacted, bounded report after an explicit user tap. */
+/** Refuses the upload: the report is never sent off the device in this build. */
 export async function submitConnectionDiagnostics(
-  submission: ConnectionDiagnosticsSubmission,
-  fetchImpl: (url: string, init: RequestInit) => Promise<Response> = fetch
+  _submission: ConnectionDiagnosticsSubmission
 ): Promise<ConnectionDiagnosticsSubmissionResult> {
-  const report = boundConnectionDiagnosticsReport(submission.report)
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), SUBMISSION_TIMEOUT_MS)
-  try {
-    const response = await fetchImpl(CONNECTION_DIAGNOSTICS_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        feedback: report,
-        submissionType: 'connection_diagnostics',
-        githubLogin: null,
-        githubEmail: null,
-        appVersion: submission.appVersion,
-        platform: `mobile-${submission.platform}`,
-        osRelease: 'unknown',
-        arch: 'unknown'
-      }),
-      signal: controller.signal
-    })
-    return response.ok ? { ok: true } : { ok: false, error: `status ${response.status}` }
-  } catch (error) {
-    return {
-      ok: false,
-      error: controller.signal.aborted
-        ? 'request timed out'
-        : error instanceof Error
-          ? error.message
-          : 'request failed'
-    }
-  } finally {
-    clearTimeout(timeout)
-  }
+  return { ok: false, error: 'report upload is disabled in this build' }
 }
 
 export function boundConnectionDiagnosticsReport(
