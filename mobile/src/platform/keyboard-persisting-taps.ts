@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react'
+import { Platform } from 'react-native'
 
 export type KeyboardPersistingTaps = 'always' | 'handled'
 
@@ -40,15 +41,13 @@ export function keepTextFocusThroughTaps(
 
 export function useKeyboardPersistingTaps(mode: KeyboardPersistingTaps) {
   const releaseRef = useRef<(() => void) | null>(null)
-  return useCallback(
+  const attach = useCallback(
     (node: unknown) => {
       releaseRef.current?.()
-      // Native views are not DOM nodes and HTMLElement does not exist there; the ref attaches only on web.
-      releaseRef.current =
-        typeof HTMLElement !== 'undefined' && node instanceof HTMLElement
-          ? keepTextFocusThroughTaps(node, mode)
-          : null
+      releaseRef.current = node instanceof HTMLElement ? keepTextFocusThroughTaps(node, mode) : null
     },
     [mode]
   )
+  // Native views have no DOM listeners to attach; the ref is only meaningful on web.
+  return Platform.OS === 'web' ? attach : undefined
 }
