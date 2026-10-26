@@ -69,9 +69,7 @@ export function MobileSessionCommandDock({ controller }: { controller: MobileSes
     activeBrowserTab,
     keyboardLift
   } = controller
-  if (globalThis.__DBG_A) throw new Error('DBG-A')
   const accessoryBarKeepsKeyboard = useKeyboardPersistingTaps('always')
-  throw new Error('DBG-B')
   return (
     !activeMarkdownTab &&
     !activeFileTab &&
@@ -84,7 +82,8 @@ export function MobileSessionCommandDock({ controller }: { controller: MobileSes
         ]}
       >
         {}
-        <View ref={accessoryBarKeepsKeyboard} style={styles.accessoryBar}>
+        <View style={styles.accessoryBar}>{null}</View>
+        <View style={styles.accessoryBar}>
           {/* Why: fixed keyboard escape hatch; outside ScrollView + shortcut path so it can't scroll away or be hidden (#5106). */}
           {keyboardLift > 0 && (
             <Pressable
