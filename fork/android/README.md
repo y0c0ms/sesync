@@ -56,7 +56,7 @@ appeared in the source at `d5b2e2c2`, the upstream import.
 
 | Surface | Before | Change |
 |---|---|---|
-| Firebase / FCM client config | `mobile/google-services.json` (project `onorca-cloud`, Stably Firebase API key), `googleServicesFile` in `app.json` | File deleted and the `app.json` entry removed. The APK carries no `google-services` entry and no Firebase resource values (checked by `build.sh`). |
+| Firebase / FCM client config | `mobile/google-services.json` (project `onorca-cloud`, Stably Firebase API key), `googleServicesFile` in `app.json` | File deleted and the `app.json` entry removed. The APK has no `google-services` entry and no Firebase project resource values (checked by `build.sh`). Firebase library metadata (`firebase-*.properties`) remains as a transitive dependency; with no project config, no FCM registration can succeed. |
 | Remote push tokens | `expo-notifications` APNs/FCM token minting; gateway `push.onorca.dev` (desktop side) | `src/notifications/push-token.ts`: `getDevicePushToken()` returns `null`, the listener is a no-op. Local notifications are untouched and need nothing cloud. |
 | App self-update | GitHub REST `https://api.github.com/repos/stablyai/orca` (Android) and iTunes lookup `https://itunes.apple.com/lookup?bundleId=com.stably.orca.mobile` (iOS) | Both source modules and their fixtures are deleted. `src/app-update/app-update-runtime.ts` passes `source: null`, so the checker never requests anything. |
 | Connection-diagnostics upload | `https://www.onorca.dev/v1/feedback` | `src/diagnostics/connection-diagnostics-submission.ts`: the endpoint is removed; `submitConnectionDiagnostics` returns `{ ok: false, error: 'report upload is disabled in this build' }` without a request. |
@@ -73,7 +73,7 @@ These are static links or non-Stably endpoints. The app code does not request th
 - `https://www.onorca.dev/...` and `https://onorca.dev` in the iOS podspecs (`mobile/modules/*/ios/*.podspec`). Not part of the Android APK.
 
 `build.sh` refuses to produce an APK whose Hermes bundle contains any removed endpoint (the `REMOVED_HOSTS` list in
-`build.sh`). The probe in the bundle is a byte grep on the compiled Hermes bytecode, which keeps string literals.
+`build.sh`). The check is a byte grep: Hermes bytecode keeps string literals, so a removed URL in the code is visible.
 
 ## Signing
 
