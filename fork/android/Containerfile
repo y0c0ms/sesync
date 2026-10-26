@@ -1,0 +1,73 @@
+# Build environment for the Agent Hub Android release APK. Used only by fork/android/build.sh.
+#
+# Everything the build needs is in this image, pinned: the base image by digest, Node and pnpm by sha256/sha512, and the
+# Android command-line tools by sha256. The Android SDK packages are fetched by sdkmanager at image build time.
+# Bookworm, not trixie: trixie ships no openjdk-17 package and React Native 0.83 builds with JDK 17.
+FROM docker.io/library/debian:bookworm-slim@sha256:ec31d744f83f4a73447ba045aaab9409997efe5cc706eca4890c1be36cc1606a
+
+ARG NODE_VERSION=24.22.1
+# v24.22.1/SHASUMS256.txt, node-v24.22.1-linux-x64.tar.xz (root package.json engines: node 24)
+ARG NODE_SHA256=6c172a9ab6718f7b801fb5a7bd486af2ee5e32758086a04b84fcce2aa77095e6
+# mobile is pnpm-managed; the version and sha512 are the root package.json packageManager field.
+ARG PNPM_VERSION=12.14.0
+ARG PNPM_SHA512=c18ba6d87993d3d164cb5e8948f32b2c06ee854487e06cd8d86781342fb3e5bb4634367034711e86802baa9c37bea906ce1929ad08d70884c97d801df13389a6
+# dl.google.com commandlinetools-linux-<build>_latest.zip
+ARG CMDLINE_TOOLS_BUILD=13114758
+ARG CMDLINE_TOOLS_SHA256=7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee
+# platforms and build-tools cover the compile SDKs Expo 55 can select. The two NDKs are the app's (27.1, Expo's
+# default) and the one AGP 8.x picks for modules that name none (27.0). cmake is what the native modules build with.
+ARG ANDROID_PACKAGES="platforms;android-35 platforms;android-36 build-tools;35.0.0 build-tools;36.0.0 ndk;27.1.12297006 ndk;27.0.12077973 cmake;3.22.1"
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    ANDROID_HOME=/opt/android-sdk \
+    ANDROID_SDK_ROOT=/opt/android-sdk \
+    JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
+    PATH=/opt/node/bin:/opt/pnpm:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:$PATH
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      curl \
+      git \
+      gcc \
+      bzip2 \
+      lbzip2 \
+      g++ \
+      make \
+      openjdk-17-jdk-headless \
+      pkg-config \
+      python3 \
+      unzip \
+      xz-utils \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN set -eux; \
+    curl -fsSL --retry 3 -o /tmp/node.txz "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz"; \
+    echo "${NODE_SHA256}  /tmp/node.txz" | sha256sum -c -; \
+    mkdir -p /opt/node; \
+    tar -xJf /tmp/node.txz -C /opt/node --strip-components=1; \
+    rm /tmp/node.txz; \
+    node -v | grep -qx "v${NODE_VERSION}"
+
+RUN set -eux; \
+    curl -fsSL --retry 3 -o /tmp/pnpm.tgz "https://registry.yarnpkg.com/pnpm/-/pnpm-${PNPM_VERSION}.tgz"; \
+    echo "${PNPM_SHA512}  /tmp/pnpm.tgz" | sha512sum -c -; \
+    mkdir -p /opt/pnpm; \
+    tar -xzf /tmp/pnpm.tgz -C /opt/pnpm --strip-components=1; \
+    rm /tmp/pnpm.tgz; \
+    chmod 0755 /opt/pnpm/pnpm; \
+    /opt/pnpm/pnpm --version | grep -qx "${PNPM_VERSION}"
+
+RUN set -eux; \
+    curl -fsSL --retry 3 -o /tmp/cmdline-tools.zip "https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS_BUILD}_latest.zip"; \
+    echo "${CMDLINE_TOOLS_SHA256}  /tmp/cmdline-tools.zip" | sha256sum -c -; \
+    mkdir -p "${ANDROID_HOME}/cmdline-tools"; \
+    unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools-unpack; \
+    mv /tmp/cmdline-tools-unpack/cmdline-tools "${ANDROID_HOME}/cmdline-tools/latest"; \
+    rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-tools-unpack
+
+# sdkmanager exits with SIGPIPE once it has read enough "y" answers, so its status is not checked here.
+# The package install below fails if any license is still unaccepted.
+RUN set -eux; \
+    yes 2>/dev/null | sdkmanager --sdk_root="${ANDROID_HOME}" --licenses >/dev/null || true; \
+    sdkmanager --sdk_root="${ANDROID_HOME}" ${ANDROID_PACKAGES}

@@ -1,0 +1,38 @@
+// Release signing for the Agent Hub Android app. fork/android/build.sh passes this file to Gradle with `-I`; the app's
+// own build.gradle is not edited. Inputs come from the environment:
+//   AGENTHUB_KEYSTORE           PKCS12 keystore path
+//   AGENTHUB_KEY_ALIAS          key alias
+//   AGENTHUB_KEYSTORE_PASSWORD  store and key password (PKCS12 keeps the two equal)
+//
+// Runs in afterEvaluate, after the app's build.gradle has set buildTypes.release, so the release variant is signed
+// with this config. A missing input fails the build rather than producing an unsigned or debug-signed APK.
+allprojects {
+    afterEvaluate { project ->
+        if (project.name != 'app' || !project.plugins.hasPlugin('com.android.application')) {
+            return
+        }
+        def keystore = System.getenv('AGENTHUB_KEYSTORE')
+        def alias = System.getenv('AGENTHUB_KEY_ALIAS')
+        def password = System.getenv('AGENTHUB_KEYSTORE_PASSWORD')
+        if (!keystore || !alias || !password) {
+            throw new GradleException(
+                'agent-hub release signing: AGENTHUB_KEYSTORE, AGENTHUB_KEY_ALIAS and AGENTHUB_KEYSTORE_PASSWORD must be set')
+        }
+        project.android {
+            signingConfigs {
+                release {
+                    storeFile = new File(keystore)
+                    storeType = 'PKCS12'
+                    storePassword = password
+                    keyAlias = alias
+                    keyPassword = password
+                }
+            }
+            buildTypes {
+                release {
+                    signingConfig = project.android.signingConfigs.release
+                }
+            }
+        }
+    }
+}
