@@ -16,7 +16,7 @@ const bridge = vi.hoisted(() => {
 })
 
 vi.mock('../transport/client-context.web', () => ({
-  usePageBridgeClient: () => ({
+  usePageBridgeClientIfPresent: () => ({
     getShellSession: () => ({ route: bridge.route }),
     onRouteUpdate: (listener: RouteUpdateListener) => {
       bridge.listeners.push(listener)

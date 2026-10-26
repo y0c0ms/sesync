@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 // RN Web ignores keyboardShouldPersistTaps; focusable Pressables take mousedown focus and close the IME.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
+
 import { keepTextFocusThroughTaps } from './keyboard-persisting-taps'
 
 function plant() {
