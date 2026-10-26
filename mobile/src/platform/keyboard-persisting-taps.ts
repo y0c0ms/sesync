@@ -42,9 +42,7 @@ export function useKeyboardPersistingTaps(mode: KeyboardPersistingTaps) {
   const releaseRef = useRef<(() => void) | null>(null)
   return useCallback(
     (node: unknown) => {
-      console.log('DBG kbtaps enter', typeof releaseRef.current, typeof HTMLElement, node === null)
       releaseRef.current?.()
-      console.log('DBG kbtaps released')
       // Native views are not DOM nodes and HTMLElement does not exist there; the ref attaches only on web.
       releaseRef.current =
         typeof HTMLElement !== 'undefined' && node instanceof HTMLElement
