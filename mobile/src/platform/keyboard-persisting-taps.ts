@@ -43,7 +43,11 @@ export function useKeyboardPersistingTaps(mode: KeyboardPersistingTaps) {
   return useCallback(
     (node: unknown) => {
       releaseRef.current?.()
-      releaseRef.current = node instanceof HTMLElement ? keepTextFocusThroughTaps(node, mode) : null
+      // Native views are not DOM nodes and HTMLElement does not exist there; the ref attaches only on web.
+      releaseRef.current =
+        typeof HTMLElement !== 'undefined' && node instanceof HTMLElement
+          ? keepTextFocusThroughTaps(node, mode)
+          : null
     },
     [mode]
   )
