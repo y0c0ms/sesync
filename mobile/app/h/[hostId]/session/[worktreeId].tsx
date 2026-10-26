@@ -12,10 +12,21 @@ import {
 } from '../../../../src/mobile-web-shell/shell-screen-route'
 import { MobileWebShellScreen } from '../../../../src/mobile-web-shell/MobileWebShellScreen'
 import { PageRouteUnavailableScreen } from '../../../../src/mobile-web-shell/PageRouteUnavailableScreen'
+import { MobileSessionRouteScreen } from '../../../../src/session/MobileSessionRouteScreen'
+import { hostRouteRenderer } from '../../../../src/agent-hub/native-host-routes'
+
+// Agent Hub: native session surface (terminal tabs + stream + send) over the phase-1 RPCs; the web-bundle shell is not required.
+// Upstream shell path below stays selectable via hostRouteRenderer.
+export default withWorkspaceRoute(function MobileSessionScreen() {
+  if (hostRouteRenderer() === 'native') {
+    return <MobileSessionRouteScreen />
+  }
+  return <WebShellSessionScreen />
+})
 
 // paneKey selects a tab within the current session, not a new identity; remounting on it reloads the page and loses repeated taps.
 // Deliver it as a route update via repeated init only to supporting pages, then clear the native param so later init cannot replay it (ruling 33.1).
-export default withWorkspaceRoute(function MobileSessionScreen() {
+function WebShellSessionScreen() {
   // Use firstParam for every query key; encoding String(array) could create a valid segment naming a nonexistent workspace.
   const params = useLocalSearchParams<{
     hostId?: string | string[]
@@ -72,4 +83,4 @@ export default withWorkspaceRoute(function MobileSessionScreen() {
       onRouteParamClear={erasePaneKey}
     />
   )
-})
+}
