@@ -14,6 +14,12 @@ const dependencies = vi.hoisted((): RouteDependencies => ({
   refusals: 0
 }))
 
+// These tests cover the web-bundle shell path, which the fork now selects only when hostRouteRenderer is 'web-shell'.
+// The native screens are stubbed so their module graphs (native-only) do not load in this environment.
+vi.mock('../agent-hub/native-host-routes', () => ({ hostRouteRenderer: () => 'web-shell' }))
+vi.mock('../host-screen/HostScreen', () => ({ HostScreen: () => null }))
+vi.mock('../session/MobileSessionRouteScreen', () => ({ MobileSessionRouteScreen: () => null }))
+
 vi.mock('@react-native-async-storage/async-storage', () => ({
   default: { getItem: async () => null, setItem: async () => {} }
 }))
