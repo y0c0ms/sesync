@@ -20,7 +20,9 @@ export function useTerminalTextFieldSubmitBinding(
 
   return useCallback(
     (node: TextInput | null): void => {
+      console.log('DBG field enter', node === null)
       fieldRef.current = node
+      console.log('DBG field set')
       unbindRef.current?.()
       unbindRef.current = node
         ? bindTerminalTextFieldSubmit(
