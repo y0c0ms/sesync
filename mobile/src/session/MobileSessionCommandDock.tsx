@@ -69,7 +69,9 @@ export function MobileSessionCommandDock({ controller }: { controller: MobileSes
     activeBrowserTab,
     keyboardLift
   } = controller
+  if (globalThis.__DBG_A) throw new Error('DBG-A')
   const accessoryBarKeepsKeyboard = useKeyboardPersistingTaps('always')
+  throw new Error('DBG-B')
   return (
     !activeMarkdownTab &&
     !activeFileTab &&

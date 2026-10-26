@@ -40,9 +40,11 @@ export function keepTextFocusThroughTaps(
 
 export function useKeyboardPersistingTaps(mode: KeyboardPersistingTaps) {
   const releaseRef = useRef<(() => void) | null>(null)
-  const attach = useCallback(
+  return useCallback(
     (node: unknown) => {
+      console.log('DBG kbtaps enter', typeof releaseRef.current, typeof HTMLElement, node === null)
       releaseRef.current?.()
+      console.log('DBG kbtaps released')
       // Native views are not DOM nodes and HTMLElement does not exist there; the ref attaches only on web.
       releaseRef.current =
         typeof HTMLElement !== 'undefined' && node instanceof HTMLElement
@@ -51,6 +53,4 @@ export function useKeyboardPersistingTaps(mode: KeyboardPersistingTaps) {
     },
     [mode]
   )
-  // Native views take no DOM listeners: pass no ref at all there.
-  return typeof HTMLElement === 'undefined' ? undefined : attach
 }
