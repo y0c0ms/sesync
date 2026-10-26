@@ -31,13 +31,16 @@ CRED_KEYSTORE_NAME=agenthub-android-keystore-file                             # 
 CRED_KEYSTORE_FILE=/opt/homelab-creds/agenthub-android-keystore-file.cred
 CONTAINER_KEYSTORE=/run/agenthub/release.p12
 GRADLE_JVM_ARGS="-Xmx6144m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
-BUILD_ARCHS="${AGENTHUB_ANDROID_ARCHS:-arm64-v8a}"
+# The host passes BUILD_ARCHS into the container (-e BUILD_ARCHS); keep it there instead of re-reading the
+# host-only AGENTHUB_ANDROID_ARCHS, which the container does not receive.
+BUILD_ARCHS="${BUILD_ARCHS:-${AGENTHUB_ANDROID_ARCHS:-arm64-v8a}}"
 
 CACHE="${AGENTHUB_ANDROID_CACHE:-$HOME/.cache/agenthub-android}"
 KEY_DIR="${AGENTHUB_ANDROID_KEY_DIR:-$HOME/.config/agenthub-android}"
 KEYSTORE="$KEY_DIR/agenthub-release.p12"
 BUILD_TOOLS="${ANDROID_BUILD_TOOLS:-$HOME/Android/Sdk/build-tools/35.0.0}"
-OUT_DIR="$CACHE/dist/android"
+# One output directory per ABI set, so an emulator build never replaces the phone APK.
+if [[ "$BUILD_ARCHS" == "arm64-v8a" ]]; then OUT_DIR="$CACHE/dist/android"; else OUT_DIR="$CACHE/dist/android-${BUILD_ARCHS//,/-}"; fi
 
 # Hostnames of Stably's cloud services and the update/feedback endpoints this build removed. None may appear in the
 # Hermes bundle. Pre-removal sources are listed in fork/android/README.md.
