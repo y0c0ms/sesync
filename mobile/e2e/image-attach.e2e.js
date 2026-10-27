@@ -141,20 +141,32 @@ async function waitForAppResumed(timeoutMs = RESUME_TIMEOUT_MS) {
   }
 }
 
-// The chat view does not draw the omp pane, so OCR cannot see the path. Read the pane through herdr's CLI with the
-// fixture's sandboxed HOME (the one backend.sh starts herdr with).
-function paneText() {
+// The chat view does not draw the omp pane, so OCR cannot see the path. herdr is run with the fixture's sandboxed
+// HOME only: the spec's own environment may point at an operator's herdr socket, which must never be read or driven.
+function paneEnv() {
   const home = `${requireEnv('E2E_STATE_DIR')}/home`
-  const env = {
-    ...process.env,
+  return {
+    PATH: process.env.PATH,
     HOME: home,
     XDG_CONFIG_HOME: `${home}/.config`,
     XDG_DATA_HOME: `${home}/.local/share`,
     XDG_STATE_HOME: `${home}/.local/state`,
     XDG_CACHE_HOME: `${home}/.cache`
   }
-  const panes = JSON.parse(execSync('herdr pane list', { env, encoding: 'utf8' })).result.panes
-  return execSync(`herdr pane read ${panes[0].pane_id}`, { env, encoding: 'utf8' })
+}
+
+function paneId() {
+  const panes = JSON.parse(execSync('herdr pane list', { env: paneEnv(), encoding: 'utf8' })).result.panes
+  return panes[0].pane_id
+}
+
+function paneText() {
+  return execSync(`herdr pane read ${paneId()}`, { env: paneEnv(), encoding: 'utf8' })
+}
+
+// The attachment-only send leaves the pasted path in the omp input; clear it so later specs start from an empty prompt.
+function clearPaneInput() {
+  execSync(`herdr pane send-keys ${paneId()} ctrl+u`, { env: paneEnv(), encoding: 'utf8' })
 }
 
 async function waitForPanePath(timeoutMs) {
@@ -184,6 +196,7 @@ describe('image attach', () => {
     // The picker keeps the app's Fabric timer running, so Detox never sees the app idle while it is open.
     await device.disableSynchronization()
     let synchronized = false
+    let pastedToPane = false
     try {
       await element(by.id('native-chat-attach')).tap()
       await tapPickerImage()
@@ -198,6 +211,8 @@ describe('image attach', () => {
         .withTimeout(60000)
       await shot('07-image-attach')
 
+      // From here the send may paste the path into the omp input.
+      pastedToPane = true
       await element(by.id('native-chat-send')).tap()
       await waitFor(element(by.id('native-chat-attachment-image')))
         .not.toBeVisible()
@@ -207,6 +222,10 @@ describe('image attach', () => {
     } finally {
       if (!synchronized) {
         await device.enableSynchronization()
+      }
+      // Runs after a failure too: a leftover paste would be typed into the next spec's prompt.
+      if (pastedToPane) {
+        clearPaneInput()
       }
     }
   })
