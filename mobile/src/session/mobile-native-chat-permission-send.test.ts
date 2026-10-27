@@ -13,6 +13,7 @@ import {
   sendMobileNativeChatPermissionResponse,
   useMobileNativeChatPermissionSend
 } from './mobile-native-chat-permission-send'
+import { parseApprovalFromStatus } from './mobile-native-chat-permission'
 import {
   isMobileNativeChatInputStale,
   markMobileNativeChatInputStale,
@@ -145,5 +146,33 @@ describe('useMobileNativeChatPermissionSend', () => {
     })
     expect(acquireMobileNativeChatTerminalWrite('terminal')).toBe(true)
     releaseMobileNativeChatTerminalWrite('terminal')
+  })
+})
+
+describe('an omp approval row', () => {
+  it('Allow writes the envelope accept key as raw bytes, with no Return appended', async () => {
+    // The row as the bridge publishes it. omp ignores the "1" its prose menu shows and approves on Enter.
+    const allow = parseApprovalFromStatus(
+      JSON.stringify({ approval: { tool: 'bash', summary: 'printf approved > e2e-approved.txt' } }),
+      'omp'
+    )?.options.find((option) => option.label === 'Allow')
+    expect(allow?.send).toBe('\r')
+    const sendRequest = vi.fn().mockResolvedValue({
+      ok: true,
+      result: { send: { handle: 'terminal', accepted: true, bytesWritten: 1 } }
+    })
+    await expect(
+      sendMobileNativeChatPermissionResponse({
+        client: { sendRequest } as unknown as RpcClient,
+        terminal: 'terminal',
+        deviceToken: null,
+        text: allow?.send ?? ''
+      })
+    ).resolves.toBe('accepted')
+    expect(sendRequest).toHaveBeenCalledWith(
+      'terminal.send',
+      expect.objectContaining({ terminal: 'terminal', text: '\r', enter: false }),
+      expect.anything()
+    )
   })
 })
