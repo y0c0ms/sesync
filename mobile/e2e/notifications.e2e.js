@@ -16,6 +16,12 @@ function requireEnv(name) {
   return value
 }
 
+// Pairing runs `pm clear`, which resets runtime permissions, and the onboarding answers "Not now". Granting
+// POST_NOTIFICATIONS is what accepting the OS prompt does; the app posts OS notifications only once it is granted.
+function grantNotificationPermission() {
+  execSync(`adb ${serialArg} shell pm grant ${APP_PACKAGE} android.permission.POST_NOTIFICATIONS`)
+}
+
 // OS-level local notification posted by the app for a `notification` frame.
 function osNotificationDump() {
   return execSync(`adb ${serialArg} shell dumpsys notification --noredact`, {
@@ -45,6 +51,7 @@ async function waitForOsNotification(texts, timeoutMs) {
 describe('notifications', () => {
   beforeAll(async () => {
     await pairFromEnv({ sessionView: 'chat' })
+    grantNotificationPermission()
   })
 
   it('lists the finished-turn notification in the inbox and posts an OS notification', async () => {

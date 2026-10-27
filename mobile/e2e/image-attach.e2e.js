@@ -3,7 +3,6 @@ const {
   pairFromEnv,
   openConversation,
   shot,
-  waitForTerminalText,
   E2E_CONVERSATION
 } = require('./helpers')
 
@@ -142,6 +141,32 @@ async function waitForAppResumed(timeoutMs = RESUME_TIMEOUT_MS) {
   }
 }
 
+// The chat view does not draw the omp pane, so OCR cannot see the path. Read the pane through herdr's CLI with the
+// fixture's sandboxed HOME (the one backend.sh starts herdr with).
+function paneText() {
+  const home = `${requireEnv('E2E_STATE_DIR')}/home`
+  const env = {
+    ...process.env,
+    HOME: home,
+    XDG_CONFIG_HOME: `${home}/.config`,
+    XDG_DATA_HOME: `${home}/.local/share`,
+    XDG_STATE_HOME: `${home}/.local/state`,
+    XDG_CACHE_HOME: `${home}/.cache`
+  }
+  const panes = JSON.parse(execSync('herdr pane list', { env, encoding: 'utf8' })).result.panes
+  return execSync(`herdr pane read ${panes[0].pane_id}`, { env, encoding: 'utf8' })
+}
+
+async function waitForPanePath(timeoutMs) {
+  const deadline = Date.now() + timeoutMs
+  while (!paneText().includes('.png')) {
+    if (Date.now() > deadline) {
+      throw new Error('the omp pane never received the saved image path')
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+  }
+}
+
 describe('image attach', () => {
   beforeAll(async () => {
     const localImage = requireEnv('E2E_IMAGE_PATH')
@@ -177,7 +202,7 @@ describe('image attach', () => {
         .not.toBeVisible()
         .withTimeout(30000)
       // The pane receives the saved image path as bracketed paste; the path ends in .png.
-      await waitForTerminalText('.png', 60000)
+      await waitForPanePath(60000)
     } finally {
       if (!synchronized) {
         await device.enableSynchronization()
