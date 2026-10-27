@@ -1,4 +1,4 @@
-import { mobileFileMedia } from './mobile-file-media'
+import { mobileFileMediaMime } from './mobile-file-media'
 import { classifyMobileArtifact } from '../session/mobile-artifact-kind'
 import type { RpcAcceptedResult } from '../transport/rpc-accepted-result'
 import type { RpcFailure, RpcResponse } from '../transport/types'
@@ -143,14 +143,15 @@ export async function loadMobileFilePreview(
   relativePath?: string,
   options: TerminalArtifactRetryOptions = {}
 ): Promise<MobileFilePreviewResult> {
-  const media =
+  // The bridge serves no media streaming (files.stat, files.readChunk): audio and video get the binary copy without any RPC.
+  const worktreePath =
     typeof worktreeIdOrSource === 'string'
-      ? mobileFileMedia(worktreeIdOrSource, relativePath)
+      ? relativePath
       : worktreeIdOrSource.source === 'worktree'
-        ? mobileFileMedia(worktreeIdOrSource.worktreeId, worktreeIdOrSource.relativePath)
-        : null
-  if (media) {
-    return { status: 'ready', kind: 'media', media }
+        ? worktreeIdOrSource.relativePath
+        : undefined
+  if (worktreePath && mobileFileMediaMime(worktreePath) !== null) {
+    return previewError('binary_file')
   }
   let source = worktreeIdOrSource
   let read = await sendMobileFilePreviewRead(

@@ -32,12 +32,12 @@ function clientWithResponses(responses: RpcResponse[]) {
 }
 
 describe('mobile-file-preview-request', () => {
-  it('prepares a media descriptor without asking the host to buffer a whole file', async () => {
-    const client = clientWith(fail('Unexpected whole-file read'))
+  it('shows the binary copy for audio and video without any RPC (no streaming verb is served)', async () => {
+    const client = clientWith(fail('Unexpected media read'))
     await expect(loadMobileFilePreview(client, 'folder-project', 'movie.mp4')).resolves.toEqual({
-      status: 'ready',
-      kind: 'media',
-      media: { worktreeId: 'folder-project', relativePath: 'movie.mp4', mimeType: 'video/mp4' }
+      status: 'error',
+      message: 'Binary preview unavailable',
+      reconnect: false
     })
     expect(client.sendRequest).not.toHaveBeenCalled()
   })
