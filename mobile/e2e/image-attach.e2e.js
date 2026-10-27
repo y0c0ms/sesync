@@ -93,6 +93,35 @@ async function tapPickerImage(timeoutMs = 60000) {
   }
 }
 
+// The picker stays open after the tile tap and shows 'Add (N)' once a tile is selected; Add is what closes it.
+function findPickerAddButton(nodes) {
+  return nodes.find((node) => {
+    const count = /^Add \((\d+)\)$/.exec(node.text ?? '')
+    return (
+      node.package !== APP_PACKAGE &&
+      String(node['resource-id'] ?? '').endsWith(':id/button_add') &&
+      count !== null &&
+      Number(count[1]) >= 1 &&
+      node.center !== undefined
+    )
+  })
+}
+
+async function tapPickerAdd(timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const button = findPickerAddButton(pickerNodes())
+    if (button) {
+      adb(`shell input tap ${button.center.x} ${button.center.y}`)
+      return
+    }
+    if (Date.now() > deadline) {
+      throw new Error("system picker showed no 'Add (N)' button with a selected tile")
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+  }
+}
+
 // True while the app's activity is the resumed one; the picker is foreground otherwise.
 function appIsResumed() {
   const activities = adb('shell dumpsys activity activities')
@@ -129,6 +158,7 @@ describe('image attach', () => {
     try {
       await element(by.id('native-chat-attach')).tap()
       await tapPickerImage()
+      await tapPickerAdd()
       // Assert the chip only after the picker has closed and the app is back in front.
       await waitForAppResumed()
       await device.enableSynchronization()
