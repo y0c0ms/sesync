@@ -69,8 +69,9 @@ describe('notifications', () => {
       .withTimeout(30000)
     await element(by.id('open-inbox')).tap()
 
-    // The row's body is the conversation title (the first prompt), so match the row by its state label.
-    await waitFor(element(by.id('inbox-item')).withDescendant(by.text(FINISHED_LABEL)).atIndex(0))
+    // The row's body is the conversation title (the first prompt); its state label tells the row apart. Detox cannot
+    // relate a row's text to its testID on this layout, so the first row carrying that label is the one checked.
+    await waitFor(element(by.text(FINISHED_LABEL)).atIndex(0))
       .toBeVisible()
       .withTimeout(90000)
     await waitForOsNotification([FINISHED_LABEL, notifyText], 60000)

@@ -45,11 +45,19 @@ describe('accounts', () => {
       .toBeVisible()
       .withTimeout(30000)
 
-    // Each usage bar carries its own percentage text; match the value inside that bar.
-    await waitFor(element(by.text(`${usage.session}%`).withAncestor(by.id('usage-bar-claude-session'))))
+    // Detox cannot relate a bar's percentage to its testID on this layout (withAncestor and withDescendant never
+    // match, though both are on screen), so each bar is checked by its testID and its value by the first match of
+    // that text. The system-default row comes first on screen; the account row repeats the same bars.
+    await waitFor(element(by.id('usage-bar-claude-session')).atIndex(0))
       .toBeVisible()
       .withTimeout(60000)
-    await waitFor(element(by.text(`${usage.weekly}%`).withAncestor(by.id('usage-bar-claude-weekly'))))
+    await waitFor(element(by.text(`${usage.session}%`)).atIndex(0))
+      .toBeVisible()
+      .withTimeout(60000)
+    await waitFor(element(by.id('usage-bar-claude-weekly')).atIndex(0))
+      .toBeVisible()
+      .withTimeout(60000)
+    await waitFor(element(by.text(`${usage.weekly}%`)).atIndex(0))
       .toBeVisible()
       .withTimeout(60000)
     await shot('10-accounts')

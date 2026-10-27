@@ -1,8 +1,9 @@
 const { execSync } = require('child_process')
 const { pairFromEnv, shot } = require('./helpers')
 
-// Home host card status for an auth-failed host (mobile/src/components/MobileHostCard.tsx).
-const CARD_STATUS_TEXT = 'Pairing invalid'
+// Home host card label for an auth-failed verdict (mobile/src/transport/connection-health.ts, rendered by
+// MobileHostCard). Detox text matching is exact, so this is the whole label.
+const CARD_STATUS_TEXT = 'Pairing invalid — re-pair with your desktop'
 // Exact copy of AuthFailedBanner (mobile/src/components/AuthFailedBanner.tsx), rendered on the host screen
 // (host-workspace-list.tsx) when the connection state is auth-failed.
 const AUTH_FAILED_TEXT =
