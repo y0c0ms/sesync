@@ -2,6 +2,7 @@ import { createElement } from 'react'
 import { act, create, type ReactTestInstance } from 'react-test-renderer'
 import { describe, expect, it, vi } from 'vitest'
 import type { RpcResponse } from '../transport/types'
+import { findAllByHostType } from '../test-support/react-test-renderer-host-nodes'
 
 const doubles = vi.hoisted(() => ({
   reply: null as RpcResponse | null
@@ -39,8 +40,7 @@ async function sendTest(reply: RpcResponse): Promise<string | null> {
   if (!renderer) {
     throw new Error('renderer did not mount')
   }
-  const button = renderer.root
-    .findAllByType('Pressable')
+  const button = findAllByHostType(renderer.root, 'Pressable')
     .find((node: ReactTestInstance) => node.props.accessibilityLabel === 'Send test notification')
   await act(async () => {
     await button?.props.onPress()

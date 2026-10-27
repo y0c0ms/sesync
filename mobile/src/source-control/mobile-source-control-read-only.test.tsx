@@ -2,6 +2,7 @@ import { createElement } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeRenderFileRow } from './MobileSourceControlFileRows'
+import { findAllByHostType } from '../test-support/react-test-renderer-host-nodes'
 import type { MobileGitStatusEntryView } from './mobile-source-control-screen-state'
 import { MobileSourceControlPanel } from './MobileSourceControlPanel'
 
@@ -172,7 +173,7 @@ describe('read-only changed-file rows', () => {
   it('renders a non-pressable row with no stage, unstage or discard control', () => {
     const FileRow = makeRenderFileRow(rowState, true)
     const renderer = render(createElement(FileRow, { item: entry }))
-    const pressables = renderer.root.findAllByType('Pressable')
+    const pressables = findAllByHostType(renderer.root, 'Pressable')
     renderer.unmount()
     expect(pressables).toHaveLength(1)
     expect(pressables[0]?.props.onPress).toBeUndefined()
