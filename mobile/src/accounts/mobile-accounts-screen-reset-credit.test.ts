@@ -12,7 +12,9 @@ const dependencies = vi.hoisted(() => ({
   selectRequest: vi.fn(),
   statusCapabilities: vi.fn(),
   subscriptionListeners: new Array<(payload: unknown) => void>(),
-  subscribeFailure: null as { code: string; message: string } | null
+  subscribeFailure: null as { code: string; message: string } | null,
+  subscribeSilent: false,
+  listFailure: null as { code: string; message: string } | null
 }))
 
 vi.mock('react-native', () => ({
@@ -83,6 +85,10 @@ vi.mock('../transport/host-client-hooks', () => {
         return dependencies.selectRequest(method, params)
       }
       if (method === 'accounts.list') {
+        const failure = dependencies.listFailure
+        if (failure) {
+          return { id: 'list', ok: false, error: failure }
+        }
         return { id: 'list', ok: true, result: AVAILABLE_SNAPSHOT }
       }
       throw new Error(`Unexpected request: ${method}`)
@@ -92,7 +98,7 @@ vi.mock('../transport/host-client-hooks', () => {
       const failure = dependencies.subscribeFailure
       if (failure) {
         onData({ type: 'error', message: failure.message, error: failure })
-      } else {
+      } else if (!dependencies.subscribeSilent) {
         onData({ type: 'ready', snapshot: AVAILABLE_SNAPSHOT })
       }
       return vi.fn()
@@ -281,6 +287,8 @@ describe('accounts route Codex reset credit', () => {
     })
     dependencies.subscriptionListeners.length = 0
     dependencies.subscribeFailure = null
+    dependencies.subscribeSilent = false
+    dependencies.listFailure = null
   })
 
   afterEach(() => {
@@ -514,6 +522,7 @@ describe('accounts route Codex reset credit', () => {
 
   it('says accounts are unavailable when the host refuses the subscription', async () => {
     dependencies.subscribeFailure = { code: 'method_not_found', message: 'Method not found' }
+    dependencies.listFailure = { code: 'method_not_found', message: 'Method not found' }
     const renderer = await renderAccountsRoute()
 
     expect(textContents(renderer)).toContain('Accounts are not available on this host.')
@@ -523,6 +532,7 @@ describe('accounts route Codex reset credit', () => {
 
   it('keeps the error text for a subscription failure that is not a refusal', async () => {
     dependencies.subscribeFailure = { code: 'internal', message: 'Desktop busy' }
+    dependencies.listFailure = { code: 'internal', message: 'Desktop busy' }
     const renderer = await renderAccountsRoute()
     expect(textContents(renderer)).toContain('Desktop busy')
     expect(textContents(renderer)).not.toContain('Accounts are not available on this host.')
@@ -540,6 +550,26 @@ describe('accounts route Codex reset credit', () => {
     expect(
       codexSession[0]?.findAll((node) => String(node.type) === 'Text').map((node) => node.children.join(''))
     ).toContain('100%')
+    act(() => renderer.unmount())
+  })
+
+  it('seeds the usage bars from the one-shot read while the stream is silent', async () => {
+    dependencies.subscribeSilent = true
+    const renderer = await renderAccountsRoute()
+
+    expect(
+      renderer.root.findAll((node) => node.props.testID === 'usage-bar-codex-session')
+    ).not.toHaveLength(0)
+    expect(textContents(renderer)).not.toContain('Loading accounts…')
+    act(() => renderer.unmount())
+  })
+
+  it('shows the host reason when the silent stream is backed by a failed one-shot read', async () => {
+    dependencies.subscribeSilent = true
+    dependencies.listFailure = { code: 'unavailable', message: 'No plan usage read yet' }
+    const renderer = await renderAccountsRoute()
+    expect(textContents(renderer)).toContain('No plan usage read yet')
+    expect(textContents(renderer)).not.toContain('Loading accounts…')
     act(() => renderer.unmount())
   })
 })

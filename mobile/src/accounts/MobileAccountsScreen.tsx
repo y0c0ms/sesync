@@ -172,6 +172,15 @@ export function MobileAccountsScreen() {
     }
   }, [acceptSnapshot, applyFailure, client, rejectInvalidSnapshot])
 
+  // Why: the host sends a stream's first frame only once it has a usage snapshot. A one-shot read seeds the
+  // screen, and shows the host's reason (e.g. no usage read yet) instead of waiting on a silent stream.
+  useEffect(() => {
+    if (!client || connState !== 'connected') {
+      return
+    }
+    void refresh()
+  }, [client, connState, refresh])
+
   const selectAccount = useCallback(
     async (provider: ProviderKey, accountId: string | null) => {
       if (!client || !switchingEnabled) {
