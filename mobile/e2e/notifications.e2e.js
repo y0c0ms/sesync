@@ -55,19 +55,15 @@ describe('notifications', () => {
   })
 
   it('lists the finished-turn notification in the inbox and posts an OS notification', async () => {
-    const replyText = requireEnv('E2E_REPLY_TEXT')
     const notifyText = requireEnv('E2E_NOTIFY_TEXT')
 
-    // Finish a turn first: the inbox only lists notifications that the app received.
+    // The inbox starts empty (pairing clears app data), so the Finished row below can only come from this turn.
     await openConversation(E2E_CONVERSATION)
     await waitFor(element(by.id('native-chat-input')))
       .toBeVisible()
       .withTimeout(60000)
     await element(by.id('native-chat-input')).typeText(TURN_PROMPT)
     await element(by.id('native-chat-send')).tap()
-    await waitFor(element(by.text(replyText)).atIndex(0))
-      .toBeVisible()
-      .withTimeout(90000)
 
     // Back to the host list, where the inbox button lives.
     await device.pressBack()

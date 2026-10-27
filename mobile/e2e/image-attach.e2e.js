@@ -161,7 +161,8 @@ async function waitForPanePath(timeoutMs) {
   const deadline = Date.now() + timeoutMs
   while (!paneText().includes('.png')) {
     if (Date.now() > deadline) {
-      throw new Error('the omp pane never received the saved image path')
+      const tail = paneText().trimEnd().split('\n').slice(-4).join(' | ')
+      throw new Error(`the omp pane never received the saved image path; pane ends: ${tail}`)
     }
     await new Promise((resolve) => setTimeout(resolve, 1000))
   }
