@@ -33,6 +33,14 @@ vi.mock('react-native-reanimated', () => ({
 }))
 vi.mock('../components/BottomDrawer', () => ({ BottomDrawer: 'BottomDrawer' }))
 vi.mock('../components/MobileSearchField', () => ({ MobileSearchField: 'MobileSearchField' }))
+import type * as UnsupportedFeatures from '../agent-hub/unsupported-features'
+
+// Upstream behavior under test: the Agent Hub hide is covered by agent-hub/unsupported-features.test.ts.
+vi.mock('../agent-hub/unsupported-features', async (importOriginal) => ({
+  ...(await importOriginal<typeof UnsupportedFeatures>()),
+  agentHubFeatureShown: vi.fn(() => true)
+}))
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 
 import { NO_WORKSPACE_ROW_FILTERS } from '../../../src/shared/workspace-view/workspace-row-filters'
 import { INITIAL_MOBILE_VIEW } from '../worktree/workspace-view-settings'
@@ -43,6 +51,7 @@ let renderer: ReactTestRenderer | null = null
 afterEach(() => {
   act(() => renderer?.unmount())
   renderer = null
+  vi.mocked(agentHubFeatureShown).mockImplementation(() => true)
 })
 
 type SheetOptions = { newCardStyle: boolean; hideSleeping: boolean; hasFolderRow?: boolean }
@@ -154,8 +163,9 @@ describe('the phone Workspace options sheet', () => {
   })
 
   it('opens an option page from its row, stays there after a pick, and goes back', () => {
+    vi.mocked(agentHubFeatureShown).mockImplementation((id) => id !== 'host.cardLayout')
     const settings = render({ newCardStyle: false, hideSleeping: false })
-    expect(texts()).toContain('Card layout')
+    expect(texts()).not.toContain('Card layout')
     expect(texts()).toContain('Show properties')
     expect(texts()).not.toContain('Card display')
     press('Sort by, Agent Activity')

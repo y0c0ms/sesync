@@ -15,6 +15,7 @@ import { HostRouteNoticeBanner } from '../components/HostRouteNoticeBanner'
 import { MobileRepoIcon } from '../components/MobileRepoIcon'
 import { MobileSearchField } from '../components/MobileSearchField'
 import { NewWorkspaceFab, FAB_SIZE } from '../components/NewWorkspaceFab'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 import { WorktreeListRow } from '../components/WorktreeListRow'
 import { colors, spacing } from '../theme/mobile-theme'
 import { getWorktreeRowIdentity } from '../worktree/worktree-host-row-identity'
@@ -265,7 +266,7 @@ export function HostWorkspaceList({ controller }: { controller: HostScreenContro
         />
       )}
 
-      {!embedded && (
+      {!embedded && agentHubFeatureShown('workspace.create') && (
         <NewWorkspaceFab
           onPress={actions.openNewWorktreeModal}
           disabled={connState !== 'connected'}

@@ -30,6 +30,7 @@ import {
   type WorkspaceOptionHost,
   type WorkspaceOptionProps
 } from './workspace-option-controls'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 
 function useWorkspaceOptionHosts(controller: HostScreenController): WorkspaceOptionHost[] {
   const { displayWorktrees, state } = controller
@@ -107,6 +108,13 @@ function WorkspaceOptionsContent({
     mayHaveServerHosts:
       state.view.sharesOtherClientFilter === true && state.serverWorkspaces.hosts.length > 0
   })
+    .map(({ section, options }) => ({
+      section,
+      options: options.filter(
+        (option) => option.key !== 'cardLayout' || agentHubFeatureShown('host.cardLayout')
+      )
+    }))
+    .filter(({ options }) => options.length > 0)
 
   const pageOption = sections
     .flatMap(({ options }) => options)

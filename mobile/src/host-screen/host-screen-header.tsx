@@ -20,6 +20,7 @@ import { useCalmConnectionState } from '../transport/calm-connection-state'
 import { colors } from '../theme/mobile-theme'
 import { hostScreenStyles as styles } from './host-screen-styles'
 import type { HostScreenController } from './use-host-screen-controller'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 
 function isErrorVerdict(v: ConnectionVerdict): boolean {
   return isConnectionOutage(v) || v.kind === 'auth-failed'
@@ -39,6 +40,9 @@ export function HostScreenHeader({ controller }: { controller: HostScreenControl
     onHideSidebar,
     state
   } = controller
+  const showAccounts = agentHubFeatureShown('host.accounts')
+  const showTasks = agentHubFeatureShown('host.tasks')
+  const showNewWorkspace = agentHubFeatureShown('workspace.create')
   // Why: a drop healed in a few seconds must not flash the host dot amber.
   const presentedConnState = useCalmConnectionState(connState, lastConnectedAt)
 
@@ -141,39 +145,43 @@ export function HostScreenHeader({ controller }: { controller: HostScreenControl
           </View>
 
           <View style={styles.embeddedToolbarRow}>
-            <Pressable
-              style={[
-                styles.embeddedToolbarIconButton,
-                connState !== 'connected' && styles.toolbarIconDisabled
-              ]}
-              onPress={() =>
-                actions.navigateFromHostList(`/h/${encodeURIComponent(hostId)}/accounts`)
-              }
-              disabled={connState !== 'connected'}
-              accessibilityRole="button"
-              accessibilityLabel="Accounts"
-            >
-              <UserCircle
-                size={16}
-                color={connState === 'connected' ? colors.textSecondary : colors.textMuted}
-              />
-            </Pressable>
+            {showAccounts ? (
+              <Pressable
+                style={[
+                  styles.embeddedToolbarIconButton,
+                  connState !== 'connected' && styles.toolbarIconDisabled
+                ]}
+                onPress={() =>
+                  actions.navigateFromHostList(`/h/${encodeURIComponent(hostId)}/accounts`)
+                }
+                disabled={connState !== 'connected'}
+                accessibilityRole="button"
+                accessibilityLabel="Accounts"
+              >
+                <UserCircle
+                  size={16}
+                  color={connState === 'connected' ? colors.textSecondary : colors.textMuted}
+                />
+              </Pressable>
+            ) : null}
 
-            <Pressable
-              style={[
-                styles.embeddedToolbarIconButton,
-                connState !== 'connected' && styles.toolbarIconDisabled
-              ]}
-              onPress={() => actions.navigateFromHostList(`/h/${encodeURIComponent(hostId)}/tasks`)}
-              disabled={connState !== 'connected'}
-              accessibilityRole="button"
-              accessibilityLabel="Tasks"
-            >
-              <List
-                size={16}
-                color={connState === 'connected' ? colors.textSecondary : colors.textMuted}
-              />
-            </Pressable>
+            {showTasks ? (
+              <Pressable
+                style={[
+                  styles.embeddedToolbarIconButton,
+                  connState !== 'connected' && styles.toolbarIconDisabled
+                ]}
+                onPress={() => actions.navigateFromHostList(`/h/${encodeURIComponent(hostId)}/tasks`)}
+                disabled={connState !== 'connected'}
+                accessibilityRole="button"
+                accessibilityLabel="Tasks"
+              >
+                <List
+                  size={16}
+                  color={connState === 'connected' ? colors.textSecondary : colors.textMuted}
+                />
+              </Pressable>
+            ) : null}
 
             {floatingWorkspaceEnabled ? (
               <Pressable
@@ -193,21 +201,23 @@ export function HostScreenHeader({ controller }: { controller: HostScreenControl
               </Pressable>
             ) : null}
 
-            <Pressable
-              style={[
-                styles.embeddedToolbarIconButton,
-                connState !== 'connected' && styles.toolbarIconDisabled
-              ]}
-              onPress={actions.openNewWorktreeModal}
-              disabled={connState !== 'connected'}
-              accessibilityRole="button"
-              accessibilityLabel="New workspace"
-            >
-              <Plus
-                size={16}
-                color={connState === 'connected' ? colors.textPrimary : colors.textMuted}
-              />
-            </Pressable>
+            {showNewWorkspace ? (
+              <Pressable
+                style={[
+                  styles.embeddedToolbarIconButton,
+                  connState !== 'connected' && styles.toolbarIconDisabled
+                ]}
+                onPress={actions.openNewWorktreeModal}
+                disabled={connState !== 'connected'}
+                accessibilityRole="button"
+                accessibilityLabel="New workspace"
+              >
+                <Plus
+                  size={16}
+                  color={connState === 'connected' ? colors.textPrimary : colors.textMuted}
+                />
+              </Pressable>
+            ) : null}
 
             <Pressable
               style={styles.embeddedToolbarIconButton}
@@ -244,33 +254,37 @@ export function HostScreenHeader({ controller }: { controller: HostScreenControl
 
           <View style={styles.toolbarSpacer} />
 
-          <Pressable
-            style={styles.searchToggle}
-            onPress={() =>
-              actions.navigateFromHostList(`/h/${encodeURIComponent(hostId)}/accounts`)
-            }
-            disabled={connState !== 'connected'}
-            accessibilityRole="button"
-            accessibilityLabel="Accounts"
-          >
-            <UserCircle
-              size={16}
-              color={connState === 'connected' ? colors.textSecondary : colors.textMuted}
-            />
-          </Pressable>
+          {showAccounts ? (
+            <Pressable
+              style={styles.searchToggle}
+              onPress={() =>
+                actions.navigateFromHostList(`/h/${encodeURIComponent(hostId)}/accounts`)
+              }
+              disabled={connState !== 'connected'}
+              accessibilityRole="button"
+              accessibilityLabel="Accounts"
+            >
+              <UserCircle
+                size={16}
+                color={connState === 'connected' ? colors.textSecondary : colors.textMuted}
+              />
+            </Pressable>
+          ) : null}
 
-          <Pressable
-            style={styles.searchToggle}
-            onPress={() => actions.navigateFromHostList(`/h/${encodeURIComponent(hostId)}/tasks`)}
-            disabled={connState !== 'connected'}
-            accessibilityRole="button"
-            accessibilityLabel="Tasks"
-          >
-            <List
-              size={16}
-              color={connState === 'connected' ? colors.textSecondary : colors.textMuted}
-            />
-          </Pressable>
+          {showTasks ? (
+            <Pressable
+              style={styles.searchToggle}
+              onPress={() => actions.navigateFromHostList(`/h/${encodeURIComponent(hostId)}/tasks`)}
+              disabled={connState !== 'connected'}
+              accessibilityRole="button"
+              accessibilityLabel="Tasks"
+            >
+              <List
+                size={16}
+                color={connState === 'connected' ? colors.textSecondary : colors.textMuted}
+              />
+            </Pressable>
+          ) : null}
 
           <Pressable
             style={styles.searchToggle}

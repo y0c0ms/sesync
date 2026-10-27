@@ -2,6 +2,7 @@ import { Plus, QrCode } from 'lucide-react-native'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { HostProfile } from '../transport/types'
 import { colors, radii, spacing } from '../theme/mobile-theme'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 
 type Props = {
   connectedHosts: HostProfile[]
@@ -26,22 +27,24 @@ export function MobileHomeQuickActions(props: Props) {
           </View>
           <Text style={styles.quickActionLabel}>Pair Desktop</Text>
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !canCreateWorkspace }}
-          disabled={!canCreateWorkspace}
-          style={({ pressed }) => [
-            styles.quickAction,
-            !canCreateWorkspace && styles.quickActionDisabled,
-            pressed && styles.quickActionPressed
-          ]}
-          onPress={props.onCreateWorkspace}
-        >
-          <View style={styles.quickActionIcon}>
-            <Plus size={16} color={colors.textSecondary} />
-          </View>
-          <Text style={styles.quickActionLabel}>New Workspace</Text>
-        </Pressable>
+        {agentHubFeatureShown('workspace.create') ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !canCreateWorkspace }}
+            disabled={!canCreateWorkspace}
+            style={({ pressed }) => [
+              styles.quickAction,
+              !canCreateWorkspace && styles.quickActionDisabled,
+              pressed && styles.quickActionPressed
+            ]}
+            onPress={props.onCreateWorkspace}
+          >
+            <View style={styles.quickActionIcon}>
+              <Plus size={16} color={colors.textSecondary} />
+            </View>
+            <Text style={styles.quickActionLabel}>New Workspace</Text>
+          </Pressable>
+        ) : null}
       </View>
     </>
   )
