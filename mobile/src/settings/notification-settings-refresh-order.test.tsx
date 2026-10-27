@@ -19,6 +19,13 @@ vi.mock('expo-router', () => ({
   useFocusEffect: (callback: () => void) => useEffect(callback, [callback])
 }))
 vi.mock('lucide-react-native', () => ({ ChevronLeft: 'Icon' }))
+import type * as UnsupportedFeatures from '../agent-hub/unsupported-features'
+
+// Upstream behavior under test: the Agent Hub hide is covered by agent-hub/unsupported-features.test.ts.
+vi.mock('../agent-hub/unsupported-features', async (importOriginal) => ({
+  ...(await importOriginal<typeof UnsupportedFeatures>()),
+  agentHubFeatureShown: () => true
+}))
 let renderer: ReactTestRenderer
 afterEach(() => act(() => renderer?.unmount()))
 

@@ -56,6 +56,13 @@ vi.mock('../storage/session-view-preferences', () => ({
 vi.mock('../notifications/push-registration', () => ({
   setRemotePushEnabled: mocks.setRemotePushEnabled
 }))
+import type * as UnsupportedFeatures from '../agent-hub/unsupported-features'
+
+// Upstream behavior under test: the Agent Hub hide is covered by agent-hub/unsupported-features.test.ts.
+vi.mock('../agent-hub/unsupported-features', async (importOriginal) => ({
+  ...(await importOriginal<typeof UnsupportedFeatures>()),
+  agentHubFeatureShown: () => true
+}))
 
 describe('MobileOnboardingScreen', () => {
   let renderer: ReactTestRenderer | null = null

@@ -17,6 +17,7 @@ import {
   type MobileSessionView
 } from '../src/storage/session-view-preferences'
 import { setRemotePushEnabled } from '../src/notifications/push-registration'
+import { agentHubFeatureShown } from '../src/agent-hub/unsupported-features'
 
 const SLIDE_DURATION_MS = 280
 
@@ -118,7 +119,9 @@ function MobileOnboardingFlow({
       setError(null)
       try {
         const enabled = choice === 'enable' ? await ensureNotificationPermissions() : false
-        await setRemotePushEnabled(enabled)
+        if (agentHubFeatureShown('settings.remotePush')) {
+          await setRemotePushEnabled(enabled)
+        }
         advanceOrContinue()
       } catch {
         setError('Notification settings could not be updated. Try again.')

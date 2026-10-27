@@ -24,7 +24,15 @@ vi.mock('lucide-react-native', () => ({ ChevronLeft: 'Icon', ChevronRight: 'Icon
 vi.mock('../components/PickerModal', () => ({ PickerModal: () => null }))
 vi.mock('../storage/preferences', () => ({
   loadTerminalLinkOpenMode: vi.fn(),
+  initialTerminalLinkOpenMode: () => 'orca-browser',
   saveTerminalLinkOpenMode: vi.fn()
+}))
+import type * as UnsupportedFeatures from '../agent-hub/unsupported-features'
+
+// Upstream behavior under test: the Agent Hub hide is covered by agent-hub/unsupported-features.test.ts.
+vi.mock('../agent-hub/unsupported-features', async (importOriginal) => ({
+  ...(await importOriginal<typeof UnsupportedFeatures>()),
+  agentHubFeatureShown: () => true
 }))
 let renderer: ReactTestRenderer
 

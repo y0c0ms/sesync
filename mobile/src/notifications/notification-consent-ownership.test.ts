@@ -58,6 +58,13 @@ vi.mock('../transport/use-all-host-clients', () => ({ useAllHostClients: () => [
 vi.mock('../transport/host-store', () => ({ loadHostCatalog: async () => [] }))
 vi.mock('./NotificationDeliverySection', () => ({ NotificationDeliverySection: 'Delivery' }))
 vi.mock('./use-remote-push-capable-hosts', () => ({ useRemotePushCapableHosts: () => [] }))
+import type * as UnsupportedFeatures from '../agent-hub/unsupported-features'
+
+// Upstream behavior under test: the Agent Hub hide is covered by agent-hub/unsupported-features.test.ts.
+vi.mock('../agent-hub/unsupported-features', async (importOriginal) => ({
+  ...(await importOriginal<typeof UnsupportedFeatures>()),
+  agentHubFeatureShown: () => true
+}))
 vi.mock('./notification-permissions', () => ({
   ensureNotificationPermissions: async () => true,
   getNotificationPermissionState: async () => ({

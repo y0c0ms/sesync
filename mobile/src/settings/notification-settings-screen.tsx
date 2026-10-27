@@ -6,6 +6,7 @@ import type { NotificationSettingsOperations } from './notification-settings-ope
 import { ChevronLeft } from 'lucide-react-native'
 import { colors, spacing, typography } from '../theme/mobile-theme'
 import type { NotificationPermissionState } from '../notifications/notification-permissions'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 
 const DEFAULT_PERMISSION_STATE: NotificationPermissionState = {
   granted: false,
@@ -95,6 +96,7 @@ export default function NotificationsScreen({
   }
 
   const switchEnabled = pushEnabled && permissionState.granted
+  const remotePushShown = agentHubFeatureShown('settings.remotePush')
   const notificationsBlocked = permissionState.status === 'denied'
   const hint = notificationsBlocked
     ? 'Notifications are disabled in system settings.'
@@ -127,18 +129,20 @@ export default function NotificationsScreen({
         </Text>
       )}
       <View style={styles.section}>
-        <View style={styles.row}>
-          <Text style={styles.rowLabel}>Enable notifications</Text>
-          <Switch
-            value={switchEnabled}
-            testID="notification-enabled"
-            accessibilityLabel="Enable notifications"
-            disabled={notificationsBlocked || saving}
-            onValueChange={(v) => void togglePush(v)}
-            trackColor={{ false: colors.bgRaised, true: colors.textSecondary }}
-            thumbColor={colors.textPrimary}
-          />
-        </View>
+        {remotePushShown ? (
+          <View style={styles.row}>
+            <Text style={styles.rowLabel}>Enable notifications</Text>
+            <Switch
+              value={switchEnabled}
+              testID="notification-enabled"
+              accessibilityLabel="Enable notifications"
+              disabled={notificationsBlocked || saving}
+              onValueChange={(v) => void togglePush(v)}
+              trackColor={{ false: colors.bgRaised, true: colors.textSecondary }}
+              thumbColor={colors.textPrimary}
+            />
+          </View>
+        ) : null}
         <Text style={styles.hint}>{hint}</Text>
         {notificationsBlocked && (
           <Pressable

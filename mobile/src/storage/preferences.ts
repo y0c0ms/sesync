@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { persistMirrored } from './mirrored-storage-keys'
 import { TERMINAL_TEXT_SCALES } from '../terminal/terminal-text-scales'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 
 const PINS_PREFIX = 'orca:pins:'
 // Push-service consent is independent of legacy socket notifications.
@@ -221,9 +222,17 @@ export type MobileTerminalLinkOpenMode = 'orca-browser' | 'phone-browser'
 
 const TERMINAL_LINK_OPEN_MODE_KEY = 'orca:terminalLinkOpenMode'
 export const DEFAULT_TERMINAL_LINK_OPEN_MODE: MobileTerminalLinkOpenMode = 'orca-browser'
+// Starting mode before a stored choice loads: Agent Hub cannot serve the Orca browser, so it starts on the phone browser.
+export function initialTerminalLinkOpenMode(): MobileTerminalLinkOpenMode {
+  return agentHubFeatureShown('settings.orcaBrowserMode') ? DEFAULT_TERMINAL_LINK_OPEN_MODE : 'phone-browser'
+}
 let terminalLinkWriteBarrier: Promise<void> | null = null
 
 export async function loadTerminalLinkOpenMode(): Promise<MobileTerminalLinkOpenMode> {
+  // Agent Hub cannot serve the Orca browser: a stored 'orca-browser' resolves to the phone browser.
+  if (!agentHubFeatureShown('settings.orcaBrowserMode')) {
+    return 'phone-browser'
+  }
   await terminalLinkWriteBarrier
   try {
     const raw = await AsyncStorage.getItem(TERMINAL_LINK_OPEN_MODE_KEY)

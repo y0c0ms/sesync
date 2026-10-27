@@ -8,6 +8,7 @@ import { connectionDiagnosticsScreenStyles as styles } from './connection-diagno
 import type { ConnectionLogEntry, ConnectionState } from '../transport/types'
 import type { ConnectionDiagnosis } from './connection-diagnostics-analysis'
 import type { DiagnosticsSubmissionState } from './connection-diagnostics-screen-data'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 
 export function ConnectionDiagnosticsView({
   hostPicker,
@@ -37,6 +38,7 @@ export function ConnectionDiagnosticsView({
   onBack: () => void
 }) {
   const insets = useSafeAreaInsets()
+  const uploadShown = agentHubFeatureShown('diagnostics.upload')
   return (
     <View style={[styles.container, { paddingTop: insets.top + spacing.sm }]}>
       <View style={styles.topRow}>
@@ -73,7 +75,7 @@ export function ConnectionDiagnosticsView({
               <Text style={styles.diagnosisHeading}>What this suggests</Text>
               <Text style={styles.diagnosisText}>{diagnosis.likelyCause}</Text>
               <Text style={styles.diagnosisNext}>{diagnosis.nextStep}</Text>
-              {diagnosis.reportability === 'orca-relay' && (
+              {diagnosis.reportability === 'orca-relay' && uploadShown && (
                 <>
                   <Text style={styles.privacyHint}>
                     Sends a size-limited redacted report including host name, endpoint, versions,
