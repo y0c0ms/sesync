@@ -18,6 +18,7 @@ export function useMobileSessionFileActions(scope: MobileSessionTerminalSendActi
     terminalCwdRef,
     activeHandleRef,
     switchSessionTabRef,
+    handleCreateBrowserRef,
     scheduleDelayedAction,
     nativeChatSendError,
     fetchSessionTabs,
