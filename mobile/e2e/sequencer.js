@@ -1,18 +1,34 @@
-// Specs that revoke the paired device end the pairing that every later spec needs (the bridge is shared for the whole
-// run), so they run after the rest. Everything else keeps a stable path order.
-const REVOKES_PAIRING = /revoked\.e2e\.js$/
+// The bridge and its pane are shared for the whole run, so spec order matters:
+// - FIRST: specs that read the seeded pane output must run before any spec types into that pane (chat-send and
+//   others scroll the seed off), so they go first, in this order.
+// - LAST: specs that revoke the paired device end the pairing every later spec needs, so they go last.
+// Everything else keeps a stable path order in between.
+const FIRST = ['pair.e2e.js', 'host-list.e2e.js', 'session-terminal.e2e.js']
+const LAST = [/revoked\.e2e\.js$/]
 
-class RevokesLastSequencer {
+function rank(testPath) {
+  const name = testPath.split('/').pop()
+  const first = FIRST.indexOf(name)
+  if (first !== -1) {
+    return [0, first]
+  }
+  if (LAST.some((pattern) => pattern.test(testPath))) {
+    return [2, 0]
+  }
+  return [1, 0]
+}
+
+class OrderedSequencer {
   sort(tests) {
-    return [...tests].sort(
-      (a, b) =>
-        Number(REVOKES_PAIRING.test(a.path)) - Number(REVOKES_PAIRING.test(b.path)) ||
-        a.path.localeCompare(b.path)
-    )
+    return [...tests].sort((a, b) => {
+      const [groupA, indexA] = rank(a.path)
+      const [groupB, indexB] = rank(b.path)
+      return groupA - groupB || indexA - indexB || a.path.localeCompare(b.path)
+    })
   }
 
-  // Jest calls this after each run; order is fixed by path, so there is no duration cache to keep.
+  // Jest calls this after each run; order is fixed, so there is no duration cache to keep.
   cacheResults() {}
 }
 
-module.exports = RevokesLastSequencer
+module.exports = OrderedSequencer

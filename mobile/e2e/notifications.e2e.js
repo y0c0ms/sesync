@@ -1,8 +1,10 @@
 const { execSync } = require('child_process')
-const { pairFromEnv, shot } = require('./helpers')
+const { pairFromEnv, openConversation, shot, E2E_CONVERSATION } = require('./helpers')
 
 const APP_PACKAGE = 'dev.yocoms.agenthub'
 const serialArg = process.env.ANDROID_SERIAL ? `-s ${process.env.ANDROID_SERIAL}` : ''
+// Any chat prompt finishes a fake-model turn; the finished turn is what raises the notification.
+const TURN_PROMPT = 'e2e notify ping'
 
 function requireEnv(name) {
   const value = process.env[name]
@@ -44,11 +46,25 @@ describe('notifications', () => {
   })
 
   it('lists the finished-turn notification in the inbox and posts an OS notification', async () => {
+    const replyText = requireEnv('E2E_REPLY_TEXT')
     const notifyText = requireEnv('E2E_NOTIFY_TEXT')
 
-    await waitFor(element(by.id('open-inbox')))
+    // Finish a turn first: the inbox only lists notifications that the app received.
+    await openConversation(E2E_CONVERSATION)
+    await waitFor(element(by.id('native-chat-input')))
       .toBeVisible()
       .withTimeout(60000)
+    await element(by.id('native-chat-input')).typeText(TURN_PROMPT)
+    await element(by.id('native-chat-send')).tap()
+    await waitFor(element(by.text(replyText)).atIndex(0))
+      .toBeVisible()
+      .withTimeout(90000)
+
+    // Back to the host list, where the inbox button lives.
+    await device.pressBack()
+    await waitFor(element(by.id('e2e-host-list')))
+      .toBeVisible()
+      .withTimeout(30000)
     await element(by.id('open-inbox')).tap()
 
     await waitFor(element(by.text(notifyText)).atIndex(0))

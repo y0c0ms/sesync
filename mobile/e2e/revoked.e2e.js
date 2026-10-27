@@ -1,7 +1,8 @@
 const { execSync } = require('child_process')
 const { pairFromEnv, shot } = require('./helpers')
 
-// Exact copy of AuthFailedBanner (mobile/src/components/AuthFailedBanner.tsx).
+// Exact copy of AuthFailedBanner (mobile/src/components/AuthFailedBanner.tsx), rendered above the host list
+// (host-workspace-list.tsx) when the connection state is auth-failed.
 const AUTH_FAILED_TEXT =
   'Authentication failed — try reconnecting first; if it keeps failing, re-pair from desktop.'
 
@@ -15,7 +16,7 @@ function requireEnv(name) {
 
 describe('revoked device', () => {
   beforeAll(async () => {
-    await pairFromEnv()
+    await pairFromEnv({ sessionView: 'terminal' })
   })
 
   it('refuses to connect after the bridge revokes this device', async () => {
@@ -23,8 +24,12 @@ describe('revoked device', () => {
     // The fixture's sandboxed env (SESYNC_CONFIG_DIR, HOME, PATH) is baked into the command.
     execSync(revokeCmd, { shell: '/bin/sh', stdio: 'inherit' })
 
+    // Fresh process so the saved device token is presented again and the bridge refuses it.
     await device.terminateApp()
     await device.launchApp({ newInstance: true })
+    await waitFor(element(by.id('e2e-host-list')))
+      .toBeVisible()
+      .withTimeout(60000)
 
     await waitFor(element(by.text(AUTH_FAILED_TEXT)).atIndex(0))
       .toBeVisible()

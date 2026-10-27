@@ -77,19 +77,25 @@ describe('image attach', () => {
   })
 
   it('attaches the fixture image from the system picker and sends its path', async () => {
-    await element(by.id('native-chat-attach')).tap()
-    await tapPickerImage()
+    // The app keeps a Fabric timer running while the picker is open, so Detox never sees the app idle.
+    await device.disableSynchronization()
+    try {
+      await element(by.id('native-chat-attach')).tap()
+      await tapPickerImage()
 
-    await waitFor(element(by.id('native-chat-attachment-image')))
-      .toBeVisible()
-      .withTimeout(60000)
-    await shot('07-image-attach')
+      await waitFor(element(by.id('native-chat-attachment-image')))
+        .toBeVisible()
+        .withTimeout(60000)
+      await shot('07-image-attach')
 
-    await element(by.id('native-chat-send')).tap()
-    await waitFor(element(by.id('native-chat-attachment-image')))
-      .not.toBeVisible()
-      .withTimeout(30000)
-    // The pane receives the saved image path as bracketed paste; the path ends in .png.
-    await waitForTerminalText('.png', 60000)
+      await element(by.id('native-chat-send')).tap()
+      await waitFor(element(by.id('native-chat-attachment-image')))
+        .not.toBeVisible()
+        .withTimeout(30000)
+      // The pane receives the saved image path as bracketed paste; the path ends in .png.
+      await waitForTerminalText('.png', 60000)
+    } finally {
+      await device.enableSynchronization()
+    }
   })
 })

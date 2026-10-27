@@ -23,6 +23,15 @@ async function waitForMarker(file, timeoutMs) {
   }
 }
 
+// The fixed prompt arms the seeded approval scenario; the pane then blocks on the approval.
+async function armApproval(prompt) {
+  await element(by.id('native-chat-input')).typeText(prompt)
+  await element(by.id('native-chat-send')).tap()
+  await waitFor(element(by.id('native-chat-approval-card')))
+    .toBeVisible()
+    .withTimeout(90000)
+}
+
 async function waitForCardGone() {
   await waitFor(element(by.id('native-chat-approval-card')))
     .not.toBeVisible()
@@ -36,9 +45,7 @@ describe('approval card', () => {
   })
 
   it('denies the seeded approval without running the tool', async () => {
-    await waitFor(element(by.id('native-chat-approval-card')))
-      .toBeVisible()
-      .withTimeout(60000)
+    await armApproval(requireEnv('E2E_APPROVAL_PROMPT'))
     await element(by.id('native-chat-approval-deny')).tap()
     await waitForCardGone()
     // Deny sends ESC; the scenario writes the marker only when the tool runs.
@@ -49,13 +56,7 @@ describe('approval card', () => {
   })
 
   it('approves an approval card and the tool runs', async () => {
-    const prompt = requireEnv('E2E_APPROVAL_PROMPT')
-    await element(by.id('native-chat-input')).typeText(prompt)
-    await element(by.id('native-chat-send')).tap()
-
-    await waitFor(element(by.id('native-chat-approval-card')))
-      .toBeVisible()
-      .withTimeout(90000)
+    await armApproval(requireEnv('E2E_APPROVAL_PROMPT'))
     await element(by.id('native-chat-approval-allow')).tap()
     await waitForCardGone()
     await waitForMarker(APPROVED_MARKER, 60000)
