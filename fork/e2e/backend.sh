@@ -168,7 +168,7 @@ up() {
   [ ! -e "$state/env" ] && [ ! -e "$state/pids" ] || die "$state already holds a backend: run 'backend.sh down $state' first"
   UP_STATE=$state
   HOME_SB=$state/home
-  mkdir -p "$HOME_SB/project" "$HOME_SB/.config/herdr" "$state/config" "$state/fixtures"
+  mkdir -p "$state/project" "$HOME_SB/.config/herdr" "$state/config" "$state/fixtures"
   [ -x "$SESYNC_BIN" ] || die "no sesync binary at $SESYNC_BIN (set SESYNC_BIN or build the bridge)"
   [ -x "$FAKE_MODEL_BIN" ] || die "no fake-model binary at $FAKE_MODEL_BIN (set FAKE_MODEL_BIN)"
 
@@ -205,7 +205,7 @@ EOF
   wait_for 15 "the sandboxed herdr server" test -S "$HOME_SB/.config/herdr/herdr.sock"
 
   # The conversation: its first turn is the notification title, so the journal's title is e2e-chat.
-  (cd "$HOME_SB/project" && sandboxed omp -p --model fake-32k --no-title --no-lsp "$NOTIFY_TEXT" >/dev/null) \
+  (cd "$state/project" && sandboxed omp -p --model fake-32k --no-title --no-lsp "$NOTIFY_TEXT" >/dev/null) \
     || die "omp could not write the conversation"
   sandboxed herdr integration install omp >/dev/null || die "herdr could not install omp's integration"
   journal=$(find "$HOME_SB/.omp/agent/sessions" -name '*.jsonl' | head -n 1)
@@ -214,7 +214,7 @@ EOF
   # The live pane runs the conversation's omp with its session in argv. omp's TUI draws over anything
   # printed before it starts, so the seed text is typed into its composer once omp reports idle: on
   # screen, and never submitted, so the journal is untouched.
-  sandboxed herdr workspace create --cwd "$HOME_SB/project" --label e2e-chat --no-focus >/dev/null \
+  sandboxed herdr workspace create --cwd "$state/project" --label e2e-chat --no-focus >/dev/null \
     || die "herdr could not create the workspace"
   wait_for 20 "the workspace's pane" test -n "$(first_pane)"
   pane=$(first_pane)
@@ -272,7 +272,7 @@ down() {
     sandboxed herdr server stop >/dev/null 2>&1 || true
   fi
   stop_recorded "$state"
-  rm -rf "$state/home" "$state/config" "$state/locks" "$state/fixtures"
+  rm -rf "$state/home" "$state/project" "$state/config" "$state/locks" "$state/fixtures"
   rm -f "$state/env" "$state/pids" "$state/scenario.yaml" "$state/requests.jsonl" "$state/fake-model.out" \
     "$state/herdr.log" "$state/bridge.log" "$state/pair.out" "$state/usage.json"
   echo "backend down: $state"
