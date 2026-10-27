@@ -36,7 +36,14 @@ export type FileListState = Pick<
   | 'setDiscardTarget'
 >
 
-export function MobileSourceControlFileList({ state }: { state: FileListState }) {
+// readOnly: rows are informational; no open, stage, unstage or discard.
+export function MobileSourceControlFileList({
+  state,
+  readOnly = false
+}: {
+  state: FileListState
+  readOnly?: boolean
+}) {
   const sections: FileSection[] = state.sections.map((section) => ({
     ...section,
     key: section.area
@@ -52,7 +59,7 @@ export function MobileSourceControlFileList({ state }: { state: FileListState })
           : []
     })
   }
-  const renderFileRow = makeRenderFileRow(state)
+  const renderFileRow = makeRenderFileRow(state, readOnly)
   return (
     <SectionList<FileEntry, FileSection>
       style={hubStyles.tabBody}
@@ -61,7 +68,7 @@ export function MobileSourceControlFileList({ state }: { state: FileListState })
         isWorkingTreeEntry(item) ? (
           renderFileRow({ item })
         ) : (
-          <BranchFileRow entry={item} state={state} />
+          <BranchFileRow entry={item} state={state} readOnly={readOnly} />
         )
       }
       keyExtractor={(item) =>

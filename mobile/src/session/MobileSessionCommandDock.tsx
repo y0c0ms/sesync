@@ -19,6 +19,7 @@ import { MobileTerminalLiveInputStatus } from './MobileTerminalLiveInputStatus'
 import { MobileTerminalInputActions } from './MobileTerminalInputActions'
 import { keepHeldPressThroughLongPress } from './held-press-long-press'
 import { isTerminalPhoneDisplayMode } from './mobile-session-route-helpers'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 import { colors } from '../theme/mobile-theme'
 import { styles } from './mobile-session-styles'
 import { useKeyboardPersistingTaps } from '../platform/keyboard-persisting-taps'
@@ -115,30 +116,32 @@ export function MobileSessionCommandDock({ controller }: { controller: MobileSes
             contentContainerStyle={styles.accessoryContent}
             keyboardShouldPersistTaps="always"
           >
-            <Pressable
-              style={({ pressed }) => [
-                styles.accessoryKey,
-                pressed && styles.accessoryKeyPressed,
-                !canSend && styles.accessoryKeyDisabled
-              ]}
-              disabled={!canSend}
-              onPress={() => {
-                if (activeHandle) {
-                  void toggleDisplayMode(activeHandle)
+            {agentHubFeatureShown('terminal.displayMode') ? (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.accessoryKey,
+                  pressed && styles.accessoryKeyPressed,
+                  !canSend && styles.accessoryKeyDisabled
+                ]}
+                disabled={!canSend}
+                onPress={() => {
+                  if (activeHandle) {
+                    void toggleDisplayMode(activeHandle)
+                  }
+                }}
+                accessibilityLabel={
+                  isTerminalPhoneDisplayMode(activeHandle, terminalModes)
+                    ? 'Switch to desktop mode'
+                    : 'Switch to phone mode'
                 }
-              }}
-              accessibilityLabel={
-                isTerminalPhoneDisplayMode(activeHandle, terminalModes)
-                  ? 'Switch to desktop mode'
-                  : 'Switch to phone mode'
-              }
-            >
-              {isTerminalPhoneDisplayMode(activeHandle, terminalModes) ? (
-                <Monitor size={14} color={canSend ? colors.textSecondary : colors.textMuted} />
-              ) : (
-                <Smartphone size={14} color={canSend ? colors.textSecondary : colors.textMuted} />
-              )}
-            </Pressable>
+              >
+                {isTerminalPhoneDisplayMode(activeHandle, terminalModes) ? (
+                  <Monitor size={14} color={canSend ? colors.textSecondary : colors.textMuted} />
+                ) : (
+                  <Smartphone size={14} color={canSend ? colors.textSecondary : colors.textMuted} />
+                )}
+              </Pressable>
+            ) : null}
             <Pressable
               style={({ pressed }) => [
                 styles.accessoryKey,

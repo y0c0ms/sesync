@@ -17,6 +17,7 @@ import {
   getRepoIdFromMobileWorktreeId,
   isTerminalPhoneDisplayMode
 } from './mobile-session-route-helpers'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 import type { MobileSessionController } from './use-mobile-session-controller'
 
 export function MobileSessionSheets({ controller }: { controller: MobileSessionController }) {
@@ -138,19 +139,23 @@ export function MobileSessionSheets({ controller }: { controller: MobileSessionC
           ...(isFloatingWorkspaceRoute
             ? []
             : [
-                {
-                  label: 'Browser',
-                  icon: Globe,
-                  closeBeforePress: true,
-                  onPress: () => {
-                    if (browserScreencastSupported !== true) {
-                      showToast('Desktop update required for mobile browser streaming', 1600)
-                      return
-                    }
-                    setShowCreateBrowserModal(true)
-                  }
-                },
-                ...(onPairedHost
+                ...(agentHubFeatureShown('session.browserTab')
+                  ? [
+                      {
+                        label: 'Browser',
+                        icon: Globe,
+                        closeBeforePress: true,
+                        onPress: () => {
+                          if (browserScreencastSupported !== true) {
+                            showToast('Desktop update required for mobile browser streaming', 1600)
+                            return
+                          }
+                          setShowCreateBrowserModal(true)
+                        }
+                      }
+                    ]
+                  : []),
+                ...(onPairedHost && agentHubFeatureShown('session.markdownNote')
                   ? [
                       {
                         label: 'Markdown Note',

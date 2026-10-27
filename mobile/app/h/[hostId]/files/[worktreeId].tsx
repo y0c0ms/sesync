@@ -11,6 +11,8 @@ import {
 } from '../../../../src/mobile-web-shell/shell-screen-route'
 import { MobileWebShellScreen } from '../../../../src/mobile-web-shell/MobileWebShellScreen'
 import { PageRouteUnavailableScreen } from '../../../../src/mobile-web-shell/PageRouteUnavailableScreen'
+import { MobileFileExplorerPanel } from '../../../../src/files/MobileFileExplorerPanel'
+import { hostRouteRenderer } from '../../../../src/agent-hub/native-host-routes'
 
 // Encode decoded ids so ?, # and whitespace cannot form a pathname the page refuses; shell gates unsupported bundles.
 export default withWorkspaceRoute(function MobileFileExplorerScreen() {
@@ -27,6 +29,11 @@ export default withWorkspaceRoute(function MobileFileExplorerScreen() {
   const routeParams = {
     ...(name === '' ? {} : { name }),
     ...workspaceRouteParams(executionHost)
+  }
+
+  if (hostRouteRenderer() === 'native' && hostId && worktreeId) {
+    // Agent Hub: read-only native explorer (readDir and preview only; no create, rename or delete).
+    return <MobileFileExplorerPanel hostId={hostId} worktreeId={worktreeId} name={name} />
   }
 
   const route =

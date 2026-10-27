@@ -21,7 +21,7 @@ type RowState = Pick<
   | 'setDiscardTarget'
 >
 
-export function makeRenderFileRow(state: RowState) {
+export function makeRenderFileRow(state: RowState, readOnly: boolean) {
   const { busyAction, openingPath, openingBranchPath, openFile, runGitAction, setDiscardTarget } =
     state
   return function FileRow({ item }: { item: MobileGitStatusEntryView }) {
@@ -41,8 +41,8 @@ export function makeRenderFileRow(state: RowState) {
           rowDisabled && styles.fileRowDisabled,
           !item.canOpen && styles.fileRowUnavailable
         ]}
-        onPress={() => void openFile(item)}
-        disabled={rowDisabled}
+        onPress={readOnly ? undefined : () => void openFile(item)}
+        disabled={readOnly || rowDisabled}
         accessibilityLabel={`Open changed file ${item.path}`}
       >
         <View style={styles.statusBadge}>
@@ -72,7 +72,7 @@ export function makeRenderFileRow(state: RowState) {
             </Text>
           ) : null}
         </View>
-        {rowBusy ? (
+        {readOnly ? null : rowBusy ? (
           <ActivityIndicator size="small" color={colors.textSecondary} />
         ) : item.area === 'staged' ? (
           <Pressable
@@ -126,7 +126,7 @@ export function makeRenderFileRow(state: RowState) {
             ) : null}
           </View>
         ) : null}
-        {!rowBusy && item.canOpen ? (
+        {!readOnly && !rowBusy && item.canOpen ? (
           <ChevronRight size={16} color={colors.textMuted} strokeWidth={2.1} />
         ) : null}
       </Pressable>
@@ -194,10 +194,12 @@ export function BranchCompareHeader({ state }: { state: BranchState }) {
 
 export function BranchFileRow({
   entry,
-  state
+  state,
+  readOnly
 }: {
   entry: MobileBranchEntryView
   state: BranchState
+  readOnly: boolean
 }) {
   const { busyAction, openBranchDiff, openingBranchPath, openingPath } = state
   const rowBusy = openingBranchPath === entry.path
@@ -212,8 +214,8 @@ export function BranchFileRow({
         rowDisabled && styles.fileRowDisabled,
         !entry.canOpen && styles.fileRowUnavailable
       ]}
-      onPress={() => void openBranchDiff(entry)}
-      disabled={rowDisabled}
+      onPress={readOnly ? undefined : () => void openBranchDiff(entry)}
+      disabled={readOnly || rowDisabled}
       accessibilityLabel={`Open committed change ${entry.path}`}
     >
       <View style={styles.statusBadge}>
@@ -241,7 +243,7 @@ export function BranchFileRow({
       </View>
       {rowBusy ? (
         <ActivityIndicator size="small" color={colors.textSecondary} />
-      ) : entry.canOpen ? (
+      ) : !readOnly && entry.canOpen ? (
         <ChevronRight size={16} color={colors.textMuted} strokeWidth={2.1} />
       ) : null}
     </Pressable>

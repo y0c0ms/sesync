@@ -2,6 +2,7 @@ import { createElement, useEffect, useRef } from 'react'
 import { act, create, type ReactTestRenderer, type ReactTestInstance } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RpcResponse } from '../transport/types'
+import type * as UnsupportedFeatures from '../agent-hub/unsupported-features'
 
 const env = vi.hoisted(() => ({
   focused: true,
@@ -88,6 +89,12 @@ vi.mock('./use-mobile-send-completion-generation', () => ({
 import { useMobileSessionScreenState } from './use-mobile-session-screen-state'
 import { useMobileSessionNativeChatDictation } from './use-mobile-session-native-chat-dictation'
 import { MobileTerminalInputActions } from './MobileTerminalInputActions'
+
+// Upstream behavior under test: the Agent Hub hide is covered by agent-hub/unsupported-features.test.ts.
+vi.mock('../agent-hub/unsupported-features', async (importOriginal) => ({
+  ...(await importOriginal<typeof UnsupportedFeatures>()),
+  agentHubFeatureShown: () => true
+}))
 
 // Mocked react-native components are string tags that ReactTestInstance's ElementType omits.
 function hostType(node: ReactTestInstance): unknown {

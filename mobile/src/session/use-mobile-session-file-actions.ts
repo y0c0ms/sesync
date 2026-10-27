@@ -1,7 +1,6 @@
 import { useRef, useCallback } from 'react'
 import { openExternalLink } from '../platform/external-link'
 import { useMobileFileTapHandlers } from './use-mobile-file-tap-handlers'
-import { resolveMobileNativeChatSessionId } from './native-chat/mobile-native-chat-eligibility'
 import { activateOpenedSourceControlDiffTab } from './opened-mobile-session-tab'
 import type { MobileSessionTab } from './mobile-session-route-types'
 import type { MobileSessionTerminalSendActionsModel } from './use-mobile-session-terminal-send-actions'
@@ -18,29 +17,20 @@ export function useMobileSessionFileActions(scope: MobileSessionTerminalSendActi
     activeSessionTabIdRef,
     terminalCwdRef,
     activeHandleRef,
-    activeSessionTab,
-    activeSessionTabTypeRef,
     switchSessionTabRef,
-    handleCreateBrowserRef,
     scheduleDelayedAction,
     nativeChatSendError,
-    fetchSessionTabs
+    fetchSessionTabs,
+    showToast
   } = scope
-  const { handleFileTap, handleNativeChatFileTap } = useMobileFileTapHandlers<MobileSessionTab>({
+  const { handleFileTap, handleNativeChatFileTap } = useMobileFileTapHandlers({
     client,
     hostId,
     worktreeId,
     worktreeName: routeWorktreeName,
-    nativeChatSessionId: resolveMobileNativeChatSessionId(activeSessionTab),
     activeHandleRef,
     terminalCwdRef,
-    openBrowser: (url) => void handleCreateBrowserRef.current?.(url),
-    fetchSessionTabs,
-    getSessionTabs: () => sessionTabsRef.current,
-    getActiveSessionTabId: () => activeSessionTabIdRef.current,
-    getActiveSessionTabType: () => activeSessionTabTypeRef.current,
-    switchSessionTab: (tab) => switchSessionTabRef.current?.(tab),
-    scheduleDelayedAction,
+    reportTerminalTapFailure: (message) => showToast(message, 1500),
     reportChatTapFailure: nativeChatSendError.show
   })
 

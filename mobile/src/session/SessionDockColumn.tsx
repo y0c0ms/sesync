@@ -68,6 +68,7 @@ const DockPanelContent = memo(function DockPanelContent({
         name={name}
         origin="session"
         embedded
+        readOnly
         initialTab={activePanel === 'pr' ? 'pr' : 'changes'}
         onRequestClose={onRequestClose}
         onFileOpenStart={onFileOpenStart}

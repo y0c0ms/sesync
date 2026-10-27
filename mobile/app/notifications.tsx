@@ -3,18 +3,27 @@ import { NativeNotificationDeliverySettings } from '../src/settings/native-notif
 import { useRouter } from 'expo-router'
 import NotificationsScreen from '../src/settings/notification-settings-screen'
 import { nativeNotificationSettingsOperations } from '../src/settings/native-notification-settings-operations'
+import { agentHubFeatureShown } from '../src/agent-hub/unsupported-features'
 export default function NativeNotificationsRoute() {
   const router = useRouter()
   return (
     <NotificationsScreen
       operations={nativeNotificationSettingsOperations}
       onBack={() => router.back()}
-      description="Get agent alerts even when the app is closed. Delivered through Orca’s push service and Apple or Google."
+      description={
+        agentHubFeatureShown('settings.remotePush')
+          ? 'Get agent alerts even when the app is closed. Delivered through Orca’s push service and Apple or Google.'
+          : undefined
+      }
     >
       {(enabled) => (
         <>
-          <NativeNotificationDeliverySettings enabled={enabled} />
-          <NotificationDisplayTest onTroubleshoot={() => router.push('/troubleshoot')} />
+          {agentHubFeatureShown('settings.remotePush') ? (
+            <NativeNotificationDeliverySettings enabled={enabled} />
+          ) : null}
+          {agentHubFeatureShown('settings.testPush') ? (
+            <NotificationDisplayTest onTroubleshoot={() => router.push('/troubleshoot')} />
+          ) : null}
         </>
       )}
     </NotificationsScreen>

@@ -36,10 +36,13 @@ type AccountsNotice = { title: string; message: string }
 const switchingEnabled = accountSwitchingEnabled()
 
 // Use page ConfirmModal because RN Web Alert.alert is a no-op; Back must hand off to shell’s native stack.
-export function MobileAccountsScreen() {
+// Read-only mode (Agent Hub): usage bars only. The bridge serves accounts.list/subscribe; selection and Codex reset stay off.
+export function MobileAccountsScreen({ readOnly = false }: { readOnly?: boolean } = {}) {
   const router = useRouteHandoff()
   const insets = useSafeAreaInsets()
   const { hostId } = useLocalSearchParams<{ hostId: string }>()
+  // Why: the bridge serves no account-select RPC; rows stay read-only unless switching is enabled and the route allows it.
+  const selectable = switchingEnabled && !readOnly
 
   // Why: shared client per host. See docs/mobile-shared-client-per-host.md.
   const { client, state: connState } = useHostClient(hostId)
@@ -183,7 +186,7 @@ export function MobileAccountsScreen() {
 
   const selectAccount = useCallback(
     async (provider: ProviderKey, accountId: string | null) => {
-      if (!client || !switchingEnabled) {
+      if (!selectable || !client) {
         return
       }
       const codexTarget = provider === 'codex' ? snapshot?.rateLimits.codexTarget : null
@@ -217,7 +220,7 @@ export function MobileAccountsScreen() {
         setBusyAccountId(null)
       }
     },
-    [client, refresh, snapshot]
+    [client, selectable, refresh, snapshot]
   )
 
   const renderProviderSection = (provider: ProviderKey, title: string) => {
@@ -244,9 +247,9 @@ export function MobileAccountsScreen() {
           {/* System default row */}
           <Pressable
             style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-            onPress={switchingEnabled ? () => selectAccount(provider, null) : undefined}
+            onPress={selectable ? () => selectAccount(provider, null) : undefined}
             disabled={
-              !switchingEnabled ||
+              !selectable ||
               busyAccountId !== null ||
               resettingCodex ||
               connState !== 'connected'
@@ -302,9 +305,9 @@ export function MobileAccountsScreen() {
                 <View style={styles.separator} />
                 <Pressable
                   style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-                  onPress={switchingEnabled ? () => selectAccount(provider, account.id) : undefined}
+                  onPress={selectable ? () => selectAccount(provider, account.id) : undefined}
                   disabled={
-                    !switchingEnabled ||
+                    !selectable ||
                     busyAccountId !== null ||
                     resettingCodex ||
                     connState !== 'connected' ||
@@ -350,7 +353,7 @@ export function MobileAccountsScreen() {
               </View>
             )
           })}
-          {resetCredit && codexResetSupported && resetScope && connState === 'connected' ? (
+          {!readOnly && resetCredit && codexResetSupported && resetScope && connState === 'connected' ? (
             <CodexResetCreditAction
               summary={resetCredit}
               scopeLabel={resetScopeLabel}
@@ -434,7 +437,7 @@ export function MobileAccountsScreen() {
         )}
       </ScrollView>
       <ConfirmModal
-        visible={codexResetConfirmation !== null}
+        visible={!readOnly && codexResetConfirmation !== null}
         title={codexResetConfirmation?.title ?? ''}
         message={codexResetConfirmation?.message}
         confirmLabel="Use reset"

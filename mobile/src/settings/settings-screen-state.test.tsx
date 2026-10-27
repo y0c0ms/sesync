@@ -33,6 +33,13 @@ vi.mock('../dictation/use-dictation-setup-poller', () => ({
     return refresh
   }
 }))
+import type * as UnsupportedFeatures from '../agent-hub/unsupported-features'
+
+// Upstream behavior under test: the Agent Hub hide is covered by agent-hub/unsupported-features.test.ts.
+vi.mock('../agent-hub/unsupported-features', async (importOriginal) => ({
+  ...(await importOriginal<typeof UnsupportedFeatures>()),
+  agentHubFeatureShown: () => true
+}))
 let renderer: ReactTestRenderer
 
 afterEach(() => {

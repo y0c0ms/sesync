@@ -8,13 +8,14 @@ import { hubStyles } from './mobile-source-control-hub-styles'
 
 type Props = {
   active: SourceControlHubTab
+  tabs?: readonly SourceControlHubTab[]
   onSelect: (tab: SourceControlHubTab) => void
 }
 
-export function MobileSourceControlSegments({ active, onSelect }: Props) {
+export function MobileSourceControlSegments({ active, tabs = SOURCE_CONTROL_HUB_TABS, onSelect }: Props) {
   return (
     <View style={hubStyles.segments} accessibilityRole="tablist">
-      {SOURCE_CONTROL_HUB_TABS.map((tab) => {
+      {tabs.map((tab) => {
         const isActive = tab === active
         return (
           <Pressable

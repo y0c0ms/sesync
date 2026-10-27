@@ -6,12 +6,12 @@ import { firstParam } from '../../../src/navigation/route-param-reader'
 import { MobileAccountsScreen } from '../../../src/accounts/MobileAccountsScreen'
 import { hostRouteRenderer } from '../../../src/agent-hub/native-host-routes'
 
-/** The host's agent accounts. Agent Hub renders the native screen (accounts.list/subscribe over RPC); the web shell is kept for the upstream path. */
+/** The host's agent accounts. Agent Hub renders the usage-only native screen; the web shell is kept for the upstream path. */
 export default function MobileAccountsRoute() {
   const params = useLocalSearchParams<{ hostId?: string | string[] }>()
   const hostId = firstParam(params.hostId)
   if (hostRouteRenderer() === 'native') {
-    return <MobileAccountsScreen />
+    return <MobileAccountsScreen readOnly />
   }
 
   const route = hostId

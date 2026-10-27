@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react-native'
 import type { MobileSessionTab } from './mobile-session-route-types'
 import { ActionSheetModal, type ActionSheetAction } from '../components/ActionSheetModal'
 import { getMobileSessionTabTitle } from './mobile-terminal-tab-agent'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 
 type BrowserTab = Extract<MobileSessionTab, { type: 'browser' }>
 export type MobileBrowserNavigationMethod = 'browser.back' | 'browser.forward' | 'browser.reload'
@@ -62,17 +63,21 @@ export function MobileBrowserTabActionSheet(props: {
             }
           }
         },
-        {
-          label: 'Close',
-          destructive: true,
-          onPress: () => {
-            const current = target
-            onClose()
-            if (current) {
-              onCloseTab(current)
-            }
-          }
-        },
+        ...(agentHubFeatureShown('tab.close')
+          ? [
+              {
+                label: 'Close',
+                destructive: true,
+                onPress: () => {
+                  const current = target
+                  onClose()
+                  if (current) {
+                    onCloseTab(current)
+                  }
+                }
+              }
+            ]
+          : []),
         ...(bulkCloseActions?.(target?.id, onClose) ?? [])
       ]}
       onClose={onClose}

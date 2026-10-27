@@ -13,7 +13,10 @@ import { MobileSourceControlBranchCard } from './MobileSourceControlBranchCard'
 import { MobileGitHistoryList } from './MobileGitHistoryList'
 import { styles } from './mobile-source-control-styles'
 import { hubStyles } from './mobile-source-control-hub-styles'
-import type { SourceControlHubTab } from './mobile-source-control-hub-tab'
+import {
+  SOURCE_CONTROL_READ_ONLY_HUB_TABS,
+  type SourceControlHubTab
+} from './mobile-source-control-hub-tab'
 import { buildMobilePrChipSummary, countUnresolvedReviewThreads } from './mobile-pr-chip-summary'
 import { isMobileConflictAborting } from './mobile-source-control-conflict-abort'
 import { useMobilePrSidebarController } from '../session/use-mobile-pr-sidebar-controller'
@@ -28,6 +31,8 @@ export type MobileSourceControlPanelProps = {
   origin?: string
   embedded?: boolean
   initialTab?: SourceControlHubTab
+  // Agent Hub: Changes and Commits only, with no write verbs and no PR tab (the bridge serves no github.* methods).
+  readOnly?: boolean
   onRequestClose?: () => void
   onFileOpenStart?: () => void
   onOpenedFileDiff?: (relativePath: string) => void
@@ -39,11 +44,15 @@ export function MobileSourceControlPanel({
   name = '',
   origin = '',
   embedded = false,
-  initialTab = 'changes',
+  initialTab: requestedTab = 'changes',
+  readOnly = false,
   onRequestClose,
   onFileOpenStart,
   onOpenedFileDiff
 }: MobileSourceControlPanelProps) {
+  // A read-only panel has no PR tab; a PR request lands on Changes.
+  const initialTab: SourceControlHubTab =
+    readOnly && requestedTab === 'pr' ? 'changes' : requestedTab
   const [activeTab, setActiveTab] = useState<SourceControlHubTab>(initialTab)
   const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<SourceControlHubTab>>(
     () => new Set<SourceControlHubTab>([initialTab])
@@ -134,8 +143,9 @@ export function MobileSourceControlPanel({
   }, [statusBranch, statusHead])
   const prBranch = statusBranch ?? lastPrBranchRef.current
   const prHeadSha = statusHead ?? lastPrHeadRef.current
+  // Read-only panels issue no github.* requests: the PR controller gets no client.
   const prController = useMobilePrSidebarController({
-    client,
+    client: readOnly ? null : client,
     connState,
     worktreeId,
     branch: prBranch,
@@ -276,10 +286,14 @@ export function MobileSourceControlPanel({
         </SafeAreaView>
       )}
 
-      <MobileSourceControlSegments active={activeTab} onSelect={selectTab} />
+      <MobileSourceControlSegments
+        active={activeTab}
+        tabs={readOnly ? SOURCE_CONTROL_READ_ONLY_HUB_TABS : undefined}
+        onSelect={selectTab}
+      />
 
-      {/* Ready PRs duplicate the branch card; retain it only when needed to abort a conflict. */}
-      {ready && (activeTab !== 'pr' || hasActiveConflict) ? (
+      {/* Ready PRs duplicate the branch card; retain it only when needed to abort a conflict. Read-only panels show no branch card. */}
+      {ready && !readOnly && (activeTab !== 'pr' || hasActiveConflict) ? (
         <MobileSourceControlBranchCard
           branchLabel={branchLabel}
           syncLabel={syncLabel}
@@ -297,7 +311,7 @@ export function MobileSourceControlPanel({
 
       {showChanges ? (
         <View style={activeTab === 'changes' ? hubStyles.tabBody : hubStyles.tabBodyHidden}>
-          <MobileSourceControlContent state={state} />
+          <MobileSourceControlContent state={state} readOnly={readOnly} />
         </View>
       ) : activeTab === 'changes' ? (
         statusGate
@@ -336,7 +350,9 @@ export function MobileSourceControlPanel({
         </View>
       ) : null}
 
-      <MobileSourceControlModals state={state} actionSheetActions={actionSheetActions} />
+      {readOnly ? null : (
+        <MobileSourceControlModals state={state} actionSheetActions={actionSheetActions} />
+      )}
     </View>
   )
 }

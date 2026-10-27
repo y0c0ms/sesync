@@ -5,6 +5,7 @@ import type { ExecutionHostId } from '../../../src/shared/execution-host'
 import { workspaceRouteHref } from '../navigation/workspace-execution-host'
 import { MOBILE_AI_VAULT_CAPABILITY } from './agent-history-capability'
 import { MobileAgentSessionHistoryIcon } from './MobileAgentSessionHistoryIcon'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 
 type Args = {
   hostId: string
@@ -23,8 +24,9 @@ export function buildWorktreeNavigationActions(args: Args): ActionSheetAction[] 
     return []
   }
   const executionHost = args.executionHost
-  const actions: ActionSheetAction[] = [
-    {
+  const actions: ActionSheetAction[] = []
+  if (agentHubFeatureShown('host.sourceControl')) {
+    actions.push({
       label: 'Source Control',
       icon: GitBranch,
       onPress: () => {
@@ -37,8 +39,8 @@ export function buildWorktreeNavigationActions(args: Args): ActionSheetAction[] 
         )
         args.onDone()
       }
-    }
-  ]
+    })
+  }
   if (args.hostCapabilities.includes(MOBILE_AI_VAULT_CAPABILITY)) {
     actions.push({
       label: 'Agent Session History',

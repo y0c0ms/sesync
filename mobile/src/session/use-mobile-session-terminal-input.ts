@@ -242,9 +242,13 @@ export function useMobileSessionTerminalInput(scope: MobileSessionFileActionsMod
     }
     getTerminalRef(target.handle)?.clear()
     try {
-      // Reply is intentionally unread; historical success feedback follows any fulfilled envelope, including refusal.
-      await terminalBufferClear.request(client, { terminal: target.handle })
-      showToast('Terminal cleared')
+      // Only the desktop's cleared:true confirms the buffer was cleared; a refusal must not toast success.
+      const response = await terminalBufferClear.request(client, { terminal: target.handle })
+      if (terminalBufferClear.interpret(response).accepted) {
+        showToast('Terminal cleared')
+      } else {
+        showToast("Couldn't clear terminal", 1500)
+      }
     } catch {
       showToast("Couldn't clear terminal", 1500)
     }

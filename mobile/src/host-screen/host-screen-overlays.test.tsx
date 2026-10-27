@@ -24,6 +24,14 @@ vi.mock('../components/NewWorktreeModalController', () => ({
 }))
 vi.mock('./workspace-options-sheet', () => ({ WorkspaceOptionsSheet: 'WorkspaceOptionsSheet' }))
 vi.mock('./workspace-details-sheet', () => ({ WorkspaceDetailsSheet: 'WorkspaceDetailsSheet' }))
+import type * as UnsupportedFeatures from '../agent-hub/unsupported-features'
+
+// Upstream behavior under test: the Agent Hub hide is covered by agent-hub/unsupported-features.test.ts.
+vi.mock('../agent-hub/unsupported-features', async (importOriginal) => ({
+  ...(await importOriginal<typeof UnsupportedFeatures>()),
+  agentHubFeatureShown: vi.fn(() => true)
+}))
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 
 import { MOBILE_DESKTOP_RELAY_RUNTIME_CAPABILITY } from '../../../src/shared/mobile-desktop-relay-contract'
 import { FakeSession } from '../transport/mobile-endpoint-supervisor-test-fakes'
@@ -36,6 +44,7 @@ let renderer: ReactTestRenderer | null = null
 afterEach(() => {
   act(() => renderer?.unmount())
   renderer = null
+  vi.mocked(agentHubFeatureShown).mockImplementation(() => true)
 })
 
 async function renderSheet(row: Partial<Worktree>) {
@@ -78,6 +87,11 @@ async function actionLabels(row: Partial<Worktree>): Promise<string[]> {
 describe('the workspace long-press sheet', () => {
   it("offers Sleep for the desktop's own workspace", async () => {
     expect(await actionLabels({})).toContain('Sleep')
+  })
+
+  it('does not offer Sleep while the Agent Hub hides it', async () => {
+    vi.mocked(agentHubFeatureShown).mockImplementation((id) => id !== 'worktree.sleep')
+    expect(await actionLabels({})).not.toContain('Sleep')
   })
 
   it("does not offer Sleep for a server's workspace, which the desktop would sleep by its own id", async () => {

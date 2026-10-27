@@ -3,6 +3,13 @@ import { describe, expect, it, vi } from 'vitest'
 // Mock icons: 1.14.0 barrel exports missing LucideProvider; Metro/web patch it, and this suite renders no icons.
 vi.mock('lucide-react-native', () => ({ GitBranch: vi.fn() }))
 vi.mock('react-native-svg', () => ({ default: vi.fn(), Path: vi.fn() }))
+import type * as UnsupportedFeatures from '../agent-hub/unsupported-features'
+
+// Upstream behavior under test: the Agent Hub hide is covered by agent-hub/unsupported-features.test.ts.
+vi.mock('../agent-hub/unsupported-features', async (importOriginal) => ({
+  ...(await importOriginal<typeof UnsupportedFeatures>()),
+  agentHubFeatureShown: () => true
+}))
 
 import { MOBILE_AI_VAULT_CAPABILITY } from './agent-history-capability'
 import { buildWorktreeNavigationActions } from './worktree-navigation-actions'

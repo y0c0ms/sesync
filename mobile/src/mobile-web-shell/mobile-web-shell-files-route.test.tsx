@@ -32,6 +32,9 @@ vi.mock('../transport/workspace-server', () => ({
   useWorkspaceServer: () => ({ routeHost: undefined, server: null })
 }))
 vi.mock('expo-router', () => ({ useLocalSearchParams: () => dependencies.params }))
+vi.mock('../agent-hub/native-host-routes', () => ({ hostRouteRenderer: () => 'web-shell' }))
+vi.mock('../files/MobileFileExplorerPanel', () => ({ MobileFileExplorerPanel: () => null }))
+vi.mock('../files/MobileFilePreviewScreen', () => ({ MobileFilePreviewScreen: () => null }))
 
 vi.mock('./PageRouteUnavailableScreen', () => ({
   PageRouteUnavailableScreen: (props: { hostId: string }) => {

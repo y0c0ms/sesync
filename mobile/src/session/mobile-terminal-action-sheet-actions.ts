@@ -2,6 +2,7 @@ import { Eraser, Monitor, Smartphone } from 'lucide-react-native'
 import type { ActionSheetAction } from '../components/ActionSheetModal'
 import type { MobileNativeChatTab } from './native-chat/mobile-native-chat-eligibility'
 import { getMobileNativeChatToggleActions } from './mobile-native-chat-toggle-action'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 
 type TerminalTab = MobileNativeChatTab & { id: string; terminal: string | null }
 
@@ -40,41 +41,57 @@ export function getMobileTerminalActionSheetActions<
       onClose: args.onDismiss,
       onToggle: args.onToggleChat
     }),
-    {
-      label: phoneMode ? 'Switch to Desktop' : 'Switch to Phone',
-      icon: phoneMode ? Monitor : Smartphone,
-      onPress: () => {
-        args.onDismiss()
-        args.onToggleDisplayMode(target.handle)
-      }
-    },
-    {
-      label: 'Rename',
-      closeBeforePress: true,
-      onPress: () => {
-        args.onRename(target)
-      }
-    },
-    {
-      label: 'Clear Terminal',
-      icon: Eraser,
-      onPress: () => {
-        args.onDismiss()
-        args.onClear(target)
-      }
-    },
-    {
-      label: 'Close',
-      destructive: true,
-      onPress: () => {
-        args.onDismiss()
-        if (sessionTab) {
-          args.onCloseSessionTab(sessionTab)
-          return
-        }
-        args.onClose(target)
-      }
-    },
+    ...(agentHubFeatureShown('terminal.displayMode')
+      ? [
+          {
+            label: phoneMode ? 'Switch to Desktop' : 'Switch to Phone',
+            icon: phoneMode ? Monitor : Smartphone,
+            onPress: () => {
+              args.onDismiss()
+              args.onToggleDisplayMode(target.handle)
+            }
+          }
+        ]
+      : []),
+    ...(agentHubFeatureShown('tab.rename')
+      ? [
+          {
+            label: 'Rename',
+            closeBeforePress: true,
+            onPress: () => {
+              args.onRename(target)
+            }
+          }
+        ]
+      : []),
+    ...(agentHubFeatureShown('terminal.clear')
+      ? [
+          {
+            label: 'Clear Terminal',
+            icon: Eraser,
+            onPress: () => {
+              args.onDismiss()
+              args.onClear(target)
+            }
+          }
+        ]
+      : []),
+    ...(agentHubFeatureShown('tab.close')
+      ? [
+          {
+            label: 'Close',
+            destructive: true,
+            onPress: () => {
+              args.onDismiss()
+              if (sessionTab) {
+                args.onCloseSessionTab(sessionTab)
+                return
+              }
+              args.onClose(target)
+            }
+          }
+        ]
+      : []),
     ...(args.bulkCloseActions?.(sessionTab?.id, args.onDismiss) ?? [])
   ]
 }

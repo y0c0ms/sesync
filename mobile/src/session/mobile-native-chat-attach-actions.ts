@@ -5,7 +5,7 @@ import type { ActionSheetAction } from '../components/ActionSheetModal'
 export function mobileNativeChatAttachActions(args: {
   onPhotos: (() => void) | undefined
   onFiles: (() => void) | undefined
-  onWorkspaceFile: () => void
+  onWorkspaceFile: (() => void) | undefined
   onSkills: () => void
   onCommands: () => void
   skillCount: number
@@ -23,13 +23,15 @@ export function mobileNativeChatAttachActions(args: {
       onPress: args.onFiles
     })
   }
-  actions.push(
-    {
+  if (args.onWorkspaceFile) {
+    actions.push({
       label: 'Workspace file',
       icon: AtSign,
       closeBeforePress: true,
       onPress: args.onWorkspaceFile
-    },
+    })
+  }
+  actions.push(
     {
       label: 'Skills',
       ...(args.skillCount > 0 ? { hint: `${args.skillCount} available` } : {}),

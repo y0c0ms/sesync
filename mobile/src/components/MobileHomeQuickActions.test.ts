@@ -42,14 +42,9 @@ describe('MobileHomeQuickActions', () => {
     consoleError.mockRestore()
   }
 
-  function newWorkspaceButton() {
-    return findAllByHostType(renderer!.root, 'Pressable')[1]
-  }
-
-  it('disables workspace creation without a connected host', async () => {
+  it('does not offer workspace creation while the Agent Hub feature is unsupported', async () => {
     await renderQuickActions([])
 
-    expect(newWorkspaceButton().props.disabled).toBe(true)
-    expect(newWorkspaceButton().props.accessibilityState).toEqual({ disabled: true })
+    expect(findAllByHostType(renderer!.root, 'Pressable')).toHaveLength(1)
   })
 })

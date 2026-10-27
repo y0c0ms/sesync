@@ -7,6 +7,7 @@ import { StatusDot } from '../components/StatusDot'
 import { styles } from './mobile-session-styles'
 import { useHostSidebarReveal } from '../layout/host-sidebar-reveal'
 import { useResponsiveLayout } from '../layout/responsive-layout'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 import type { MobileSessionController } from './use-mobile-session-controller'
 
 export function MobileSessionHeader({ controller }: { controller: MobileSessionController }) {
@@ -27,6 +28,8 @@ export function MobileSessionHeader({ controller }: { controller: MobileSessionC
     showHeaderMoreButton
   } = controller
   const revealSidebar = useHostSidebarReveal()
+  const filesShown = agentHubFeatureShown('session.files')
+  const sourceControlShown = agentHubFeatureShown('session.sourceControl')
   // Why: a sideways phone is ~390pt tall, so the tabs share the top bar instead of taking a second row.
   const hasTabs = visibleTabs.length > 0
   const tabsInTopBar = useResponsiveLayout().isLandscapePhone && hasTabs
@@ -73,7 +76,7 @@ export function MobileSessionHeader({ controller }: { controller: MobileSessionC
           </Pressable>
         </View>
         {tabsInTopBar ? tabStrip : null}
-        {!isFloatingWorkspaceRoute && (
+        {!isFloatingWorkspaceRoute && filesShown && (
           <MobileSessionHeaderIconButton
             active={activePanel === 'files'}
             accessibilityLabel="Open file explorer"
@@ -81,7 +84,7 @@ export function MobileSessionHeader({ controller }: { controller: MobileSessionC
             onPress={() => handlePanelTap('files')}
           />
         )}
-        {!isFolderWorkspaceRoute && !isFloatingWorkspaceRoute && (
+        {!isFolderWorkspaceRoute && !isFloatingWorkspaceRoute && sourceControlShown && (
           <MobileSessionHeaderIconButton
             active={activePanel === 'sourceControl'}
             accessibilityLabel="Open source control"

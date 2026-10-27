@@ -1,5 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
+import type * as UnsupportedFeatures from '../agent-hub/unsupported-features'
+
+// Upstream behavior under test: the Agent Hub hide is covered by agent-hub/unsupported-features.test.ts.
+vi.mock('../agent-hub/unsupported-features', async (importOriginal) => ({
+  ...(await importOriginal<typeof UnsupportedFeatures>()),
+  agentHubFeatureShown: vi.fn(() => true)
+}))
 import {
   HOST_SIDEBAR_MAX_WIDTH,
   HOST_SIDEBAR_MIN_WIDTH,
@@ -575,5 +583,12 @@ describe('terminal link open mode preference', () => {
 
     await expect(loadTerminalLinkOpenMode()).resolves.toBe('phone-browser')
     expect(AsyncStorage.setItem).toHaveBeenCalledWith('orca:terminalLinkOpenMode', 'phone-browser')
+  })
+
+  it('resolves a stored Orca browser to the phone browser while Agent Hub hides it', async () => {
+    vi.mocked(agentHubFeatureShown).mockReturnValueOnce(false)
+    vi.mocked(AsyncStorage.getItem).mockResolvedValue('orca-browser')
+
+    await expect(loadTerminalLinkOpenMode()).resolves.toBe('phone-browser')
   })
 })

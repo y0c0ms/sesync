@@ -21,6 +21,7 @@ import {
   saveTerminalAutoRestoreFitMs,
   setTerminalAutoRestoreFitMsForHost
 } from '../src/terminal/terminal-auto-restore-fit-state'
+import { agentHubFeatureShown } from '../src/agent-hub/unsupported-features'
 import { terminalSettingsScreenStyles as styles } from '../src/terminal/terminal-settings-screen-styles'
 import { setTerminalSettingsScrollEnabled } from '../src/terminal/terminal-settings-scroll-lock'
 import {
@@ -173,7 +174,11 @@ export default function TerminalSettingsScreen() {
     void saveTerminalAutocompleteEnabled(next)
   }, [])
 
+  const autoRestoreShown = agentHubFeatureShown('settings.terminalAutoRestore')
   useEffect(() => {
+    if (!autoRestoreShown) {
+      return
+    }
     let cancelled = false
     for (const host of hosts) {
       const client = hostClientsById.get(host.id) ?? null
@@ -192,7 +197,7 @@ export default function TerminalSettingsScreen() {
     return () => {
       cancelled = true
     }
-  }, [hosts, hostClientsById])
+  }, [autoRestoreShown, hosts, hostClientsById])
 
   async function selectValue(hostId: string, value: RestoreValue) {
     const client = hostClientsById.get(hostId) ?? null
@@ -262,38 +267,42 @@ export default function TerminalSettingsScreen() {
           scrollContentHeight.value = height
         }}
       >
-        <Text style={styles.groupHeading}>WHEN YOU LEAVE THE APP</Text>
-        <Text style={styles.groupDescription}>
-          While you&apos;re using a terminal on your phone, Orca shrinks it to fit your screen. When
-          you close the app or switch away, this controls whether it stays at phone size (so
-          interactive CLI tools don&apos;t reflow) or resizes back to your desktop. You can always
-          use Restore on the desktop banner to resize manually.
-        </Text>
-
-        {hosts.length === 0 ? (
-          <View style={[styles.section, styles.sectionTopGap]}>
-            <Text style={styles.emptyText}>
-              No paired desktops yet. Pair one to control terminal behavior.
+        {autoRestoreShown ? (
+          <>
+            <Text style={styles.groupHeading}>WHEN YOU LEAVE THE APP</Text>
+            <Text style={styles.groupDescription}>
+              While you&apos;re using a terminal on your phone, Orca shrinks it to fit your screen.
+              When you close the app or switch away, this controls whether it stays at phone size
+              (so interactive CLI tools don&apos;t reflow) or resizes back to your desktop. You can
+              always use Restore on the desktop banner to resize manually.
             </Text>
-          </View>
-        ) : (
-          <View style={[styles.section, styles.sectionTopGap]}>
-            {hosts.map((host, idx) => {
-              const client = hostClientsById.get(host.id) ?? null
-              return (
-                <View key={host.id}>
-                  {idx > 0 && <View style={styles.separator} />}
-                  <HostFitRow
-                    client={client}
-                    hostName={host.name}
-                    ms={hostMs[host.id]}
-                    onPress={() => setPickerHostId(host.id)}
-                  />
-                </View>
-              )
-            })}
-          </View>
-        )}
+
+            {hosts.length === 0 ? (
+              <View style={[styles.section, styles.sectionTopGap]}>
+                <Text style={styles.emptyText}>
+                  No paired desktops yet. Pair one to control terminal behavior.
+                </Text>
+              </View>
+            ) : (
+              <View style={[styles.section, styles.sectionTopGap]}>
+                {hosts.map((host, idx) => {
+                  const client = hostClientsById.get(host.id) ?? null
+                  return (
+                    <View key={host.id}>
+                      {idx > 0 && <View style={styles.separator} />}
+                      <HostFitRow
+                        client={client}
+                        hostName={host.name}
+                        ms={hostMs[host.id]}
+                        onPress={() => setPickerHostId(host.id)}
+                      />
+                    </View>
+                  )
+                })}
+              </View>
+            )}
+          </>
+        ) : null}
 
         <Text style={[styles.groupHeading, styles.inputGroupGap]}>TEXT SIZE</Text>
         <Text style={styles.groupDescription}>

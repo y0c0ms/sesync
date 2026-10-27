@@ -22,6 +22,7 @@ import {
 } from './tab-strip-scroll'
 import { styles } from './mobile-session-styles'
 import { useKeyboardPersistingTaps } from '../platform/keyboard-persisting-taps'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 import type { MobileSessionController } from './use-mobile-session-controller'
 
 const DOUBLE_TAP_RENAME_MS = 300
@@ -99,6 +100,7 @@ export function MobileSessionTabStrip({
       lastTabTapRef.current = { id: t.id, at }
       if (
         lastTap?.id === t.id &&
+        agentHubFeatureShown('tab.rename') &&
         at - lastTap.at < DOUBLE_TAP_RENAME_MS &&
         t.type === 'terminal' &&
         typeof t.terminal === 'string'

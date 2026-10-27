@@ -14,6 +14,7 @@ import { hostScreenStyles as styles } from './host-screen-styles'
 import { WorkspaceOptionsSheet } from './workspace-options-sheet'
 import { WorkspaceDetailsSheet } from './workspace-details-sheet'
 import type { HostScreenController } from './use-host-screen-controller'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 
 export function HostScreenOverlays({ controller }: { controller: HostScreenController }) {
   const {
@@ -101,7 +102,7 @@ export function HostScreenOverlays({ controller }: { controller: HostScreenContr
                       onDone: () => state.setActionTarget(null)
                     }),
                     // Server sleep is not offered yet; the desktop would sleep its own id.
-                    ...(actionServer.server
+                    ...(actionServer.server || !agentHubFeatureShown('worktree.sleep')
                       ? []
                       : [
                           {
@@ -113,19 +114,27 @@ export function HostScreenOverlays({ controller }: { controller: HostScreenContr
                             }
                           }
                         ]),
-                    {
-                      label: isWorktreePinned(actionTarget, state.pinnedIds) ? 'Unpin' : 'Pin',
-                      icon: isWorktreePinned(actionTarget, state.pinnedIds) ? PinOff : Pin,
-                      onPress: () => {
-                        actions.togglePin(actionTarget)
-                        state.setActionTarget(null)
-                      }
-                    },
-                    {
-                      label: 'Delete',
-                      destructive: true,
-                      onPress: () => state.setConfirmDelete(actionTarget)
-                    }
+                    ...(agentHubFeatureShown('worktree.pin')
+                      ? [
+                          {
+                            label: isWorktreePinned(actionTarget, state.pinnedIds) ? 'Unpin' : 'Pin',
+                            icon: isWorktreePinned(actionTarget, state.pinnedIds) ? PinOff : Pin,
+                            onPress: () => {
+                              actions.togglePin(actionTarget)
+                              state.setActionTarget(null)
+                            }
+                          }
+                        ]
+                      : []),
+                    ...(agentHubFeatureShown('worktree.delete')
+                      ? [
+                          {
+                            label: 'Delete',
+                            destructive: true,
+                            onPress: () => state.setConfirmDelete(actionTarget)
+                          }
+                        ]
+                      : [])
                   ]
                 : []
             }

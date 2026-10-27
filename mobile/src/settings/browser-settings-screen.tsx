@@ -5,13 +5,15 @@ import { useRouter } from 'expo-router'
 import { ChevronLeft, ChevronRight, Globe } from 'lucide-react-native'
 import { PickerModal, type PickerOption } from '../components/PickerModal'
 import {
+  initialTerminalLinkOpenMode,
   loadTerminalLinkOpenMode,
   saveTerminalLinkOpenMode,
   type MobileTerminalLinkOpenMode
 } from '../storage/preferences'
 import { colors, radii, spacing, typography } from '../theme/mobile-theme'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 
-const LINK_MODE_OPTIONS: PickerOption<MobileTerminalLinkOpenMode>[] = [
+const ALL_LINK_MODE_OPTIONS: PickerOption<MobileTerminalLinkOpenMode>[] = [
   {
     value: 'orca-browser',
     label: 'Orca browser on desktop',
@@ -23,6 +25,10 @@ const LINK_MODE_OPTIONS: PickerOption<MobileTerminalLinkOpenMode>[] = [
     subtitle: 'Open in Safari, Chrome, or another browser on this phone.'
   }
 ]
+
+const LINK_MODE_OPTIONS = ALL_LINK_MODE_OPTIONS.filter(
+  (option) => option.value !== 'orca-browser' || agentHubFeatureShown('settings.orcaBrowserMode')
+)
 
 function linkModeLabel(mode: MobileTerminalLinkOpenMode): string {
   return (
@@ -37,12 +43,12 @@ export default function BrowserSettingsScreen({
 }): React.JSX.Element {
   const router = useRouter()
   const insets = useSafeAreaInsets()
-  const [linkMode, setLinkMode] = useState<MobileTerminalLinkOpenMode>('orca-browser')
+  const [linkMode, setLinkMode] = useState<MobileTerminalLinkOpenMode>(initialTerminalLinkOpenMode)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const selectionRevision = useRef(0)
   const failedSelectionRevision = useRef<number | null>(null)
-  const savedMode = useRef<MobileTerminalLinkOpenMode>('orca-browser')
+  const savedMode = useRef<MobileTerminalLinkOpenMode>(initialTerminalLinkOpenMode())
   const hasSaved = useRef(false)
 
   useEffect(() => {

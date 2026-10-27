@@ -1,32 +1,24 @@
 import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'react'
 import { useWorkspaceRouteHandoff } from '../navigation/workspace-route-handoff'
 import { triggerSelection } from '../platform/haptics'
-import { openMobileFileTap, type FileTapSessionTab } from './mobile-file-tap-open'
-import { openMobileNativeChatFileTap } from './mobile-native-chat-open-file'
+import { splitFilePathLineSuffix } from '../components/markdown-file-path-detection'
+import { openMobileWorktreeFileTap } from './mobile-worktree-file-tap'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 import type { RpcOperationSender } from '../transport/rpc-operation-sender'
 
-type MobileFileTapHandlerOptions<T extends FileTapSessionTab> = {
+type MobileFileTapHandlerOptions = {
   client: RpcOperationSender | null
   hostId: string
   worktreeId: string
   worktreeName?: string
-  nativeChatSessionId: string | null
   activeHandleRef: MutableRefObject<string | null>
   terminalCwdRef: MutableRefObject<Map<string, string>>
-  openBrowser: (url: string) => void
-  fetchSessionTabs: () => Promise<void>
-  getSessionTabs: () => readonly T[]
-  getActiveSessionTabId: () => string | null
-  getActiveSessionTabType: () => string | null
-  switchSessionTab: (tab: T) => void
-  scheduleDelayedAction: (callback: () => void, delayMs: number) => unknown
+  reportTerminalTapFailure: (message: string) => void
   reportChatTapFailure: (message: string) => void
 }
 
-// Share stable dispatch-time handlers and activation sequence so newer terminal/chat file taps supersede in-flight opens.
-export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
-  options: MobileFileTapHandlerOptions<T>
-): {
+// Share stable dispatch-time handlers; a newer tap on the same surface supersedes an in-flight resolve.
+export function useMobileFileTapHandlers(options: MobileFileTapHandlerOptions): {
   handleFileTap: (
     handle: string,
     pathText: string,
@@ -35,142 +27,71 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
   ) => void
   handleNativeChatFileTap: (pathText: string) => void
 } {
-  const {
-    activeHandleRef,
-    client,
-    fetchSessionTabs,
-    getActiveSessionTabId,
-    getActiveSessionTabType,
-    getSessionTabs,
-    hostId,
-    nativeChatSessionId,
-    openBrowser,
-    scheduleDelayedAction,
-    reportChatTapFailure,
-    switchSessionTab,
-    terminalCwdRef,
-    worktreeId,
-    worktreeName
-  } = options
   const router = useWorkspaceRouteHandoff()
   const routerRef = useRef(router)
   const optionsRef = useRef(options)
-  const activationSeqRef = useRef(0)
+  const terminalActivationSeqRef = useRef(0)
+  const chatActivationSeqRef = useRef(0)
 
   useLayoutEffect(() => {
     routerRef.current = router
-    optionsRef.current = {
-      activeHandleRef,
-      client,
-      fetchSessionTabs,
-      getActiveSessionTabId,
-      getActiveSessionTabType,
-      getSessionTabs,
-      hostId,
-      nativeChatSessionId,
-      openBrowser,
-      scheduleDelayedAction,
-      reportChatTapFailure,
-      switchSessionTab,
-      terminalCwdRef,
-      worktreeId,
-      worktreeName
-    }
-  }, [
-    activeHandleRef,
-    client,
-    fetchSessionTabs,
-    getActiveSessionTabId,
-    getActiveSessionTabType,
-    getSessionTabs,
-    hostId,
-    nativeChatSessionId,
-    openBrowser,
-    router,
-    scheduleDelayedAction,
-    reportChatTapFailure,
-    switchSessionTab,
-    terminalCwdRef,
-    worktreeId,
-    worktreeName
-  ])
+    optionsRef.current = options
+  })
 
   const handleFileTap = useCallback(
     (handle: string, pathText: string, line: number | null, column: number | null) => {
+      if (!agentHubFeatureShown('terminal.fileLinks')) {
+        return
+      }
       const current = optionsRef.current
       if (handle !== current.activeHandleRef.current || !current.client) {
         return
       }
-      const activationSeq = ++activationSeqRef.current
-      openMobileFileTap<T>({
+      const activationSeq = ++terminalActivationSeqRef.current
+      openMobileWorktreeFileTap({
         client: current.client,
         hostId: current.hostId,
         worktreeId: current.worktreeId,
         worktreeName: current.worktreeName,
-        terminalHandle: handle,
         pathText,
         cwd: current.terminalCwdRef.current.get(handle) ?? null,
         line,
         column,
+        isCurrent: () =>
+          activationSeq === terminalActivationSeqRef.current &&
+          optionsRef.current.activeHandleRef.current === handle,
         pushPreviewRoute: (href) => routerRef.current.push(href),
-        openBrowser: current.openBrowser,
         triggerOpenFeedback: triggerSelection,
-        fetchSessionTabs: current.fetchSessionTabs,
-        getSessionTabs: current.getSessionTabs,
-        getActiveSessionTabId: current.getActiveSessionTabId,
-        getActivationState: (activated) => ({
-          activated,
-          activationSeq,
-          latestActivationSeq: activationSeqRef.current,
-          sourceTerminalHandle: handle,
-          activeTerminalHandle: current.activeHandleRef.current,
-          activeTabType: current.getActiveSessionTabType()
-        }),
-        switchSessionTab: current.switchSessionTab,
-        scheduleDelayedAction: current.scheduleDelayedAction
+        onOpenFailed: () => optionsRef.current.reportTerminalTapFailure(`Couldn't open ${pathText}`)
       })
     },
     []
   )
 
-  const handleNativeChatFileTap = useCallback((pathText: string) => {
-    const current = optionsRef.current
-    const sourceTerminalHandle = current.activeHandleRef.current
-    const nativeChatSessionId = current.nativeChatSessionId
-    const nativeChatTabId = current.getActiveSessionTabId()
-    if (!current.client || (!sourceTerminalHandle && !(nativeChatSessionId && nativeChatTabId))) {
+  // Chat citations resolve from the worktree root (no terminal cwd) and may carry a :line:column suffix.
+  const handleNativeChatFileTap = useCallback((citation: string) => {
+    if (!agentHubFeatureShown('terminal.fileLinks')) {
       return
     }
-    const activationSeq = ++activationSeqRef.current
-    openMobileNativeChatFileTap<T>({
+    const current = optionsRef.current
+    if (!current.client) {
+      return
+    }
+    const { path, line, column } = splitFilePathLineSuffix(citation)
+    const activationSeq = ++chatActivationSeqRef.current
+    openMobileWorktreeFileTap({
       client: current.client,
       hostId: current.hostId,
       worktreeId: current.worktreeId,
       worktreeName: current.worktreeName,
-      pathText,
-      nativeChatContext:
-        nativeChatSessionId && nativeChatTabId
-          ? { tabId: nativeChatTabId, sessionId: nativeChatSessionId }
-          : null,
+      pathText: path,
+      cwd: null,
+      line,
+      column,
+      isCurrent: () => activationSeq === chatActivationSeqRef.current,
       pushPreviewRoute: (href) => routerRef.current.push(href),
-      openBrowser: current.openBrowser,
       triggerOpenFeedback: triggerSelection,
-      fetchSessionTabs: current.fetchSessionTabs,
-      getSessionTabs: current.getSessionTabs,
-      getActiveSessionTabId: current.getActiveSessionTabId,
-      getActivationState: (activated) => ({
-        activated,
-        activationSeq,
-        latestActivationSeq: activationSeqRef.current,
-        sourceTerminalHandle,
-        activeTerminalHandle: current.activeHandleRef.current,
-        sourceSessionTabId: nativeChatTabId,
-        activeSessionTabId: current.getActiveSessionTabId(),
-        activeTabType: current.getActiveSessionTabType()
-      }),
-      switchSessionTab: current.switchSessionTab,
-      scheduleDelayedAction: current.scheduleDelayedAction,
-      onOpenFailed: () => current.reportChatTapFailure(`Couldn't open ${pathText}`)
+      onOpenFailed: () => optionsRef.current.reportChatTapFailure(`Couldn't open ${citation}`)
     })
   }, [])
 

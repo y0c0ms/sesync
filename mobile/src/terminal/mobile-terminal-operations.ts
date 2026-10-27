@@ -4,6 +4,7 @@ import {
   terminalAutoRestoreFitSchema,
   terminalSendAcceptedSchema,
   terminalViewportUpdatedSchema,
+  terminalBufferClearedReplySchema,
   terminalWriteUnreadReplySchema
 } from './terminal-reply-schema'
 
@@ -67,6 +68,6 @@ export const terminalBufferClear = bindDeferredRpcOperation(
     method: 'terminal.clearBuffer',
     acceptance: 'success-result-or-skip',
     barrier: 'after-caller-barrier',
-    read: rpcResultVariant('terminal-buffer-cleared', terminalWriteUnreadReplySchema)
+    read: rpcResultVariant('terminal-buffer-cleared', terminalBufferClearedReplySchema)
   })
 )

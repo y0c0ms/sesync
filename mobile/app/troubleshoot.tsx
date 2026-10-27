@@ -3,10 +3,12 @@ import { MobileWebBundleProbeRow } from '../src/diagnostics/mobile-web-bundle-pr
 import { MobileWebShellUpdateFailureRow } from '../src/diagnostics/mobile-web-shell-update-failure-row'
 import { TroubleshootView } from '../src/diagnostics/troubleshoot-view'
 import { useTroubleshootDiagnostics } from '../src/diagnostics/use-troubleshoot-diagnostics'
+import { agentHubFeatureShown } from '../src/agent-hub/unsupported-features'
 
 // Guard __DEV__ outside RN. Static import keeps graph/schemas in release, but mounts no row and makes no host lookup/request.
 // Trimming it needs shell support for conditional imports; existing mobile require calls are Metro assets.
 const isDevelopmentBuild = typeof __DEV__ !== 'undefined' && __DEV__
+const bundleProbeShown = isDevelopmentBuild && agentHubFeatureShown('troubleshoot.bundleProbe')
 
 export default function NativeTroubleshootRoute() {
   const router = useRouter()
@@ -22,7 +24,7 @@ export default function NativeTroubleshootRoute() {
       developerRow={
         // The bundle probe stays development-only: it fetches.
         <>
-          {isDevelopmentBuild ? <MobileWebBundleProbeRow /> : null}
+          {bundleProbeShown ? <MobileWebBundleProbeRow /> : null}
           <MobileWebShellUpdateFailureRow />
         </>
       }

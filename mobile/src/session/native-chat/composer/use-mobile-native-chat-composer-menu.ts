@@ -13,6 +13,7 @@ import {
   type MobileComposerStructuredCatalog
 } from './mobile-native-chat-composer-menu'
 import { composerMenuInsertText, type ComposerMenuRow } from './MobileNativeChatComposerMenu'
+import { agentHubFeatureShown } from '../../../agent-hub/unsupported-features'
 
 type Selection = { start: number; end: number }
 /** Opening the menu from the + sheet narrows it to what that row named. */
@@ -57,7 +58,13 @@ export function useMobileNativeChatComposerMenu(input: {
     }
   }
 
-  const trigger = useMemo(() => detectAutocompleteTrigger(value, cursor), [value, cursor])
+  const trigger = useMemo(() => {
+    const detected = detectAutocompleteTrigger(value, cursor)
+    // Why: with the feature hidden an '@' stays plain text, so no empty file menu opens.
+    return detected?.kind === 'file' && !agentHubFeatureShown('chat.mentionSuggestions')
+      ? null
+      : detected
+  }, [value, cursor])
   // Memoize by query content so caret movement within it rebuilds nothing.
   const menuMode = trigger?.kind ?? null
   const menuQuery = trigger?.query ?? ''
