@@ -31,6 +31,7 @@ const refusalScreen = vi.hoisted(
 vi.mock('../agent-hub/native-host-routes', () => ({ hostRouteRenderer: () => 'web-shell' }))
 vi.mock('../host-screen/HostScreen', () => ({ HostScreen: () => null }))
 vi.mock('../session/MobileSessionRouteScreen', () => ({ MobileSessionRouteScreen: () => null }))
+vi.mock('../accounts/MobileAccountsScreen', () => ({ MobileAccountsScreen: () => null }))
 
 vi.mock('@react-native-async-storage/async-storage', () => ({
   default: { getItem: async () => null, setItem: async () => {} }
