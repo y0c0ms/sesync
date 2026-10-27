@@ -1,8 +1,7 @@
 const fs = require('fs')
 const path = require('path')
-const { pairFromEnv, shot, waitForTerminalText, E2E_STATE_DIR } = require('./helpers')
+const { pairFromEnv, shot, E2E_STATE_DIR } = require('./helpers')
 
-// The accounts page is a WebView (mobile web shell), so its text is read from the frame, not native matchers.
 // Percentages come from the same report the bridge serves (fork/e2e/backend.sh write_usage).
 const CLAUDE_SESSION_WINDOW = 'anthropic:5h'
 const CLAUDE_WEEKLY_WINDOW = 'anthropic:7d'
@@ -42,9 +41,17 @@ describe('accounts', () => {
       .withTimeout(60000)
     await element(by.label('Accounts')).atIndex(0).tap()
 
-    // Session (5h) and weekly (7d) bars; the bars render as "<n>%" text in the page.
-    await waitForTerminalText(`${usage.session}%`, 60000)
-    await waitForTerminalText(`${usage.weekly}%`, 60000)
+    await waitFor(element(by.id('accounts-screen')))
+      .toBeVisible()
+      .withTimeout(30000)
+
+    // Each usage bar carries its own percentage text; match the value inside that bar.
+    await waitFor(element(by.text(`${usage.session}%`).withAncestor(by.id('usage-bar-claude-session'))))
+      .toBeVisible()
+      .withTimeout(60000)
+    await waitFor(element(by.text(`${usage.weekly}%`).withAncestor(by.id('usage-bar-claude-weekly'))))
+      .toBeVisible()
+      .withTimeout(60000)
     await shot('10-accounts')
   })
 })
