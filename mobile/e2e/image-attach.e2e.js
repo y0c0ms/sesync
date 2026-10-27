@@ -11,7 +11,12 @@ const APP_PACKAGE = 'dev.yocoms.agenthub'
 const DEVICE_IMAGE = '/sdcard/Pictures/e2e-attach.png'
 const serialArg = process.env.ANDROID_SERIAL ? `-s ${process.env.ANDROID_SERIAL}` : ''
 // Media read permissions the picker path needs; which one exists depends on the Android release.
-const MEDIA_PERMISSIONS = ['android.permission.READ_MEDIA_IMAGES', 'android.permission.READ_EXTERNAL_STORAGE']
+const MEDIA_PERMISSIONS = [
+  'android.permission.READ_MEDIA_IMAGES',
+  'android.permission.READ_EXTERNAL_STORAGE'
+]
+// Picker round-trip (tile tap, then the app returning to the foreground) can be slow on the emulator.
+const RESUME_TIMEOUT_MS = 90000
 
 function requireEnv(name) {
   const value = process.env[name]
@@ -88,6 +93,23 @@ async function tapPickerImage(timeoutMs = 60000) {
   }
 }
 
+// True while the app's activity is the resumed one; the picker is foreground otherwise.
+function appIsResumed() {
+  const activities = adb('shell dumpsys activity activities')
+  const resumed = activities.split('\n').find((line) => line.includes('mResumedActivity'))
+  return resumed !== undefined && resumed.includes(APP_PACKAGE)
+}
+
+async function waitForAppResumed(timeoutMs = RESUME_TIMEOUT_MS) {
+  const deadline = Date.now() + timeoutMs
+  while (!appIsResumed()) {
+    if (Date.now() > deadline) {
+      throw new Error('app did not return to the foreground after the picker closed')
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+  }
+}
+
 describe('image attach', () => {
   beforeAll(async () => {
     const localImage = requireEnv('E2E_IMAGE_PATH')
@@ -101,11 +123,16 @@ describe('image attach', () => {
 
   it('attaches the fixture image from the system picker and sends its path', async () => {
     grantMediaAccess()
-    // The app keeps a Fabric timer running while the picker is open, so Detox never sees the app idle.
+    // The picker keeps the app's Fabric timer running, so Detox never sees the app idle while it is open.
     await device.disableSynchronization()
+    let synchronized = false
     try {
       await element(by.id('native-chat-attach')).tap()
       await tapPickerImage()
+      // Assert the chip only after the picker has closed and the app is back in front.
+      await waitForAppResumed()
+      await device.enableSynchronization()
+      synchronized = true
 
       await waitFor(element(by.id('native-chat-attachment-image')))
         .toBeVisible()
@@ -119,7 +146,9 @@ describe('image attach', () => {
       // The pane receives the saved image path as bracketed paste; the path ends in .png.
       await waitForTerminalText('.png', 60000)
     } finally {
-      await device.enableSynchronization()
+      if (!synchronized) {
+        await device.enableSynchronization()
+      }
     }
   })
 })

@@ -5,6 +5,8 @@ const APP_PACKAGE = 'dev.yocoms.agenthub'
 const serialArg = process.env.ANDROID_SERIAL ? `-s ${process.env.ANDROID_SERIAL}` : ''
 // Any chat prompt finishes a fake-model turn; the finished turn is what raises the notification.
 const TURN_PROMPT = 'e2e notify ping'
+// Label the inbox row shows for a done agent state (notificationAgentStateLabel).
+const FINISHED_LABEL = 'Finished'
 
 function requireEnv(name) {
   const value = process.env[name]
@@ -22,19 +24,19 @@ function osNotificationDump() {
   })
 }
 
-async function waitForOsNotification(text, timeoutMs) {
+// The OS record's body is the conversation title, so accept either the finished label or the notify text.
+async function waitForOsNotification(texts, timeoutMs) {
   const deadline = Date.now() + timeoutMs
   for (;;) {
     const dump = osNotificationDump()
-    // Each record of the app's package in the dump; the body must carry the fixture text.
     const records = dump
       .split(/\n\s*NotificationRecord\(/)
       .filter((record) => record.includes(APP_PACKAGE))
-    if (records.some((record) => record.includes(text))) {
+    if (records.some((record) => texts.some((text) => record.includes(text)))) {
       return
     }
     if (Date.now() > deadline) {
-      throw new Error(`OS notification for ${APP_PACKAGE} with fixture text not posted`)
+      throw new Error(`OS notification for ${APP_PACKAGE} not posted (wanted one of ${texts.join(', ')})`)
     }
     await new Promise((resolve) => setTimeout(resolve, 2000))
   }
@@ -67,10 +69,11 @@ describe('notifications', () => {
       .withTimeout(30000)
     await element(by.id('open-inbox')).tap()
 
-    await waitFor(element(by.text(notifyText)).atIndex(0))
+    // The row's body is the conversation title (the first prompt), so match the row by its state label.
+    await waitFor(element(by.id('inbox-item')).withDescendant(by.text(FINISHED_LABEL)).atIndex(0))
       .toBeVisible()
       .withTimeout(90000)
-    await waitForOsNotification(notifyText, 60000)
+    await waitForOsNotification([FINISHED_LABEL, notifyText], 60000)
     await shot('09-notification')
   })
 })
