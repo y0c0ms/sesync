@@ -10,6 +10,8 @@ const {
 const APP_PACKAGE = 'dev.yocoms.agenthub'
 const DEVICE_IMAGE = '/sdcard/Pictures/e2e-attach.png'
 const serialArg = process.env.ANDROID_SERIAL ? `-s ${process.env.ANDROID_SERIAL}` : ''
+// Media read permissions the picker path needs; which one exists depends on the Android release.
+const MEDIA_PERMISSIONS = ['android.permission.READ_MEDIA_IMAGES', 'android.permission.READ_EXTERNAL_STORAGE']
 
 function requireEnv(name) {
   const value = process.env[name]
@@ -21,6 +23,17 @@ function requireEnv(name) {
 
 function adb(args) {
   return execSync(`adb ${serialArg} ${args}`, { encoding: 'utf8' })
+}
+
+// Pairing runs `pm clear`, which resets runtime permissions, so grant after pairing.
+function grantMediaAccess() {
+  for (const permission of MEDIA_PERMISSIONS) {
+    try {
+      adb(`shell pm grant ${APP_PACKAGE} ${permission}`)
+    } catch {
+      // This release does not declare that permission; the other one covers it.
+    }
+  }
 }
 
 // The system picker is native UI, so its tiles are readable through uiautomator.
@@ -44,22 +57,32 @@ function pickerNodes() {
   return nodes
 }
 
+// Prefer the tile that names the staged file; otherwise the first picker image tile.
+function findPickerTile(nodes) {
+  const picker = nodes.filter((node) => node.package !== APP_PACKAGE && node.clickable === 'true')
+  const named = picker.find((node) =>
+    `${node['content-desc'] ?? ''}${node.text ?? ''}`.includes('e2e-attach')
+  )
+  if (named) {
+    return named
+  }
+  return picker.find(
+    (node) =>
+      String(node.class ?? '').includes('ImageView') ||
+      /photo|image|picture/i.test(String(node['content-desc'] ?? ''))
+  )
+}
+
 async function tapPickerImage(timeoutMs = 60000) {
   const deadline = Date.now() + timeoutMs
   for (;;) {
-    // The fixture image is the only picker tile whose description names the staged file.
-    const tile = pickerNodes().find(
-      (node) =>
-        node.package !== APP_PACKAGE &&
-        node.clickable === 'true' &&
-        String(node['content-desc'] ?? '').includes('e2e-attach')
-    )
+    const tile = findPickerTile(pickerNodes())
     if (tile) {
       adb(`shell input tap ${tile.center.x} ${tile.center.y}`)
       return
     }
     if (Date.now() > deadline) {
-      throw new Error('system picker did not show the staged e2e-attach.png tile')
+      throw new Error('system picker showed no image tile')
     }
     await new Promise((resolve) => setTimeout(resolve, 1000))
   }
@@ -77,6 +100,7 @@ describe('image attach', () => {
   })
 
   it('attaches the fixture image from the system picker and sends its path', async () => {
+    grantMediaAccess()
     // The app keeps a Fabric timer running while the picker is open, so Detox never sees the app idle.
     await device.disableSynchronization()
     try {

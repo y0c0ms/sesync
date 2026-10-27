@@ -29,8 +29,11 @@ function resolveStatusPermission(status: AgentStatusEntry): MobileNativeChatProm
   if (planReview) {
     return planReview
   }
-  if (resolveNativeChatTranscriptAgent(status.agentType) === 'opencode') {
-    return parseApprovalFromStatus(status.interactivePrompt, status.agentType)
+  const transcriptAgent = resolveNativeChatTranscriptAgent(status.agentType)
+  const envelope = parseApprovalFromStatus(status.interactivePrompt, status.agentType)
+  // omp's numbered prose menu offers keys omp ignores; its envelope carries the accept key that works.
+  if (transcriptAgent === 'opencode' || (transcriptAgent === 'omp' && envelope)) {
+    return envelope
   }
   return (
     detectAgentPermission({
@@ -38,7 +41,7 @@ function resolveStatusPermission(status: AgentStatusEntry): MobileNativeChatProm
       lastAssistantMessage: status.lastAssistantMessage,
       toolName: status.toolName,
       toolInput: status.toolInput
-    }) ?? parseApprovalFromStatus(status.interactivePrompt, status.agentType)
+    }) ?? envelope
   )
 }
 

@@ -1,7 +1,9 @@
 const { execSync } = require('child_process')
 const { pairFromEnv, shot } = require('./helpers')
 
-// Exact copy of AuthFailedBanner (mobile/src/components/AuthFailedBanner.tsx), rendered above the host list
+// Home host card status for an auth-failed host (mobile/src/components/MobileHostCard.tsx).
+const CARD_STATUS_TEXT = 'Pairing invalid'
+// Exact copy of AuthFailedBanner (mobile/src/components/AuthFailedBanner.tsx), rendered on the host screen
 // (host-workspace-list.tsx) when the connection state is auth-failed.
 const AUTH_FAILED_TEXT =
   'Authentication failed — try reconnecting first; if it keeps failing, re-pair from desktop.'
@@ -24,13 +26,15 @@ describe('revoked device', () => {
     // The fixture's sandboxed env (SESYNC_CONFIG_DIR, HOME, PATH) is baked into the command.
     execSync(revokeCmd, { shell: '/bin/sh', stdio: 'inherit' })
 
-    // Fresh process so the saved device token is presented again and the bridge refuses it.
+    // A plain relaunch opens home (the host list of paired hosts), not the host screen.
     await device.terminateApp()
     await device.launchApp({ newInstance: true })
-    await waitFor(element(by.id('e2e-host-list')))
+    await waitFor(element(by.text(CARD_STATUS_TEXT)).atIndex(0))
       .toBeVisible()
-      .withTimeout(60000)
+      .withTimeout(120000)
 
+    // Open the host; its screen carries the AuthFailedBanner.
+    await element(by.text(CARD_STATUS_TEXT)).atIndex(0).tap()
     await waitFor(element(by.text(AUTH_FAILED_TEXT)).atIndex(0))
       .toBeVisible()
       .withTimeout(120000)

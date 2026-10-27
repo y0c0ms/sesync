@@ -93,6 +93,23 @@ describe('useMobileNativeChatPrompts approval-envelope state gate', () => {
     }
   )
 
+  it('keeps the omp approval envelope authoritative, with Enter as the accept key', () => {
+    expect(
+      permissionFor({
+        state: 'blocked',
+        agentType: 'omp',
+        interactivePrompt: APPROVAL,
+        lastAssistantMessage: 'Allow this Bash command?\n1. Yes\n2. No'
+      })
+    ).toMatchObject({
+      title: 'Allow Bash?',
+      options: [
+        { label: 'Allow', send: '\r' },
+        { label: 'Deny', send: '\x1b' }
+      ]
+    })
+  })
+
   it.each(['opencode', 'opencode2'])(
     'does not mistake %s question text for an approval',
     (agentType) => {
