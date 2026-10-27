@@ -9,6 +9,7 @@ export const HOST_STACK_SCREENS = [
   { name: '[hostId]/agent-history/[worktreeId]', title: 'Agent Session History' },
   { name: '[hostId]/review/[worktreeId]', title: 'Changes' },
   { name: '[hostId]/pr/[worktreeId]', title: 'Pull Request' },
+  { name: '[hostId]/inbox', title: 'Inbox' },
   // Declare catch-all last for its title; named children must match first. Undeclared routes would render with group options anyway.
   { name: '[hostId]/[...page]', title: 'Workspace' }
 ] as const

@@ -15,6 +15,7 @@ describe('parseNativeChatApprovalEnvelope', () => {
   it.each([
     ['claude', '1'],
     ['codex', '1'],
+    ['omp', '\r'],
     ['opencode', '\r'],
     ['opencode2', '\r'],
     ['zcode', '\r']

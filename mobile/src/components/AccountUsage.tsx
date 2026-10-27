@@ -28,13 +28,15 @@ export function UsageBar({
   usedPercent,
   unavailable,
   loading,
-  resetText
+  resetText,
+  testID
 }: {
   label: string
   usedPercent: number | null
   unavailable: boolean
   loading?: boolean
   resetText?: string | null
+  testID?: string
 }) {
   // Why: round then clamp so bar width, color, and label share one value (desktop parity).
   const used = usedPercent == null ? null : Math.max(0, Math.min(100, Math.round(usedPercent)))
@@ -48,7 +50,7 @@ export function UsageBar({
           ? colors.statusAmber
           : colors.statusGreen
   return (
-    <View style={styles.usageBarColumn}>
+    <View testID={testID} style={styles.usageBarColumn}>
       <View style={styles.usageBar}>
         <Text style={styles.usageLabel}>{label}</Text>
         <View style={styles.usageTrack}>

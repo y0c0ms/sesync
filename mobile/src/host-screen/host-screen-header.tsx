@@ -142,6 +142,16 @@ export function HostScreenHeader({ controller }: { controller: HostScreenControl
 
           <View style={styles.embeddedToolbarRow}>
             <Pressable
+              testID="open-inbox"
+              style={styles.embeddedToolbarIconButton}
+              onPress={() => actions.navigateFromHostList(`/h/${encodeURIComponent(hostId)}/inbox`)}
+              accessibilityRole="button"
+              accessibilityLabel="Notifications inbox"
+            >
+              <Text style={styles.filterChipText}>Inbox</Text>
+            </Pressable>
+
+            <Pressable
               style={[
                 styles.embeddedToolbarIconButton,
                 connState !== 'connected' && styles.toolbarIconDisabled
@@ -243,6 +253,16 @@ export function HostScreenHeader({ controller }: { controller: HostScreenControl
           </Pressable>
 
           <View style={styles.toolbarSpacer} />
+
+          <Pressable
+            testID="open-inbox"
+            style={styles.searchToggle}
+            onPress={() => actions.navigateFromHostList(`/h/${encodeURIComponent(hostId)}/inbox`)}
+            accessibilityRole="button"
+            accessibilityLabel="Notifications inbox"
+          >
+            <Text style={styles.filterChipText}>Inbox</Text>
+          </Pressable>
 
           <Pressable
             style={styles.searchToggle}

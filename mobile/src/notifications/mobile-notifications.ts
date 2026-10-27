@@ -2,6 +2,11 @@ import { requestNotificationCatchup } from './push-dismissal-reconciliation'
 import { dismissHostPushNotification } from './push-socket-dismissal'
 import type { DismissNotificationEvent } from './desktop-notification-events'
 import type { RpcClient } from '../transport/rpc-client'
+import { notificationInbox } from './notification-inbox-store'
+import {
+  dismissDesktopOsNotification,
+  presentDesktopOsNotification
+} from './notification-inbox-os-notification'
 
 export {
   ensureNotificationPermissions,
@@ -22,8 +27,18 @@ export function subscribeToDesktopNotifications(client: RpcClient, hostId: strin
       void requestNotificationCatchup(client, hostId, () => disposed).catch(() => {})
       return
     }
+    if (!disposed && event.type === 'notification') {
+      const added = notificationInbox.receiveNotification(hostId, data, Date.now())
+      if (added) {
+        void presentDesktopOsNotification(hostId, added).catch(() => {})
+      }
+      return
+    }
     if (!disposed && event.type === 'dismiss') {
       void dismissHostPushNotification(event as DismissNotificationEvent, hostId).catch(() => {})
+      for (const item of notificationInbox.receiveDismissal(hostId, data)) {
+        void dismissDesktopOsNotification(hostId, item).catch(() => {})
+      }
     }
   })
 

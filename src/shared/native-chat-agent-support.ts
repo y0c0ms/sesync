@@ -59,5 +59,7 @@ export function resolveNativeChatTranscriptAgent(
 }
 
 export function nativeChatApprovalAcceptKey(agent: string | null | undefined): string {
-  return resolveNativeChatTranscriptAgent(agent) === 'opencode' ? '\r' : '1'
+  // omp 18.8.6 ignores "1" in its approval box; Enter approves (verified with the real harness).
+  const transcriptAgent = resolveNativeChatTranscriptAgent(agent)
+  return transcriptAgent === 'opencode' || transcriptAgent === 'omp' ? '\r' : '1'
 }

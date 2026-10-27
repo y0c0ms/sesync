@@ -28,8 +28,12 @@ import { CodexResetCreditAction } from '../components/CodexResetCreditAction'
 import { useCodexResetCreditAction } from '../components/use-codex-reset-credit-action'
 import { ConfirmModal } from '../components/ConfirmModal'
 import { useRouteHandoff } from '../navigation/route-handoff'
+import { accountSwitchingEnabled } from '../agent-hub/account-switching'
+import { accountsFailureState } from './accounts-failure-state'
 
 type AccountsNotice = { title: string; message: string }
+
+const switchingEnabled = accountSwitchingEnabled()
 
 // Use page ConfirmModal because RN Web Alert.alert is a no-op; Back must hand off to shell’s native stack.
 export function MobileAccountsScreen() {
@@ -42,6 +46,7 @@ export function MobileAccountsScreen() {
   const [hostName, setHostName] = useState<string>('')
   const [snapshot, setSnapshot] = useState<AccountsSnapshot | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [unavailable, setUnavailable] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [busyAccountId, setBusyAccountId] = useState<string | null>(null)
   const [clockEnabled, setClockEnabled] = useState(false)
@@ -49,12 +54,22 @@ export function MobileAccountsScreen() {
 
   const acceptSnapshot = useCallback((nextSnapshot: AccountsSnapshot) => {
     setSnapshot(nextSnapshot)
+    setUnavailable(false)
     setError(null)
   }, [])
   const rejectInvalidSnapshot = useCallback(() => {
     // Fail closed on unrecognized snapshot: stale data can expose finite reset for wrong account.
     setSnapshot(null)
     setError('Invalid accounts snapshot from host')
+  }, [])
+
+  const applyFailure = useCallback((code: string | undefined, message: string | undefined) => {
+    const failure = accountsFailureState(code, message)
+    if (failure.kind === 'unavailable') {
+      setUnavailable(true)
+    } else {
+      setError(failure.message)
+    }
   }, [])
   const {
     supported: codexResetSupported,
@@ -113,7 +128,16 @@ export function MobileAccountsScreen() {
       if (!payload || typeof payload !== 'object') {
         return
       }
-      const evt = payload as { type?: string; snapshot?: unknown }
+      const evt = payload as {
+        type?: string
+        message?: string
+        snapshot?: unknown
+        error?: { code?: string; message?: string }
+      }
+      if (evt.type === 'error') {
+        applyFailure(evt.error?.code, evt.error?.message ?? evt.message)
+        return
+      }
       if (evt.type === 'ready' || evt.type === 'snapshot') {
         try {
           acceptSnapshot(decodeAccountsSnapshot(evt.snapshot))
@@ -123,7 +147,7 @@ export function MobileAccountsScreen() {
       }
     })
     return unsubscribe
-  }, [acceptSnapshot, client, connState, rejectInvalidSnapshot])
+  }, [acceptSnapshot, applyFailure, client, connState, rejectInvalidSnapshot])
 
   const refresh = useCallback(async () => {
     if (!client) {
@@ -135,7 +159,7 @@ export function MobileAccountsScreen() {
       if (res.ok) {
         acceptSnapshot(decodeAccountsSnapshot(res.result))
       } else {
-        setError(res.error.message)
+        applyFailure(res.error.code, res.error.message)
       }
     } catch (e) {
       if (e instanceof Error && e.message === 'Invalid accounts snapshot from host') {
@@ -146,11 +170,11 @@ export function MobileAccountsScreen() {
     } finally {
       setRefreshing(false)
     }
-  }, [acceptSnapshot, client, rejectInvalidSnapshot])
+  }, [acceptSnapshot, applyFailure, client, rejectInvalidSnapshot])
 
   const selectAccount = useCallback(
     async (provider: ProviderKey, accountId: string | null) => {
-      if (!client) {
+      if (!client || !switchingEnabled) {
         return
       }
       const codexTarget = provider === 'codex' ? snapshot?.rateLimits.codexTarget : null
@@ -211,8 +235,13 @@ export function MobileAccountsScreen() {
           {/* System default row */}
           <Pressable
             style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-            onPress={() => selectAccount(provider, null)}
-            disabled={busyAccountId !== null || resettingCodex || connState !== 'connected'}
+            onPress={switchingEnabled ? () => selectAccount(provider, null) : undefined}
+            disabled={
+              !switchingEnabled ||
+              busyAccountId !== null ||
+              resettingCodex ||
+              connState !== 'connected'
+            }
           >
             <View style={styles.rowMain}>
               <Text style={styles.rowTitle}>System default</Text>
@@ -221,6 +250,7 @@ export function MobileAccountsScreen() {
               {activeAccountId === null && hasActiveProviderUsage(activeUsage) ? (
                 <View style={styles.usageRow}>
                   <UsageBar
+                    testID={`usage-bar-${provider}-session`}
                     label="5h"
                     usedPercent={activeSessionBar.usedPercent}
                     unavailable={activeSessionBar.unavailable}
@@ -228,6 +258,7 @@ export function MobileAccountsScreen() {
                     resetText={getWindowResetLabel(activeUsage, 'session', now)}
                   />
                   <UsageBar
+                    testID={`usage-bar-${provider}-weekly`}
                     label="7d"
                     usedPercent={activeWeeklyBar.usedPercent}
                     unavailable={activeWeeklyBar.unavailable}
@@ -262,8 +293,9 @@ export function MobileAccountsScreen() {
                 <View style={styles.separator} />
                 <Pressable
                   style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-                  onPress={() => selectAccount(provider, account.id)}
+                  onPress={switchingEnabled ? () => selectAccount(provider, account.id) : undefined}
                   disabled={
+                    !switchingEnabled ||
                     busyAccountId !== null ||
                     resettingCodex ||
                     connState !== 'connected' ||
@@ -276,6 +308,7 @@ export function MobileAccountsScreen() {
                     </Text>
                     <View style={styles.usageRow}>
                       <UsageBar
+                        testID={`usage-bar-${provider}-session`}
                         label="5h"
                         usedPercent={sessionBar.usedPercent}
                         unavailable={sessionBar.unavailable}
@@ -283,6 +316,7 @@ export function MobileAccountsScreen() {
                         resetText={getWindowResetLabel(usage, 'session', now)}
                       />
                       <UsageBar
+                        testID={`usage-bar-${provider}-weekly`}
                         label="7d"
                         usedPercent={weeklyBar.usedPercent}
                         unavailable={weeklyBar.unavailable}
@@ -322,7 +356,7 @@ export function MobileAccountsScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top']} testID="accounts-screen">
       <View style={styles.topRow}>
         <Pressable
           style={styles.backButton}
@@ -363,6 +397,10 @@ export function MobileAccountsScreen() {
           <View style={styles.placeholder}>
             <ActivityIndicator color={colors.textSecondary} />
             <Text style={styles.placeholderText}>Connecting to {hostName || 'host'}…</Text>
+          </View>
+        ) : unavailable && !snapshot ? (
+          <View style={styles.placeholder}>
+            <Text style={styles.placeholderText}>Accounts are not available on this host.</Text>
           </View>
         ) : error && !snapshot ? (
           <View style={styles.placeholder}>

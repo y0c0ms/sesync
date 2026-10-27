@@ -11,7 +11,8 @@ const dependencies = vi.hoisted(() => ({
   resetRequest: vi.fn(),
   selectRequest: vi.fn(),
   statusCapabilities: vi.fn(),
-  subscriptionListeners: new Array<(payload: unknown) => void>()
+  subscriptionListeners: new Array<(payload: unknown) => void>(),
+  subscribeFailure: null as { code: string; message: string } | null
 }))
 
 vi.mock('react-native', () => ({
@@ -88,7 +89,12 @@ vi.mock('../transport/host-client-hooks', () => {
     },
     subscribe: (_method: string, _params: unknown, onData: (payload: unknown) => void) => {
       dependencies.subscriptionListeners.push(onData)
-      onData({ type: 'ready', snapshot: AVAILABLE_SNAPSHOT })
+      const failure = dependencies.subscribeFailure
+      if (failure) {
+        onData({ type: 'error', message: failure.message, error: failure })
+      } else {
+        onData({ type: 'ready', snapshot: AVAILABLE_SNAPSHOT })
+      }
       return vi.fn()
     }
   }
@@ -234,6 +240,12 @@ function dismissNotice(renderer: ReactTestRenderer): void {
   act(() => openDialog(renderer)?.onCancel())
 }
 
+function textContents(renderer: ReactTestRenderer): string[] {
+  return renderer.root
+    .findAll((node) => String(node.type) === 'Text')
+    .map((node) => node.children.join(''))
+}
+
 const KEY = '11111111-1111-4111-8111-111111111111'
 const SECOND_KEY = '22222222-2222-4222-8222-222222222222'
 
@@ -268,6 +280,7 @@ describe('accounts route Codex reset credit', () => {
       result: AVAILABLE_SNAPSHOT.codex
     })
     dependencies.subscriptionListeners.length = 0
+    dependencies.subscribeFailure = null
   })
 
   afterEach(() => {
@@ -407,7 +420,7 @@ describe('accounts route Codex reset credit', () => {
     act(() => renderer.unmount())
   })
 
-  it('passes the active WSL target when clearing the Codex selection', async () => {
+  it('offers no switch for a WSL Codex target, since the bridge cannot select accounts', async () => {
     const renderer = await renderAccountsRoute()
     const wslSnapshot = {
       ...AVAILABLE_SNAPSHOT,
@@ -433,15 +446,9 @@ describe('accounts route Codex reset credit', () => {
     })
     const codexSystemDefault = systemDefaultButtons(renderer).at(-1)
     expect(codexSystemDefault).toBeDefined()
-
-    await act(async () => {
-      await codexSystemDefault?.props.onPress()
-    })
-
-    expect(dependencies.selectRequest).toHaveBeenCalledWith('accounts.selectCodexForTarget', {
-      accountId: null,
-      target: { runtime: 'wsl', wslDistro: 'Ubuntu' }
-    })
+    expect(codexSystemDefault?.props.onPress).toBeUndefined()
+    expect(codexSystemDefault?.props.disabled).toBe(true)
+    expect(dependencies.selectRequest).not.toHaveBeenCalled()
     act(() => renderer.unmount())
   })
 
@@ -474,19 +481,23 @@ describe('accounts route Codex reset credit', () => {
     act(() => renderer.unmount())
   })
 
-  it('puts a failed switch on screen, where Alert would be a no-op on the page', async () => {
-    dependencies.selectRequest.mockResolvedValue({
-      id: 'select',
-      ok: false,
-      error: { code: 'internal', message: 'Desktop refused the switch' }
-    })
+  it('keeps every row read-only, so no select request or switch error can occur', async () => {
     const renderer = await renderAccountsRoute()
-    await act(async () => {
-      await systemDefaultButtons(renderer)[0]?.props.onPress()
-    })
-
-    expectNotice(renderer, 'Could not switch account', 'Desktop refused the switch')
-    dismissNotice(renderer)
+    const systemDefaults = systemDefaultButtons(renderer)
+    const accountRows = renderer.root.findAll(
+      (node) =>
+        String(node.type) === 'Pressable' &&
+        node
+          .findAll((child) => String(child.type) === 'Text')
+          .some((textNode) => textNode.children.join('') === 'dev@example.com')
+    )
+    expect(systemDefaults).toHaveLength(2)
+    expect(accountRows).toHaveLength(1)
+    for (const row of [...systemDefaults, ...accountRows]) {
+      expect(row.props.onPress).toBeUndefined()
+      expect(row.props.disabled).toBe(true)
+    }
+    expect(dependencies.selectRequest).not.toHaveBeenCalled()
     expect(openDialog(renderer)).toBeNull()
     act(() => renderer.unmount())
   })
@@ -498,6 +509,37 @@ describe('accounts route Codex reset credit', () => {
     act(() => back[0]?.props.onPress())
 
     expect(dependencies.back).toHaveBeenCalledOnce()
+    act(() => renderer.unmount())
+  })
+
+  it('says accounts are unavailable when the host refuses the subscription', async () => {
+    dependencies.subscribeFailure = { code: 'method_not_found', message: 'Method not found' }
+    const renderer = await renderAccountsRoute()
+
+    expect(textContents(renderer)).toContain('Accounts are not available on this host.')
+    expect(textContents(renderer)).not.toContain('Loading accounts…')
+    act(() => renderer.unmount())
+  })
+
+  it('keeps the error text for a subscription failure that is not a refusal', async () => {
+    dependencies.subscribeFailure = { code: 'internal', message: 'Desktop busy' }
+    const renderer = await renderAccountsRoute()
+    expect(textContents(renderer)).toContain('Desktop busy')
+    expect(textContents(renderer)).not.toContain('Accounts are not available on this host.')
+    act(() => renderer.unmount())
+  })
+
+  it('marks the screen root and the usage bar with stable testIDs', async () => {
+    const renderer = await renderAccountsRoute()
+
+    expect(renderer.root.findAll((node) => node.props.testID === 'accounts-screen')).toHaveLength(1)
+    const codexSession = renderer.root
+      .findAll((node) => node.props.testID === 'usage-bar-codex-session')
+      .filter((node) => String(node.type) === 'View')
+    expect(codexSession).toHaveLength(1)
+    expect(
+      codexSession[0]?.findAll((node) => String(node.type) === 'Text').map((node) => node.children.join(''))
+    ).toContain('100%')
     act(() => renderer.unmount())
   })
 })
