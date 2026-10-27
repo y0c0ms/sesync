@@ -221,6 +221,43 @@
         }
       }
     },
+    "72fa105ab242": {
+      "name": "terminal.clearBuffer#1",
+      "ordinal": 5,
+      "args": [
+        {
+          "name": "method",
+          "value": "terminal.clearBuffer"
+        },
+        {
+          "name": "params",
+          "value": {
+            "terminal": "terminal-1"
+          }
+        },
+        {
+          "name": "options",
+          "value": {
+            "$rpc": "absent"
+          }
+        }
+      ],
+      "settlement": {
+        "status": "fulfilled",
+        "startedAt": 16,
+        "settledAt": 16,
+        "value": {
+          "id": "frame-3",
+          "ok": true,
+          "result": {
+            "terminal": {
+              "cleared": true,
+              "handle": "terminal-1"
+            }
+          }
+        }
+      }
+    },
     "77d8a44e0dcc": {
       "name": "orchestration.workerTerminalUserInput#1",
       "ordinal": 3,
@@ -598,40 +635,6 @@
       "value": {
         "$rpc": "undefined"
       }
-    },
-    "ebaa6b64425b": {
-      "name": "terminal.clearBuffer#1",
-      "ordinal": 5,
-      "args": [
-        {
-          "name": "method",
-          "value": "terminal.clearBuffer"
-        },
-        {
-          "name": "params",
-          "value": {
-            "terminal": "terminal-1"
-          }
-        },
-        {
-          "name": "options",
-          "value": {
-            "$rpc": "absent"
-          }
-        }
-      ],
-      "settlement": {
-        "status": "fulfilled",
-        "startedAt": 16,
-        "settledAt": 16,
-        "value": {
-          "id": "frame-3",
-          "ok": true,
-          "result": {
-            "cleared": true
-          }
-        }
-      }
     }
   },
   "recording": {
@@ -706,7 +709,7 @@
       {
         "id": "terminal-gesture-flush-and-clear.normal:cleared",
         "observation": {
-          "sender": ["47c387a75ffc", "94ce15ec36dc", "ebaa6b64425b"],
+          "sender": ["47c387a75ffc", "94ce15ec36dc", "72fa105ab242"],
           "payloads": ["8224ccdb2cd8", "85a38010bc83", "8716af94ca80"],
           "settlements": {
             "mount": "eb79a9b3682a",
@@ -747,7 +750,7 @@
       {
         "id": "terminal-gesture-flush-and-clear.result-absent:cleared",
         "observation": {
-          "sender": ["47c387a75ffc", "e24bc71ad7f1", "ebaa6b64425b"],
+          "sender": ["47c387a75ffc", "e24bc71ad7f1", "72fa105ab242"],
           "payloads": ["8224ccdb2cd8", "85a38010bc83", "8716af94ca80"],
           "settlements": {
             "mount": "eb79a9b3682a",
@@ -788,7 +791,7 @@
       {
         "id": "terminal-gesture-flush-and-clear.result-null:cleared",
         "observation": {
-          "sender": ["47c387a75ffc", "9c7f27a40956", "ebaa6b64425b"],
+          "sender": ["47c387a75ffc", "9c7f27a40956", "72fa105ab242"],
           "payloads": ["8224ccdb2cd8", "85a38010bc83", "8716af94ca80"],
           "settlements": {
             "mount": "eb79a9b3682a",
@@ -829,7 +832,7 @@
       {
         "id": "terminal-gesture-flush-and-clear.inner-ok-missing:cleared",
         "observation": {
-          "sender": ["47c387a75ffc", "0bbc8e9d2e60", "ebaa6b64425b"],
+          "sender": ["47c387a75ffc", "0bbc8e9d2e60", "72fa105ab242"],
           "payloads": ["8224ccdb2cd8", "85a38010bc83", "8716af94ca80"],
           "settlements": {
             "mount": "eb79a9b3682a",
@@ -870,7 +873,7 @@
       {
         "id": "terminal-gesture-flush-and-clear.inner-false-string-error:cleared",
         "observation": {
-          "sender": ["47c387a75ffc", "41eb762c53f0", "ebaa6b64425b"],
+          "sender": ["47c387a75ffc", "41eb762c53f0", "72fa105ab242"],
           "payloads": ["8224ccdb2cd8", "85a38010bc83", "8716af94ca80"],
           "settlements": {
             "mount": "eb79a9b3682a",
@@ -911,7 +914,7 @@
       {
         "id": "terminal-gesture-flush-and-clear.inner-false-object-error:cleared",
         "observation": {
-          "sender": ["47c387a75ffc", "8412fcb9c620", "ebaa6b64425b"],
+          "sender": ["47c387a75ffc", "8412fcb9c620", "72fa105ab242"],
           "payloads": ["8224ccdb2cd8", "85a38010bc83", "8716af94ca80"],
           "settlements": {
             "mount": "eb79a9b3682a",
@@ -952,7 +955,7 @@
       {
         "id": "terminal-gesture-flush-and-clear.outer-refused:cleared",
         "observation": {
-          "sender": ["47c387a75ffc", "dfe8d1bab9c5", "ebaa6b64425b"],
+          "sender": ["47c387a75ffc", "dfe8d1bab9c5", "72fa105ab242"],
           "payloads": ["8224ccdb2cd8", "85a38010bc83", "8716af94ca80"],
           "settlements": {
             "mount": "eb79a9b3682a",
@@ -993,7 +996,7 @@
       {
         "id": "terminal-gesture-flush-and-clear.outer-refused-no-message:cleared",
         "observation": {
-          "sender": ["47c387a75ffc", "9850afd5b555", "ebaa6b64425b"],
+          "sender": ["47c387a75ffc", "9850afd5b555", "72fa105ab242"],
           "payloads": ["8224ccdb2cd8", "85a38010bc83", "8716af94ca80"],
           "settlements": {
             "mount": "eb79a9b3682a",
@@ -1034,7 +1037,7 @@
       {
         "id": "terminal-gesture-flush-and-clear.method-not-found:cleared",
         "observation": {
-          "sender": ["47c387a75ffc", "31a1ebf3ac68", "ebaa6b64425b"],
+          "sender": ["47c387a75ffc", "31a1ebf3ac68", "72fa105ab242"],
           "payloads": ["8224ccdb2cd8", "85a38010bc83", "8716af94ca80"],
           "settlements": {
             "mount": "eb79a9b3682a",
@@ -1075,7 +1078,7 @@
       {
         "id": "terminal-gesture-flush-and-clear.transport-rejection:cleared",
         "observation": {
-          "sender": ["47c387a75ffc", "aa1058fa6654", "ebaa6b64425b"],
+          "sender": ["47c387a75ffc", "aa1058fa6654", "72fa105ab242"],
           "payloads": ["8224ccdb2cd8", "85a38010bc83", "8716af94ca80"],
           "settlements": {
             "mount": "eb79a9b3682a",
@@ -1116,7 +1119,7 @@
       {
         "id": "terminal-gesture-flush-and-clear.transport-rejection-no-message:cleared",
         "observation": {
-          "sender": ["47c387a75ffc", "60ae3b4c26a5", "ebaa6b64425b"],
+          "sender": ["47c387a75ffc", "60ae3b4c26a5", "72fa105ab242"],
           "payloads": ["8224ccdb2cd8", "85a38010bc83", "8716af94ca80"],
           "settlements": {
             "mount": "eb79a9b3682a",

@@ -23,3 +23,8 @@ export const terminalAutoRestoreFitSchema = z.looseObject({ ms: z.number().nulla
 
 // Payloads are unread; requiring changed/clear fields would reject hosts without affecting any consumer.
 export const terminalWriteUnreadReplySchema = z.unknown()
+
+// The clear is confirmed only by the desktop's cleared:true; any other envelope is a refusal to the user.
+export const terminalBufferClearedReplySchema = z.looseObject({
+  terminal: z.looseObject({ cleared: z.literal(true) })
+})

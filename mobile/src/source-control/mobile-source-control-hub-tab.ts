@@ -6,6 +6,12 @@ export const SOURCE_CONTROL_HUB_TABS: readonly SourceControlHubTab[] = [
   'history'
 ] as const
 
+// Agent Hub serves no PR (github.*) methods and no write verbs: its source control shows Changes and Commits only.
+export const SOURCE_CONTROL_READ_ONLY_HUB_TABS: readonly SourceControlHubTab[] = [
+  'changes',
+  'history'
+] as const
+
 export const SOURCE_CONTROL_HUB_TAB_LABELS: Record<SourceControlHubTab, string> = {
   changes: 'Changes',
   pr: 'Pull Request',

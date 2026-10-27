@@ -10,8 +10,46 @@ import {
 describe('agentHubFeatureShown', () => {
   it('hides every unsupported feature by default in this fork', () => {
     expect(AGENT_HUB_HIDE_UNSUPPORTED).toBe(true)
-    expect(Object.keys(AGENT_HUB_IMPLEMENTED_FEATURES)).toHaveLength(0)
+    expect(Object.keys(AGENT_HUB_IMPLEMENTED_FEATURES).sort()).toEqual(
+      [
+        'chat.mentionSuggestions',
+        'host.accounts',
+        'host.sourceControl',
+        'session.files',
+        'session.sourceControl',
+        'settings.testPush',
+        'terminal.clear',
+        'terminal.fileLinks',
+        'worktree.pin'
+      ].sort()
+    )
     for (const id of AGENT_HUB_FEATURE_IDS) {
+      expect(agentHubFeatureShown(id)).toBe(AGENT_HUB_IMPLEMENTED_FEATURES[id] === true)
+    }
+  })
+
+  it('keeps every feature the bridge does not serve hidden', () => {
+    const kept = [
+      'host.tasks',
+      'host.cardLayout',
+      'worktree.sleep',
+      'worktree.delete',
+      'workspace.create',
+      'session.quickCommands',
+      'session.browserTab',
+      'session.markdownNote',
+      'tab.rename',
+      'tab.close',
+      'terminal.displayMode',
+      'dictation',
+      'settings.voice',
+      'settings.remotePush',
+      'settings.terminalAutoRestore',
+      'settings.orcaBrowserMode',
+      'diagnostics.upload',
+      'troubleshoot.bundleProbe'
+    ] as const satisfies readonly AgentHubFeatureId[]
+    for (const id of kept) {
       expect(agentHubFeatureShown(id)).toBe(false)
     }
   })
@@ -26,6 +64,7 @@ describe('agentHubFeatureShown', () => {
     const implemented: Partial<Record<AgentHubFeatureId, true>> = { 'host.accounts': true }
     expect(agentHubFeatureShown('host.accounts', { implemented })).toBe(true)
     expect(agentHubFeatureShown('host.tasks', { implemented })).toBe(false)
+    expect(agentHubFeatureShown('host.accounts')).toBe(true)
   })
 
   it('does not treat a feature marked false as implemented', () => {

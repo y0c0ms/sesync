@@ -1,6 +1,7 @@
 // Agent Hub: Orca features this bridge cannot serve. Their entry points are hidden, so a tap never ends in a
 // wall, a refusal toast or a silent no-op. Set AGENT_HUB_HIDE_UNSUPPORTED to false to restore upstream entry points.
-// A feature moves to AGENT_HUB_IMPLEMENTED_FEATURES once the bridge serves its methods; it then stays visible.
+// A feature sits in AGENT_HUB_IMPLEMENTED_FEATURES once the bridge serves its methods and its native screen is wired;
+// it then stays visible. Ids not listed there stay hidden.
 // Audit with the bridge method(s) behind each id: agent-hub-notes/orca-feature-audit.md.
 export const AGENT_HUB_HIDE_UNSUPPORTED = true
 
@@ -39,8 +40,19 @@ export const AGENT_HUB_FEATURE_IDS = [
 
 export type AgentHubFeatureId = (typeof AGENT_HUB_FEATURE_IDS)[number]
 
-// Features whose bridge methods are served. Empty today: every id above is refused by the bridge.
-export const AGENT_HUB_IMPLEMENTED_FEATURES: Partial<Record<AgentHubFeatureId, true>> = {}
+// Features whose bridge methods are served and whose native screens are wired. Read-only surfaces only: the
+// bridge serves no write verb, so every write affordance inside these features stays hidden or read-only.
+export const AGENT_HUB_IMPLEMENTED_FEATURES: Partial<Record<AgentHubFeatureId, true>> = {
+  'host.accounts': true,
+  'host.sourceControl': true,
+  'session.files': true,
+  'session.sourceControl': true,
+  'terminal.fileLinks': true,
+  'chat.mentionSuggestions': true,
+  'worktree.pin': true,
+  'settings.testPush': true,
+  'terminal.clear': true
+}
 
 export function agentHubFeatureShown(
   id: AgentHubFeatureId,

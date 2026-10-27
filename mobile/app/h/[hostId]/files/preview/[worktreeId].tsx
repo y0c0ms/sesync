@@ -15,6 +15,8 @@ import {
 import { MobileWebShellScreen } from '../../../../../src/mobile-web-shell/MobileWebShellScreen'
 import { PageRouteUnavailableScreen } from '../../../../../src/mobile-web-shell/PageRouteUnavailableScreen'
 import { firstParam } from '../../../../../src/navigation/route-param-reader'
+import { MobileFilePreviewScreen } from '../../../../../src/files/MobileFilePreviewScreen'
+import { hostRouteRenderer } from '../../../../../src/agent-hub/native-host-routes'
 
 // Normalize preview route before opening shell; rejected params must not mount a page that rejects them again.
 // Only host/worktree ids are path segments; file paths stay params so /, spaces and dot-dot never enter the bridge’s segment vocabulary.
@@ -38,6 +40,14 @@ export default withWorkspaceRoute(function MobileFilePreviewRoute() {
   }>()
   const route = normalizeMobileFilePreviewRouteParams(params)
   const executionHost = useWorkspaceExecutionHost()
+
+  if (hostRouteRenderer() === 'native') {
+    // Agent Hub: read-only native preview. Only worktree files are served; grant-backed terminal artifacts stay unreachable.
+    if (!route.ok || route.params.source !== 'worktree') {
+      return <PageRouteUnavailableScreen hostId={firstParam(params.hostId)} />
+    }
+    return <MobileFilePreviewScreen route={route} />
+  }
 
   const shellRoute = route.ok
     ? shellScreenRoute({

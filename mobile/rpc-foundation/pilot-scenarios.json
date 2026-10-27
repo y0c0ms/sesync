@@ -21374,7 +21374,10 @@
           "reply": {
             "ok": true,
             "result": {
-              "cleared": true
+              "terminal": {
+                "handle": "terminal-1",
+                "cleared": true
+              }
             }
           }
         },

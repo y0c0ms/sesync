@@ -11,6 +11,9 @@ import {
 } from '../../../../src/mobile-web-shell/shell-screen-route'
 import { MobileWebShellScreen } from '../../../../src/mobile-web-shell/MobileWebShellScreen'
 import { PageRouteUnavailableScreen } from '../../../../src/mobile-web-shell/PageRouteUnavailableScreen'
+import { MobileSourceControlPanel } from '../../../../src/source-control/MobileSourceControlPanel'
+import { parseSourceControlHubTab } from '../../../../src/source-control/mobile-source-control-hub-tab'
+import { hostRouteRenderer } from '../../../../src/agent-hub/native-host-routes'
 
 // Gate route and grants before mounting shell; legacy pr/history redirects remain native so the page session cannot retain a replaced pathname.
 export default withWorkspaceRoute(function MobileSourceControlScreen() {
@@ -36,6 +39,23 @@ export default withWorkspaceRoute(function MobileSourceControlScreen() {
     ...(tab === '' ? {} : { tab }),
     ...workspaceRouteParams(executionHost)
   }
+
+  if (hostRouteRenderer() === 'native') {
+    // Agent Hub: read-only native panel (Changes and Commits). A legacy tab=pr link lands on Changes.
+    return hostId && worktreeId ? (
+      <MobileSourceControlPanel
+        hostId={hostId}
+        worktreeId={worktreeId}
+        name={name}
+        origin={origin}
+        readOnly
+        initialTab={parseSourceControlHubTab(tab)}
+      />
+    ) : (
+      <PageRouteUnavailableScreen hostId={hostId} />
+    )
+  }
+
   const route =
     hostId && worktreeId
       ? shellScreenRoute({

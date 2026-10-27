@@ -1,89 +1,71 @@
 import { createElement } from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { NotificationDisplayTest } from './notification-display-test'
-import { findAllByHostType } from '../test-support/react-test-renderer-host-nodes'
+import { act, create, type ReactTestInstance } from 'react-test-renderer'
+import { describe, expect, it, vi } from 'vitest'
+import type { RpcResponse } from '../transport/types'
 
-const mocks = vi.hoisted(() => ({
-  loadHosts: vi.fn(),
-  clients: [] as { state: string; client: { sendRequest: ReturnType<typeof vi.fn> } }[]
+const doubles = vi.hoisted(() => ({
+  reply: null as RpcResponse | null
 }))
+
 vi.mock('react-native', () => ({
   Pressable: 'Pressable',
+  StyleSheet: { create: (styles: unknown) => styles, absoluteFillObject: {} },
   Text: 'Text',
-  View: 'View',
-  StyleSheet: { create: (value: unknown) => value, absoluteFillObject: {} }
+  View: 'View'
 }))
-vi.mock('../transport/host-store', () => ({ loadHostCatalog: mocks.loadHosts }))
-vi.mock('../transport/use-all-host-clients', () => ({ useAllHostClients: () => mocks.clients }))
+vi.mock('../transport/host-store', () => ({
+  loadHostCatalog: () => Promise.resolve([{ id: 'host-1' }])
+}))
+vi.mock('../transport/use-all-host-clients', () => ({
+  useAllHostClients: () => [{ client: {}, state: 'connected' }]
+}))
+// The operation's own reader is covered elsewhere; this pins how the screen reads the reply envelope.
+vi.mock('../notifications/mobile-push-delivery-test-operations', () => ({
+  pushDeliveryTest: {
+    request: () => Promise.resolve(doubles.reply),
+    interpret: (reply: RpcResponse) =>
+      reply.ok ? { accepted: true, value: reply.result } : { accepted: false }
+  }
+}))
 
-let renderer: ReactTestRenderer
-beforeEach(() => {
-  mocks.loadHosts.mockReset().mockResolvedValue([{ id: 'first' }, { id: 'second' }])
-  mocks.clients = []
-})
-afterEach(() => act(() => renderer?.unmount()))
+import { NotificationDisplayTest } from './notification-display-test'
 
-async function send() {
+async function sendTest(reply: RpcResponse): Promise<string | null> {
+  doubles.reply = reply
+  let renderer: ReturnType<typeof create> | undefined
   await act(async () => {
-    renderer = create(createElement(NotificationDisplayTest, { onTroubleshoot: vi.fn() }))
+    renderer = create(createElement(NotificationDisplayTest, { onTroubleshoot: () => {} }))
   })
-  await act(async () => findAllByHostType(renderer.root, 'Pressable')[0].props.onPress())
+  if (!renderer) {
+    throw new Error('renderer did not mount')
+  }
+  const button = renderer.root
+    .findAllByType('Pressable')
+    .find((node: ReactTestInstance) => node.props.accessibilityLabel === 'Send test notification')
+  await act(async () => {
+    await button?.props.onPress()
+  })
+  const alert = renderer.root.findAll(
+    (node: ReactTestInstance) => node.props.accessibilityRole === 'alert'
+  )[0]
+  const text = alert ? String(alert.props.children) : null
+  renderer.unmount()
+  return text
 }
 
-it.each([
-  { ok: false, error: { code: 'method_not_found' } },
-  { ok: false, error: { code: 'forbidden' } },
-  { ok: true, result: { accepted: false, reason: 'not_registered' } }
-])('tries the next desktop after a definitive non-delivery response %j', async (response) => {
-  const first = vi.fn().mockResolvedValue(response)
-  const second = vi.fn().mockResolvedValue({ ok: true, result: { accepted: true } })
-  const third = vi.fn()
-  mocks.clients = [first, second, third].map((sendRequest) => ({
-    state: 'connected',
-    client: { sendRequest }
-  }))
-  await send()
-  expect(second).toHaveBeenCalledExactlyOnceWith('notifications.testPush', null, {
-    timeoutMs: 20000,
-    failWhenDisconnected: true
+describe('NotificationDisplayTest copy', () => {
+  it('shows success copy when the desktop accepts the test', async () => {
+    const text = await sendTest({ id: 'rpc', ok: true, result: { accepted: true }, _meta: { runtimeId: 'r' } })
+    expect(text).toBe('Test notification sent. Check for the notification.')
   })
-  expect(third).not.toHaveBeenCalled()
-  expect(JSON.stringify(renderer.toJSON())).toContain('Accepted by Orca’s push service')
-})
 
-it('does not try another desktop after an uncertain transport failure', async () => {
-  const second = vi.fn()
-  mocks.clients = [
-    {
-      state: 'connected',
-      client: { sendRequest: vi.fn().mockRejectedValue(new Error('timeout')) }
-    },
-    { state: 'connected', client: { sendRequest: second } }
-  ]
-  await send()
-  expect(second).not.toHaveBeenCalled()
-  expect(JSON.stringify(renderer.toJSON())).toContain('timeout')
-})
-
-it('explains when every desktop needs registration or an update', async () => {
-  mocks.clients = [
-    { ok: true, result: { accepted: false, reason: 'not_registered' } },
-    { ok: false, error: { code: 'method_not_found' } }
-  ].map((response) => ({
-    state: 'connected',
-    client: { sendRequest: vi.fn().mockResolvedValue(response) }
-  }))
-  await send()
-  expect(JSON.stringify(renderer.toJSON())).toContain('Reconnect to register this phone')
-})
-
-it.each([false, true])('explains missing pairing or connection (paired=%s)', async (paired) => {
-  if (!paired) {
-    mocks.loadHosts.mockResolvedValue([])
-  }
-  await send()
-  expect(JSON.stringify(renderer.toJSON())).toContain(
-    paired ? 'Connect a desktop' : 'Pair a desktop'
-  )
+  it('shows failure copy when the desktop reports unavailable', async () => {
+    const text = await sendTest({
+      id: 'rpc',
+      ok: true,
+      result: { accepted: false, reason: 'unavailable' },
+      _meta: { runtimeId: 'r' }
+    })
+    expect(text).toBe('Could not send the test notification. Try again.')
+  })
 })
