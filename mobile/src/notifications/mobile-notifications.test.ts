@@ -14,6 +14,10 @@ vi.mock('./push-dismissal-reconciliation', () => ({
   requestNotificationCatchup: vi.fn(async () => {})
 }))
 vi.mock('./notification-permissions', () => ({}))
+vi.mock('./notification-inbox-os-notification', () => ({
+  presentDesktopOsNotification: vi.fn(async () => {}),
+  dismissDesktopOsNotification: vi.fn(async () => {})
+}))
 
 type Handler = (data: unknown) => void
 
