@@ -23,6 +23,7 @@ NOTIFY_TEXT=e2e-chat                       # the conversation's title, which is 
 REPLY_TEXT='e2e reply ok'                  # what fake-model answers to every ordinary prompt
 APPROVAL_PROMPT='e2e approve please'       # arms the approval scenario: a bash call that needs approval
 SEED_TEXT=${E2E_SEED_TEXT:-agenthub seed pane output}
+NEW_TAB_TEXT='agenthub new tab marker'    # printed by the omp that a new tab starts (see up())
 PIXEL_PNG_B64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 
 die() {
@@ -128,21 +129,67 @@ omp_idle() {
   sandboxed herdr pane list 2>/dev/null | grep -q '"agent":"omp".*"agent_status":"idle"'
 }
 
+# Every process `up` starts is written to <stateDir>/pids the moment it exists, so `down` can stop it even
+# when <stateDir>/env was never written (a failed `up`).
+record_pid() {
+  printf "%s='%s'\n" "$1" "$2" >>"$state/pids"
+}
+
+# Stop every PID recorded in <stateDir>/pids or <stateDir>/env, and wait for each to exit.
+stop_recorded() {
+  pids=$(cat "$1/pids" "$1/env" 2>/dev/null | sed -n "s/^[A-Z_]*_PID='\([0-9][0-9]*\)'\$/\1/p")
+  for pid in $pids; do
+    kill "$pid" 2>/dev/null || true
+  done
+  for pid in $pids; do
+    i=0
+    while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 50 ]; do
+      i=$((i + 1))
+      sleep 0.1
+    done
+    kill -9 "$pid" 2>/dev/null || true
+  done
+}
+
+# A failed `up` stops what it started: nothing is left running behind a backend that never came up.
+UP_STATE=""
+UP_DONE=0
+on_exit() {
+  if [ "$UP_DONE" = 0 ] && [ -n "$UP_STATE" ]; then
+    down "$UP_STATE" >/dev/null 2>&1 || true
+  fi
+}
+trap on_exit EXIT
+
 up() {
   state=$1
-  [ ! -e "$state/env" ] || die "$state/env exists: run 'backend.sh down $state' first"
   mkdir -p "$state"
   state=$(cd "$state" && pwd)
+  [ ! -e "$state/env" ] && [ ! -e "$state/pids" ] || die "$state already holds a backend: run 'backend.sh down $state' first"
+  UP_STATE=$state
   HOME_SB=$state/home
   mkdir -p "$HOME_SB/project" "$HOME_SB/.config/herdr" "$state/config" "$state/fixtures"
   [ -x "$SESYNC_BIN" ] || die "no sesync binary at $SESYNC_BIN (set SESYNC_BIN or build the bridge)"
   [ -x "$FAKE_MODEL_BIN" ] || die "no fake-model binary at $FAKE_MODEL_BIN (set FAKE_MODEL_BIN)"
+
+  # omp wrapper, first on PATH for everything this backend runs: on a terminal it prints the new-tab
+  # marker, then execs the real omp. The New tab sheet's agent start is what the marker proves.
+  REAL_OMP=$(command -v omp) || die "omp is not on PATH"
+  mkdir -p "$state/bin"
+  cat >"$state/bin/omp" <<EOF
+#!/bin/sh
+[ -t 1 ] && printf '%s\n' '$NEW_TAB_TEXT' && printf '%s\n' '$NEW_TAB_TEXT' >>'$state/omp-launches'
+exec '$REAL_OMP' "\$@"
+EOF
+  chmod +x "$state/bin/omp"
+  PATH="$state/bin:$PATH"
 
   # fake-model: every model call of every sandboxed agent lands here.
   write_scenario "$state/scenario.yaml"
   "$FAKE_MODEL_BIN" --listen 127.0.0.1:0 --scenario "$state/scenario.yaml" --log "$state/requests.jsonl" \
     >"$state/fake-model.out" 2>&1 </dev/null &
   FAKE_MODEL_PID=$!
+  record_pid FAKE_MODEL_PID "$FAKE_MODEL_PID"
   wait_for 15 "fake-model" grep -q 'port=' "$state/fake-model.out"
   fake_port=$(sed -n 's/.*port=\([0-9][0-9]*\).*/\1/p' "$state/fake-model.out" | head -n 1)
   write_models "$fake_port"
@@ -154,6 +201,7 @@ up() {
     NO_PROXY=127.0.0.1,localhost OLLAMA_HOST=http://127.0.0.1:9 \
     herdr server >"$state/herdr.log" 2>&1 </dev/null &
   HERDR_PID=$!
+  record_pid HERDR_PID "$HERDR_PID"
   wait_for 15 "the sandboxed herdr server" test -S "$HOME_SB/.config/herdr/herdr.sock"
 
   # The conversation: its first turn is the notification title, so the journal's title is e2e-chat.
@@ -193,6 +241,7 @@ up() {
     --herdr-socket "$HOME_SB/.config/herdr/herdr.sock" --no-ntfy \
     >"$state/bridge.log" 2>&1 </dev/null &
   BRIDGE_PID=$!
+  record_pid BRIDGE_PID "$BRIDGE_PID"
   wait_for 15 "the bridge" grep -q listening "$state/bridge.log"
 
   printf '%s' "$PIXEL_PNG_B64" | base64 -d >"$state/fixtures/e2e.png"
@@ -205,37 +254,26 @@ up() {
     printf "E2E_NOTIFY_TEXT='%s'\n" "$NOTIFY_TEXT"
     printf "E2E_APPROVAL_PROMPT='%s'\n" "$APPROVAL_PROMPT"
     printf "E2E_IMAGE_PATH='%s'\n" "$state/fixtures/e2e.png"
+    printf "E2E_NEW_TAB_TEXT='%s'\n" "$NEW_TAB_TEXT"
     printf "E2E_REVOKE_CMD='%s'\n" "HOME=$HOME_SB SESYNC_CONFIG_DIR=$state/config $SESYNC_BIN bridge revoke $DEVICE"
     printf "HERDR_PID='%s'\n" "$HERDR_PID"
     printf "FAKE_MODEL_PID='%s'\n" "$FAKE_MODEL_PID"
     printf "BRIDGE_PID='%s'\n" "$BRIDGE_PID"
   } >"$state/env"
+  UP_DONE=1
   echo "backend up: $state (bridge port $PORT)"
 }
 
+# Stops everything the backend recorded, whether or not `up` finished, and deletes its sandboxes.
 down() {
   state=$1
-  if [ -f "$state/env" ]; then
-    # shellcheck disable=SC1090
-    . "$state/env"
-  fi
   HOME_SB=$state/home
   if [ -S "$HOME_SB/.config/herdr/herdr.sock" ]; then
     sandboxed herdr server stop >/dev/null 2>&1 || true
   fi
-  for pid in ${BRIDGE_PID:-} ${FAKE_MODEL_PID:-} ${HERDR_PID:-}; do
-    kill "$pid" 2>/dev/null || true
-  done
-  for pid in ${BRIDGE_PID:-} ${FAKE_MODEL_PID:-} ${HERDR_PID:-}; do
-    i=0
-    while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 50 ]; do
-      i=$((i + 1))
-      sleep 0.1
-    done
-    kill -9 "$pid" 2>/dev/null || true
-  done
+  stop_recorded "$state"
   rm -rf "$state/home" "$state/config" "$state/locks" "$state/fixtures"
-  rm -f "$state/env" "$state/scenario.yaml" "$state/requests.jsonl" "$state/fake-model.out" \
+  rm -f "$state/env" "$state/pids" "$state/scenario.yaml" "$state/requests.jsonl" "$state/fake-model.out" \
     "$state/herdr.log" "$state/bridge.log" "$state/pair.out" "$state/usage.json"
   echo "backend down: $state"
 }
