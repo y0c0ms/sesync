@@ -122,10 +122,13 @@ async function tapPickerAdd(timeoutMs = 30000) {
   }
 }
 
-// True while the app's activity is the resumed one; the picker is foreground otherwise.
+// True while the app's activity is the resumed one; the picker is foreground otherwise. Android 14+ prints the top
+// resumed activity as `topResumedActivity=`; older releases print `mResumedActivity`.
 function appIsResumed() {
   const activities = adb('shell dumpsys activity activities')
-  const resumed = activities.split('\n').find((line) => line.includes('mResumedActivity'))
+  const resumed = activities
+    .split('\n')
+    .find((line) => /topResumedActivity=|mResumedActivity/.test(line))
   return resumed !== undefined && resumed.includes(APP_PACKAGE)
 }
 
