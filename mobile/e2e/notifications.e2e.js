@@ -67,12 +67,11 @@ async function waitForFixtureReply(prompt, fromLine, timeoutMs) {
   }
 }
 
-// The finished turn's heads-up banner is drawn over the host header, where the inbox button is. Pulling the shade down
-// and back up moves the banner into the shade, so a tap on the header reaches the app.
-async function moveHeadsUpIntoShade() {
-  execSync(`adb ${serialArg} shell cmd statusbar expand-notifications`)
-  await new Promise((resolve) => setTimeout(resolve, 1000))
-  execSync(`adb ${serialArg} shell cmd statusbar collapse`)
+// The finished turn's heads-up banner is drawn over the host header, where the inbox button is. Swiping it up dismisses
+// it into the shade; expanding and collapsing the shade leaves it on screen. On a host list with no banner the swipe
+// only drags the list.
+async function dismissHeadsUpBanner() {
+  execSync(`adb ${serialArg} shell input swipe 540 330 540 60 250`)
   await new Promise((resolve) => setTimeout(resolve, 1000))
 }
 
@@ -102,10 +101,10 @@ describe('notifications', () => {
     await waitFor(element(by.id('e2e-host-list')))
       .toBeVisible()
       .withTimeout(30000)
-    // The OS notification is posted when the frame arrives; its heads-up banner covers the header's inbox button, and a
-    // tap there opens the conversation instead, so the banner must leave before the inbox is opened.
+    // The OS notification is posted when the frame arrives. Its heads-up banner covers the header's inbox button, and a
+    // tap there opens the conversation instead, so the banner must be dismissed before the inbox is opened.
     await waitForOsNotification([FINISHED_LABEL, notifyText], 60000)
-    await moveHeadsUpIntoShade()
+    await dismissHeadsUpBanner()
     await element(by.id('open-inbox')).tap()
 
     // The row's body is the conversation title (the first prompt); its state label tells the row apart. Detox cannot
