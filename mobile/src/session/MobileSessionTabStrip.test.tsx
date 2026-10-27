@@ -34,9 +34,16 @@ vi.mock('../worktree/last-visited-worktree-repo', () => ({ writeLastVisitedWorkt
 
 import { MobileSessionTabStrip } from './MobileSessionTabStrip'
 import { useMobileSessionKeyboardState } from './use-mobile-session-keyboard-state'
+import type * as UnsupportedFeatures from '../agent-hub/unsupported-features'
 
 type Controller = Parameters<typeof MobileSessionTabStrip>[0]['controller']
 type KeyboardScope = Parameters<typeof useMobileSessionKeyboardState>[0]
+
+// Upstream behavior under test: the Agent Hub hide is covered by agent-hub/unsupported-features.test.ts.
+vi.mock('../agent-hub/unsupported-features', async (importOriginal) => ({
+  ...(await importOriginal<typeof UnsupportedFeatures>()),
+  agentHubFeatureShown: () => true
+}))
 
 const TAB_IDS = ['a', 'b', 'c', 'd', 'e']
 const TAB_WIDTH = 100

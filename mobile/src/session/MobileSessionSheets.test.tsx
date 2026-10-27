@@ -69,12 +69,12 @@ async function newTabLabels(executionHost?: string): Promise<string[]> {
 }
 
 describe('the New Tab sheet', () => {
-  it('offers Markdown Note for a workspace the desktop hosts', async () => {
-    expect(await newTabLabels()).toContain('Markdown Note')
+  it('does not offer Markdown Note while Agent Hub hides it, even for a workspace the desktop hosts', async () => {
+    expect(await newTabLabels()).not.toContain('Markdown Note')
   })
 
   it('leaves out Markdown Note for a server workspace, whose host opens no editor tabs', async () => {
     const labels = await newTabLabels('runtime:vm')
-    expect(labels).toEqual(['Terminal', 'Browser'])
+    expect(labels).toEqual(['Terminal'])
   })
 })

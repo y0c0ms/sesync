@@ -5,6 +5,13 @@ import type { RpcClient } from '../transport/rpc-client'
 import { MobileNativeChatComposer } from './native-chat/composer/MobileNativeChatComposer'
 import { useMobileNativeChatFileSearch } from './native-chat/composer/use-mobile-native-chat-file-search'
 import { stubRpcClient } from '../transport/rpc-client-test-stub'
+import type * as UnsupportedFeatures from '../agent-hub/unsupported-features'
+
+// Upstream behavior under test: the Agent Hub hide is covered by agent-hub/unsupported-features.test.ts.
+vi.mock('../agent-hub/unsupported-features', async (importOriginal) => ({
+  ...(await importOriginal<typeof UnsupportedFeatures>()),
+  agentHubFeatureShown: () => true
+}))
 
 vi.mock('react-native', async () => {
   const React = await import('react')

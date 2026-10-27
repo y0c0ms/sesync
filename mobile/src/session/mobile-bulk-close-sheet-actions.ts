@@ -1,6 +1,7 @@
 import type { MarkdownDocState, MobileSessionTab } from './mobile-session-route-types'
 import type { ActionSheetAction } from '../components/ActionSheetModal'
 import { selectBulkCloseTabs } from './mobile-tab-close-selection'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 
 type BulkCloseSheetDeps = {
   sessionTabsRef: { readonly current: readonly MobileSessionTab[] }
@@ -39,6 +40,9 @@ export function createBulkCloseSheetActions(deps: BulkCloseSheetDeps) {
   }
 
   return (anchorTabId: string | null | undefined, dismiss: () => void): ActionSheetAction[] => {
+    if (!agentHubFeatureShown('tab.close')) {
+      return []
+    }
     const anchor =
       anchorTabId == null
         ? undefined
@@ -63,17 +67,22 @@ export function createCloseWithBulkActions(
   closeSessionTab: (tab: MobileSessionTab) => Promise<void>,
   bulkActions: ReturnType<typeof createBulkCloseSheetActions>
 ) {
-  return (target: MobileSessionTab | null, dismiss: () => void): ActionSheetAction[] => [
-    {
-      label: 'Close',
-      destructive: true,
-      onPress: () => {
-        dismiss()
-        if (target) {
-          void closeSessionTab(target)
+  return (target: MobileSessionTab | null, dismiss: () => void): ActionSheetAction[] => {
+    if (!agentHubFeatureShown('tab.close')) {
+      return []
+    }
+    return [
+      {
+        label: 'Close',
+        destructive: true,
+        onPress: () => {
+          dismiss()
+          if (target) {
+            void closeSessionTab(target)
+          }
         }
-      }
-    },
-    ...bulkActions(target?.id, dismiss)
-  ]
+      },
+      ...bulkActions(target?.id, dismiss)
+    ]
+  }
 }

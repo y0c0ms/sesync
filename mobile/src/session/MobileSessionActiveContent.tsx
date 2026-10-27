@@ -10,6 +10,9 @@ import type { MobileSessionController } from './use-mobile-session-controller'
 import { useWorkspaceExecutionHost } from '../navigation/workspace-execution-host'
 import { FileReader } from './MobileSessionFileReader'
 import { MarkdownReader } from './MobileSessionMarkdownReader'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
+
+const fileLinksShown = agentHubFeatureShown('terminal.fileLinks')
 
 export function MobileSessionActiveContent({
   controller
@@ -240,7 +243,7 @@ export function MobileSessionActiveContent({
       <MobileNativeChatOverlay
         controller={nativeChatController}
         activeSessionTabId={controller.activeSessionTab?.id}
-        onOpenFile={handleNativeChatFileTap}
+        onOpenFile={fileLinksShown ? handleNativeChatFileTap : undefined}
         images={nativeChatImages}
         structuredComposer={nativeChatStructuredComposer}
         onMicPress={dictationEnabled ? handleDictationToggle : undefined}

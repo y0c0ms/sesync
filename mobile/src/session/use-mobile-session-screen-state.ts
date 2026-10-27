@@ -1,6 +1,6 @@
 import { useState, useRef, useMemo } from 'react'
 import { Animated, type ScrollView } from 'react-native'
-import type { MobileTerminalLinkOpenMode } from '../storage/preferences'
+import { initialTerminalLinkOpenMode, type MobileTerminalLinkOpenMode } from '../storage/preferences'
 import type { TerminalKeyboardAvoidanceMetrics } from '../terminal/terminal-webview-contract'
 import {
   getDefaultTerminalAccessoryBuiltInIds,
@@ -25,6 +25,7 @@ import type {
 } from './mobile-session-route-types'
 import { useMobileSessionTabActionTargets } from './use-mobile-session-tab-action-targets'
 import type { MobileSessionFoundationModel } from './use-mobile-session-foundation'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 
 export function useMobileSessionScreenState(scope: MobileSessionFoundationModel) {
   const { worktreeId, hostId, initialCreateWarning } = scope
@@ -41,7 +42,7 @@ export function useMobileSessionScreenState(scope: MobileSessionFoundationModel)
   const terminalTextScaleRevisionRef = useRef(0)
   const [autocompleteEnabled, setAutocompleteEnabled] = useState(false)
   const [terminalLinkOpenMode, setTerminalLinkOpenMode] =
-    useState<MobileTerminalLinkOpenMode>('orca-browser')
+    useState<MobileTerminalLinkOpenMode>(initialTerminalLinkOpenMode)
   const [liveInputCapture, setLiveInputCapture] = useState('')
   const {
     clearTerminalLiveInputDefault,
@@ -114,7 +115,7 @@ export function useMobileSessionScreenState(scope: MobileSessionFoundationModel)
   const [showDictationSetup, setShowDictationSetup] = useState(false)
   // Only known hold/toggle modes bind mic handlers; preserve unknown/absent host values as inert until setup resolves.
   const [dictationMode, setDictationMode] = useState<string | undefined>('toggle')
-  const [dictationEnabled, setDictationEnabled] = useState(true)
+  const [dictationEnabledSetting, setDictationEnabled] = useState(true)
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   const toastOpacityRef = useRef(new Animated.Value(0))
   const toastHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -226,7 +227,7 @@ export function useMobileSessionScreenState(scope: MobileSessionFoundationModel)
     setShowDictationSetup,
     dictationMode,
     setDictationMode,
-    dictationEnabled,
+    dictationEnabled: dictationEnabledSetting && agentHubFeatureShown('dictation'),
     setDictationEnabled,
     toastMessage,
     setToastMessage,

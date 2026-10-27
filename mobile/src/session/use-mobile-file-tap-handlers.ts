@@ -3,6 +3,7 @@ import { useWorkspaceRouteHandoff } from '../navigation/workspace-route-handoff'
 import { triggerSelection } from '../platform/haptics'
 import { openMobileFileTap, type FileTapSessionTab } from './mobile-file-tap-open'
 import { openMobileNativeChatFileTap } from './mobile-native-chat-open-file'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 import type { RpcOperationSender } from '../transport/rpc-operation-sender'
 
 type MobileFileTapHandlerOptions<T extends FileTapSessionTab> = {
@@ -97,6 +98,9 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
 
   const handleFileTap = useCallback(
     (handle: string, pathText: string, line: number | null, column: number | null) => {
+      if (!agentHubFeatureShown('terminal.fileLinks')) {
+        return
+      }
       const current = optionsRef.current
       if (handle !== current.activeHandleRef.current || !current.client) {
         return
@@ -134,6 +138,9 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
   )
 
   const handleNativeChatFileTap = useCallback((pathText: string) => {
+    if (!agentHubFeatureShown('terminal.fileLinks')) {
+      return
+    }
     const current = optionsRef.current
     const sourceTerminalHandle = current.activeHandleRef.current
     const nativeChatSessionId = current.nativeChatSessionId

@@ -21,7 +21,7 @@ import { nativeChatAskRequiresTerminal } from '../../../src/shared/native-chat-a
 type Props = {
   controller: MobileNativeChatController
   activeSessionTabId?: string | null
-  onOpenFile: (pathText: string) => void
+  onOpenFile?: (pathText: string) => void
   images: MobileNativeChatImageAttachments
   structuredComposer?: MobileNativeChatStructuredComposer | null
   onMicPress: (() => void) | undefined

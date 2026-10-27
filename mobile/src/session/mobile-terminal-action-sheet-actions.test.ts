@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { getMobileTerminalActionSheetActions } from './mobile-terminal-action-sheet-actions'
+import type * as UnsupportedFeatures from '../agent-hub/unsupported-features'
+
+// Upstream behavior under test: the Agent Hub hide is covered by agent-hub/unsupported-features.test.ts.
+vi.mock('../agent-hub/unsupported-features', async (importOriginal) => ({
+  ...(await importOriginal<typeof UnsupportedFeatures>()),
+  agentHubFeatureShown: () => true
+}))
 
 vi.mock('lucide-react-native', () => ({
   Eraser: vi.fn(),

@@ -19,6 +19,7 @@ import type { MobileComposerStructuredCatalog } from './mobile-native-chat-compo
 import { useMobileNativeChatComposerMenu } from './use-mobile-native-chat-composer-menu'
 import { keepHeldPressThroughLongPress } from '../../held-press-long-press'
 import { mobileNativeChatComposerShowsStop } from './mobile-native-chat-composer-layout'
+import { agentHubFeatureShown } from '../../../agent-hub/unsupported-features'
 import { MobileNativeChatStopButton } from '../../MobileNativeChatStopButton'
 import { mobileNativeChatComposerStyles as styles } from './mobile-native-chat-composer-styles'
 
@@ -317,7 +318,9 @@ export function MobileNativeChatComposer({
           actions={mobileNativeChatAttachActions({
             onPhotos: onAttachImage,
             onFiles: structured.onAttachFiles,
-            onWorkspaceFile: menu.openFileMenu,
+            onWorkspaceFile: agentHubFeatureShown('chat.mentionSuggestions')
+              ? menu.openFileMenu
+              : undefined,
             onSkills: () => menu.openSlashMenu('skill'),
             onCommands: () => menu.openSlashMenu('command'),
             skillCount: menu.skillCount
