@@ -67,19 +67,13 @@ async function waitForFixtureReply(prompt, fromLine, timeoutMs) {
   }
 }
 
-// The OS banner for the finished turn is drawn over the host header until Android retires it.
-async function waitForHeadsUpToLeave(timeoutMs = 60000) {
-  const deadline = Date.now() + timeoutMs
-  for (;;) {
-    const xml = execSync(`adb ${serialArg} exec-out uiautomator dump /dev/tty`, { encoding: 'utf8' })
-    if (xml.includes('<hierarchy') && !xml.includes('Agent finished')) {
-      return
-    }
-    if (Date.now() > deadline) {
-      throw new Error('the OS notification banner never left the host header')
-    }
-    await new Promise((resolve) => setTimeout(resolve, 1000))
-  }
+// The finished turn's heads-up banner is drawn over the host header, where the inbox button is. Pulling the shade down
+// and back up moves the banner into the shade, so a tap on the header reaches the app.
+async function moveHeadsUpIntoShade() {
+  execSync(`adb ${serialArg} shell cmd statusbar expand-notifications`)
+  await new Promise((resolve) => setTimeout(resolve, 1000))
+  execSync(`adb ${serialArg} shell cmd statusbar collapse`)
+  await new Promise((resolve) => setTimeout(resolve, 1000))
 }
 
 describe('notifications', () => {
@@ -111,7 +105,7 @@ describe('notifications', () => {
     // The OS notification is posted when the frame arrives; its heads-up banner covers the header's inbox button, and a
     // tap there opens the conversation instead, so the banner must leave before the inbox is opened.
     await waitForOsNotification([FINISHED_LABEL, notifyText], 60000)
-    await waitForHeadsUpToLeave()
+    await moveHeadsUpIntoShade()
     await element(by.id('open-inbox')).tap()
 
     // The row's body is the conversation title (the first prompt); its state label tells the row apart. Detox cannot
