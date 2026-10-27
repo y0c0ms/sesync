@@ -91,6 +91,9 @@ vi.mock('../components/HostProtocolGate', () => ({
   HostProtocolGate: ({ children }: { children: unknown }) => children
 }))
 vi.mock('../host-screen/HostScreen', () => ({ HostScreen: HostSidebar }))
+vi.mock('../notifications/use-host-desktop-notifications', () => ({
+  useHostDesktopNotifications: () => {}
+}))
 vi.mock('../navigation/host-stack', async () => {
   const serving = await import('./host-area-serving')
   const { MobileWebShellScreen } = await import('./MobileWebShellScreen')
