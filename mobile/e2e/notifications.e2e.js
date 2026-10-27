@@ -1,4 +1,6 @@
 const { execSync } = require('child_process')
+const fs = require('fs')
+const path = require('path')
 const { pairFromEnv, openConversation, shot, E2E_CONVERSATION } = require('./helpers')
 
 const APP_PACKAGE = 'dev.yocoms.agenthub'
@@ -48,6 +50,23 @@ async function waitForOsNotification(texts, timeoutMs) {
   }
 }
 
+// The fixture model logs each request after answering it. An entry logged after `fromLine` that carries the prompt
+// means the turn has its reply; the spec leaves the session only then, so the back press is not lost to a live send.
+function fixtureRequests() {
+  const file = path.join(requireEnv('E2E_STATE_DIR'), 'requests.jsonl')
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : []
+}
+
+async function waitForFixtureReply(prompt, fromLine, timeoutMs) {
+  const deadline = Date.now() + timeoutMs
+  while (!fixtureRequests().slice(fromLine).some((line) => line.includes(prompt))) {
+    if (Date.now() > deadline) {
+      throw new Error(`the fixture model never answered "${prompt}"`)
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+  }
+}
+
 describe('notifications', () => {
   beforeAll(async () => {
     await pairFromEnv({ sessionView: 'chat' })
@@ -62,11 +81,15 @@ describe('notifications', () => {
     await waitFor(element(by.id('native-chat-input')))
       .toBeVisible()
       .withTimeout(60000)
+    const requestsBefore = fixtureRequests().length
     await element(by.id('native-chat-input')).typeText(TURN_PROMPT)
     await element(by.id('native-chat-send')).tap()
 
-    // Back to the host list, where the inbox button lives.
+    // The turn's reply is logged by the fixture model; leave the session only after that.
+    await waitForFixtureReply(TURN_PROMPT, requestsBefore, 90000)
     await device.pressBack()
+    await waitFor(element(by.id('native-chat-input'))).not.toBeVisible().withTimeout(30000)
+    // Back to the host list, where the inbox button lives.
     await waitFor(element(by.id('e2e-host-list')))
       .toBeVisible()
       .withTimeout(30000)
