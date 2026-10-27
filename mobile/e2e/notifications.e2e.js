@@ -67,6 +67,21 @@ async function waitForFixtureReply(prompt, fromLine, timeoutMs) {
   }
 }
 
+// The OS banner for the finished turn is drawn over the host header until Android retires it.
+async function waitForHeadsUpToLeave(timeoutMs = 60000) {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const xml = execSync(`adb ${serialArg} exec-out uiautomator dump /dev/tty`, { encoding: 'utf8' })
+    if (xml.includes('<hierarchy') && !xml.includes('Agent finished')) {
+      return
+    }
+    if (Date.now() > deadline) {
+      throw new Error('the OS notification banner never left the host header')
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+  }
+}
+
 describe('notifications', () => {
   beforeAll(async () => {
     await pairFromEnv({ sessionView: 'chat' })
@@ -93,6 +108,10 @@ describe('notifications', () => {
     await waitFor(element(by.id('e2e-host-list')))
       .toBeVisible()
       .withTimeout(30000)
+    // The OS notification is posted when the frame arrives; its heads-up banner covers the header's inbox button, and a
+    // tap there opens the conversation instead, so the banner must leave before the inbox is opened.
+    await waitForOsNotification([FINISHED_LABEL, notifyText], 60000)
+    await waitForHeadsUpToLeave()
     await element(by.id('open-inbox')).tap()
 
     // The row's body is the conversation title (the first prompt); its state label tells the row apart. Detox cannot
@@ -100,7 +119,6 @@ describe('notifications', () => {
     await waitFor(element(by.text(FINISHED_LABEL)).atIndex(0))
       .toBeVisible()
       .withTimeout(90000)
-    await waitForOsNotification([FINISHED_LABEL, notifyText], 60000)
     await shot('09-notification')
   })
 })
