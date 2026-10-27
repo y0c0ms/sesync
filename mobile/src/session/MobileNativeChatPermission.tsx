@@ -65,6 +65,7 @@ function MobileNativeChatPermissionImpl({
           return (
             <Pressable
               key={`${option.send}:${option.label}`}
+              testID={`native-chat-approval-${option.label.toLowerCase().replace(/\s+/g, '-')}`}
               style={({ pressed }) => [
                 styles.option,
                 isPrimary ? styles.optionPrimary : styles.optionSecondary,

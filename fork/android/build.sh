@@ -14,6 +14,8 @@
 #   AGENTHUB_ANDROID_ARCHS      native ABI list (default: arm64-v8a). The emulator build is AGENTHUB_ANDROID_ARCHS=x86_64.
 #   AGENTHUB_KEYSTORE_PASSWORD  keystore password. Default: decrypted from systemd-creds (sudo -n).
 #   ANDROID_BUILD_TOOLS         host build-tools for apksigner and aapt (default: ~/Android/Sdk/build-tools/35.0.0).
+#   AGENTHUB_E2E                1: E2E build for the Detox suite (fork/e2e/run.sh). Also assembles the androidTest APK;
+#                               both APKs are copied to $OUT_DIR/e2e/. The Detox wiring is mobile/plugins/detox-android.js.
 set -euo pipefail
 
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
@@ -41,6 +43,9 @@ KEYSTORE="$KEY_DIR/agenthub-release.p12"
 BUILD_TOOLS="${ANDROID_BUILD_TOOLS:-$HOME/Android/Sdk/build-tools/35.0.0}"
 # One output directory per ABI set, so an emulator build never replaces the phone APK.
 if [[ "$BUILD_ARCHS" == "arm64-v8a" ]]; then OUT_DIR="$CACHE/dist/android"; else OUT_DIR="$CACHE/dist/android-${BUILD_ARCHS//,/-}"; fi
+# E2E mode (AGENTHUB_E2E=1): also assemble the androidTest APK for the Detox suite into $E2E_DIR.
+E2E="${AGENTHUB_E2E:-0}"
+E2E_DIR="$OUT_DIR/e2e"
 
 # Hostnames of Stably's cloud services and the update/feedback endpoints this build removed. None may appear in the
 # Hermes bundle. Pre-removal sources are listed in fork/android/README.md.
@@ -162,7 +167,7 @@ run_container() {
     -w "$WORK" \
     -e HOME="$CACHE/home" -e TMPDIR="$CACHE/tmp" -e GRADLE_USER_HOME="$CACHE/gradle" \
     -e PNPM_HOME="$CACHE/home/.pnpm" -e npm_config_store_dir="$CACHE/pnpm-store" -e npm_config_cache="$CACHE/npm-cache" \
-    -e WORK="$WORK" -e OUT="$OUT_DIR" -e VERSION="$VERSION" -e BUILD_ARCHS="$BUILD_ARCHS" \
+    -e WORK="$WORK" -e OUT="$OUT_DIR" -e VERSION="$VERSION" -e BUILD_ARCHS="$BUILD_ARCHS" -e AGENTHUB_E2E="$E2E" \
     -e AGENTHUB_KEYSTORE="$CONTAINER_KEYSTORE" -e AGENTHUB_KEY_ALIAS="$KEY_ALIAS" \
     -e AGENTHUB_KEYSTORE_PASSWORD \
     -e GRADLE_JVM_ARGS="$GRADLE_JVM_ARGS" \
@@ -187,13 +192,28 @@ in_container() {
   grep -qx "reactNativeArchitectures=${BUILD_ARCHS}" android/gradle.properties \
     || { echo "[agenthub-android] reactNativeArchitectures not set in android/gradle.properties" >&2; exit 1; }
   cd android
-  echo "[agenthub-android] gradle :app:assembleRelease (ABIs: $BUILD_ARCHS)"
-  ./gradlew --no-daemon --console=plain -I "$WORK/fork/android/signing.init.gradle" \
-    :app:assembleRelease -x lintVitalRelease -x lintVitalAnalyzeRelease
+  local gradle_tasks=(:app:assembleRelease)
+  local gradle_props=()
+  if [[ "${AGENTHUB_E2E:-0}" == 1 ]]; then
+    # Detox instruments the release variant: app/build.gradle reads testBuildType (plugins/detox-android.js).
+    gradle_tasks+=(:app:assembleAndroidTest)
+    gradle_props+=(-DtestBuildType=release)
+  fi
+  echo "[agenthub-android] gradle ${gradle_tasks[*]} (ABIs: $BUILD_ARCHS)"
+  ./gradlew --no-daemon --console=plain "${gradle_props[@]}" -I "$WORK/fork/android/signing.init.gradle" \
+    "${gradle_tasks[@]}" -x lintVitalRelease -x lintVitalAnalyzeRelease
   local apk="app/build/outputs/apk/release/app-release.apk"
   [[ -f "$apk" ]] || { echo "[agenthub-android] missing $apk" >&2; exit 1; }
   cp -f "$apk" "$OUT/agenthub-$VERSION.apk"
   echo "[agenthub-android] wrote $OUT/agenthub-$VERSION.apk"
+  if [[ "${AGENTHUB_E2E:-0}" == 1 ]]; then
+    local test_apk="app/build/outputs/apk/androidTest/release/app-release-androidTest.apk"
+    [[ -f "$test_apk" ]] || { echo "[agenthub-android] missing $test_apk" >&2; exit 1; }
+    mkdir -p "$OUT/e2e"
+    cp -f "$apk" "$OUT/e2e/agenthub-e2e.apk"
+    cp -f "$test_apk" "$OUT/e2e/agenthub-e2e-androidTest.apk"
+    echo "[agenthub-android] wrote $OUT/e2e/agenthub-e2e.apk and agenthub-e2e-androidTest.apk"
+  fi
 }
 
 # ---- host: verification ----
@@ -249,6 +269,9 @@ verify_output() {
   grep -aq 'agenthub://pair' "$bundle_tmp" || die "bundle lacks the agenthub:// pairing scheme"
   rm -f "$bundle_tmp"
   log "verify: bundle has none of the ${#REMOVED_HOSTS[@]} removed cloud endpoints"
+  if [[ "$E2E" == 1 ]]; then
+    verify_e2e
+  fi
 
   (cd "$OUT_DIR" && sha256sum -- "agenthub-$VERSION.apk" >SHA256SUMS && sha256sum -c --quiet SHA256SUMS)
   log "APK: $apk ($(stat -c %s "$apk") bytes)"
@@ -256,15 +279,30 @@ verify_output() {
   cat "$OUT_DIR/SHA256SUMS" >&2
 }
 
+# E2E mode: the androidTest APK instruments the release APK that verify_output has just checked; both are in $E2E_DIR.
+verify_e2e() {
+  local app="$E2E_DIR/agenthub-e2e.apk" test_apk="$E2E_DIR/agenthub-e2e-androidTest.apk"
+  local aapt="$BUILD_TOOLS/aapt"
+  [[ -f "$app" && -f "$test_apk" ]] || die "E2E APKs missing in $E2E_DIR"
+  cmp -s "$app" "$OUT_DIR/agenthub-$VERSION.apk" || die "E2E app APK is not the verified release APK"
+  "$aapt" dump xmltree "$test_apk" AndroidManifest.xml >"$CACHE/logs/e2e-test-manifest.txt"
+  grep -q "targetPackage.*\"$PACKAGE_ID\"" "$CACHE/logs/e2e-test-manifest.txt" \
+    || die "androidTest APK does not instrument $PACKAGE_ID"
+  (cd "$E2E_DIR" && sha256sum -- agenthub-e2e.apk agenthub-e2e-androidTest.apk >SHA256SUMS && sha256sum -c --quiet SHA256SUMS)
+  log "verify(e2e): $E2E_DIR (release app APK and androidTest APK instrumenting $PACKAGE_ID)"
+}
+
 build() {
   command -v podman >/dev/null || die "podman not found"
   command -v sudo >/dev/null || die "sudo not found"
+  [[ "$E2E" == 0 || "$E2E" == 1 ]] || die "AGENTHUB_E2E must be 0 or 1, got '$E2E'"
   mkdir -p "$CACHE/logs" "$CACHE/tmp" "$CACHE/work" "$OUT_DIR"
   ensure_keystore
   snapshot
   VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["expo"]["version"])' "$WORK/$APP_DIR/app.json")"
   build_image
   rm -f "$OUT_DIR"/agenthub-*.apk "$OUT_DIR/SHA256SUMS"
+  rm -rf "$E2E_DIR"
   run_container
   verify_output
 }

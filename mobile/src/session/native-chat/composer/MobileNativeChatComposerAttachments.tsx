@@ -45,7 +45,7 @@ export function MobileNativeChatComposerAttachments({
       contentContainerStyle={styles.stripContent}
     >
       {images.map((image) => (
-        <View key={image.id} style={styles.thumb}>
+        <View key={image.id} style={styles.thumb} testID="native-chat-attachment-image">
           <Image source={{ uri: image.previewUri }} style={styles.thumbImage} resizeMode="cover" />
           {onRemoveImage ? (
             <RemoveBadge label="Remove image" onPress={() => onRemoveImage(image.id)} />

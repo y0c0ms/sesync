@@ -132,7 +132,11 @@ export default function PairConfirmScreen() {
   const containerPadding = { paddingTop: insets.top + spacing.sm }
 
   return (
-    <View ref={setPairConfirmRootRef} style={[styles.container, containerPadding]}>
+    <View
+      ref={setPairConfirmRootRef}
+      testID="e2e-pair-confirm"
+      style={[styles.container, containerPadding]}
+    >
       <Pressable
         style={styles.backButton}
         onPress={cancel}
@@ -151,7 +155,11 @@ export default function PairConfirmScreen() {
               You opened a pairing link from your desktop. Confirm to add it to your hosts.
             </Text>
             <View style={styles.actionStack}>
-              <Pressable style={styles.primaryButton} onPress={() => void confirm()}>
+              <Pressable
+                testID="e2e-pair-confirm-button"
+                style={styles.primaryButton}
+                onPress={() => void confirm()}
+              >
                 <Text style={styles.primaryButtonText}>Pair</Text>
               </Pressable>
               <Pressable style={styles.secondaryButton} onPress={cancel}>

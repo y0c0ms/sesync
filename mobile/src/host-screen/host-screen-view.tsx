@@ -16,7 +16,7 @@ export function HostScreenView({ controller }: { controller: HostScreenControlle
   }
 
   return (
-    <View style={styles.container}>
+    <View testID="e2e-host-list" style={styles.container}>
       <SafeAreaView style={styles.topChromeSafeArea} edges={['top']}>
         <HostScreenHeader controller={controller} />
       </SafeAreaView>

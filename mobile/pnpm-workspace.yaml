@@ -1,5 +1,9 @@
 allowBuilds:
   esbuild: true
+  # Detox postinstall only patches the generated android/ Gradle project; the iOS build is darwin-only.
+  detox: false
+  # SmartOS-only optional native pulled in by bunyan; never built here.
+  dtrace-provider: false
   # Its postinstall unpacks the prebuilt libsodium the native builds link.
   react-native-libsodium: true
 

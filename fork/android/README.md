@@ -40,6 +40,19 @@ The value is written to `reactNativeArchitectures` in the generated `android/gra
 the APK's `lib/` ABI set to match it. A different value gives a different APK; the output filename does not change, so
 use a separate `AGENTHUB_ANDROID_CACHE` per ABI if you keep both.
 
+### E2E build (Detox)
+
+```bash
+AGENTHUB_ANDROID_ARCHS=x86_64 AGENTHUB_E2E=1 fork/android/build.sh build
+```
+
+`AGENTHUB_E2E=1` adds the Detox inputs next to the usual APK: `$OUT/e2e/agenthub-e2e.apk` (the same signed release APK)
+and `$OUT/e2e/agenthub-e2e-androidTest.apk` (the instrumentation that runs the suite against the release variant,
+`-DtestBuildType=release`). `mobile/plugins/detox-android.js` adds the Detox Gradle project, the androidTest dependency
+and `DetoxTest.java` only when this variable is `1`; a plain build has none of them. `verify` also checks the two E2E
+APKs: the androidTest APK must instrument `dev.yocoms.agenthub`. `fork/e2e/run.sh all` runs the whole loop (build,
+emulator, fixture backend, Detox specs).
+
 ## Identity
 
 | Setting | Value | Where |

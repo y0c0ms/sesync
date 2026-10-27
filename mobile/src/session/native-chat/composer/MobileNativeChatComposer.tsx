@@ -223,11 +223,13 @@ export function MobileNativeChatComposer({
             // field, so a transient lock would yank the keyboard mid-typing (#10681).
             // The lock gates sending; the draft survives and rides the next send.
             textAlignVertical="top"
+            testID="native-chat-input"
           />
           <View style={styles.actionRow} testID="native-chat-composer-actions">
             {attachPress ? (
               <Pressable
                 accessibilityLabel={attachLabel}
+                testID="native-chat-attach"
                 style={({ pressed }) => [styles.controlButton, pressed && styles.pressed]}
                 onPress={attachPress}
                 disabled={isAttaching || disabled}
@@ -292,6 +294,7 @@ export function MobileNativeChatComposer({
             ) : (
               <Pressable
                 accessibilityLabel="Send message"
+                testID="native-chat-send"
                 style={({ pressed }) => [
                   styles.sendButton,
                   !canSend && styles.sendButtonDisabled,
