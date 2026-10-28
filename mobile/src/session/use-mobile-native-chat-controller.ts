@@ -77,6 +77,7 @@ export function useMobileNativeChatController(args: {
   const nativeChatLane = useMobileNativeChatSessionLane({
     client,
     hostId,
+    worktreeId,
     structured: activeChatStructured,
     resolution: activeChatResolution,
     sourceIdentity,

@@ -20,6 +20,7 @@ import {
   type NativeChatMessage
 } from '../../../src/shared/native-chat-types'
 import { isImageSourceUserTurn } from '../../../src/shared/native-chat-image-transcript-markers'
+import { isUploadMentionEchoRow } from './native-chat/mobile-native-chat-upload-mention'
 import type { MobileNativeChatStatus } from './use-mobile-native-chat-session'
 
 export function mobileNativeChatEmptyState(
@@ -65,7 +66,9 @@ export function foldMobileNativeChatMessages(
           prepareNativeChatMessages(
             messages.filter(
               (message) =>
-                isRootAgentJournalItem(message) && !isUndrawnProviderFrameMessage(message)
+                isRootAgentJournalItem(message) &&
+                !isUndrawnProviderFrameMessage(message) &&
+                !isUploadMentionEchoRow(message)
             ),
             agent
           )

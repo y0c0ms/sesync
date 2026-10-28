@@ -3,6 +3,7 @@ import type { RpcClient } from '../transport/rpc-client'
 import type { ConnectionState } from '../transport/types'
 import type { StructuredAgentSessionHostSupport } from './mobile-structured-agent-session-host-support'
 import { useMobileNativeChatSession } from './use-mobile-native-chat-session'
+import { useMobileNativeChatUploadImages } from './use-mobile-native-chat-upload-images'
 import { useMobileStructuredAgentSession } from './use-mobile-structured-agent-session'
 import { useMobileStructuredSessionCommands } from './use-mobile-structured-session-commands'
 import type { MobileNativeChatResolution } from './native-chat/mobile-native-chat-eligibility'
@@ -11,6 +12,7 @@ import type { MobileNativeChatSendErrorReporter } from './native-chat/use-mobile
 // Run both hooks in fixed order and starve the inactive lane’s identity so flips preserve cached transcripts.
 export function useMobileNativeChatSessionLane({
   client,
+  worktreeId,
   hostId,
   structured,
   resolution,
@@ -23,6 +25,7 @@ export function useMobileNativeChatSessionLane({
   onActionResolved
 }: {
   client: RpcClient | null
+  worktreeId: string
   hostId: string
   structured: boolean
   resolution: MobileNativeChatResolution | null
@@ -74,9 +77,15 @@ export function useMobileNativeChatSessionLane({
     onSendError,
     ...(onActionResolved ? { onActionResolved } : {})
   })
+  const session = useMobileNativeChatUploadImages({
+    client,
+    worktreeId,
+    enabled,
+    session: structured ? structuredSession.session : bridgeSession
+  })
   return {
     structuredSession,
-    session: structured ? structuredSession.session : bridgeSession,
+    session,
     sessionCommands
   }
 }
