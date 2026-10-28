@@ -242,22 +242,6 @@ export function MobileNativeChatComposer({
                 )}
               </Pressable>
             ) : null}
-            {sessionOptions ? (
-              <MobileNativeChatSessionOptionPickers
-                {...sessionOptions}
-                sendInFlight={sending || isAttaching}
-                presentation={picker}
-                onNavigate={(page) => setPicker((current) => current && { ...current, page })}
-                onDrawerOpen={(page) => setPicker({ page, refocus: focused })}
-                onDrawerAfterClose={() => {
-                  if (picker?.refocus) {
-                    fieldRef.current?.focus()
-                  }
-                  setPicker(null)
-                }}
-              />
-            ) : null}
-            <View style={styles.actionSpacer} />
             {onMicPress ? (
               <Pressable
                 accessibilityLabel={micActive ? 'Stop dictation' : 'Dictate'}
@@ -289,6 +273,22 @@ export function MobileNativeChatComposer({
                 )}
               </Pressable>
             ) : null}
+            {sessionOptions ? (
+              <MobileNativeChatSessionOptionPickers
+                {...sessionOptions}
+                sendInFlight={sending || isAttaching}
+                presentation={picker}
+                onNavigate={(page) => setPicker((current) => current && { ...current, page })}
+                onDrawerOpen={(page) => setPicker({ page, refocus: focused })}
+                onDrawerAfterClose={() => {
+                  if (picker?.refocus) {
+                    fieldRef.current?.focus()
+                  }
+                  setPicker(null)
+                }}
+              />
+            ) : null}
+            <View style={styles.actionSpacer} />
             {showsStop && stop ? (
               // Only this phone's own request holds Stop: a repeat is how a stuck stop escalates.
               <MobileNativeChatStopButton onStop={stop.onStop} held={stop.held} />

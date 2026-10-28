@@ -13,6 +13,7 @@ describe('agentHubFeatureShown', () => {
     expect(Object.keys(AGENT_HUB_IMPLEMENTED_FEATURES).sort()).toEqual(
       [
         'chat.mentionSuggestions',
+        'dictation',
         'host.accounts',
         'host.sourceControl',
         'session.files',
@@ -41,7 +42,6 @@ describe('agentHubFeatureShown', () => {
       'tab.rename',
       'tab.close',
       'terminal.displayMode',
-      'dictation',
       'settings.voice',
       'settings.remotePush',
       'settings.terminalAutoRestore',
@@ -68,7 +68,9 @@ describe('agentHubFeatureShown', () => {
   })
 
   it('does not treat a feature marked false as implemented', () => {
-    const implemented = { 'tab.rename': false } as unknown as Partial<Record<AgentHubFeatureId, true>>
+    const implemented = { 'tab.rename': false } as unknown as Partial<
+      Record<AgentHubFeatureId, true>
+    >
     expect(agentHubFeatureShown('tab.rename', { implemented })).toBe(false)
   })
 

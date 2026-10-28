@@ -40,8 +40,9 @@ export const AGENT_HUB_FEATURE_IDS = [
 
 export type AgentHubFeatureId = (typeof AGENT_HUB_FEATURE_IDS)[number]
 
-// Features whose bridge methods are served and whose native screens are wired. Read-only surfaces only: the
-// bridge serves no write verb, so every write affordance inside these features stays hidden or read-only.
+// Features whose bridge methods are served and whose native screens are wired. Read-only surfaces only: the bridge
+// serves no write verb, so every write affordance inside these features stays hidden or read-only. Dictation is the
+// exception: it returns a transcript the phone inserts into the draft, and never sends it.
 export const AGENT_HUB_IMPLEMENTED_FEATURES: Partial<Record<AgentHubFeatureId, true>> = {
   'host.accounts': true,
   'host.sourceControl': true,
@@ -51,7 +52,8 @@ export const AGENT_HUB_IMPLEMENTED_FEATURES: Partial<Record<AgentHubFeatureId, t
   'chat.mentionSuggestions': true,
   'worktree.pin': true,
   'settings.testPush': true,
-  'terminal.clear': true
+  'terminal.clear': true,
+  dictation: true
 }
 
 export function agentHubFeatureShown(
