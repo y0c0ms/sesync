@@ -44,6 +44,8 @@ export async function healMobileNativeChatStaleInput(args: {
   /** Budget shared with the write this heal precedes, so a hung clear can't spend a
    *  full send timeout and leave the following write free to spend another. */
   readonly deadline?: number
+  /** Receives the host's refusal text when the clear is refused, so the caller can show it. */
+  readonly onRefused?: (message: string) => void
 }): Promise<boolean> {
   if (!isMobileNativeChatInputStale(args.terminal)) {
     return true
@@ -56,7 +58,8 @@ export async function healMobileNativeChatStaleInput(args: {
       deviceToken: args.deviceToken,
       imagePaths: [],
       followedByText: false,
-      ...(args.deadline === undefined ? {} : { deadline: args.deadline })
+      ...(args.deadline === undefined ? {} : { deadline: args.deadline }),
+      ...(args.onRefused ? { onRefused: args.onRefused } : {})
     })
   } catch {
     // Leave marked for the next attempt.

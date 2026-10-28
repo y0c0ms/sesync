@@ -412,4 +412,46 @@ describe('useMobileNativeChatMessageSend', () => {
     expect(sendWithOutcome).not.toHaveBeenCalled()
     expect(restoreRejectedDraft.mock.calls[0]![1]).toBe(draft)
   })
+
+  it('shows the bridge message for a refused send instead of the generic failure', async () => {
+    sendWithOutcome.mockImplementation(async (args: { onRefused: (message: string) => void }) => {
+      args.onRefused('that pane is waiting on a prompt; answer it in the pane first')
+      return 'rejected'
+    })
+    mount(() => null)
+
+    await act(async () => {
+      await api!.send('hello')
+    })
+
+    expect(onSendError).toHaveBeenCalledExactlyOnceWith(
+      'that pane is waiting on a prompt; answer it in the pane first'
+    )
+  })
+
+  it('shows the bridge message when the refused clear stops the send', async () => {
+    clearInputWrite.mockImplementation(async (args: { onRefused: (message: string) => void }) => {
+      args.onRefused('no terminal term_1')
+      return false
+    })
+    mount(() => ({ text: DRAFT, createdAt: 1 }))
+
+    await act(async () => {
+      await api!.send('hello')
+    })
+
+    expect(sendWithOutcome).not.toHaveBeenCalled()
+    expect(onSendError).toHaveBeenCalledExactlyOnceWith('no terminal term_1')
+  })
+
+  it('keeps the generic failure when the host sent no message', async () => {
+    sendWithOutcome.mockResolvedValue('rejected')
+    mount(() => null)
+
+    await act(async () => {
+      await api!.send('hello')
+    })
+
+    expect(onSendError).toHaveBeenCalledExactlyOnceWith('Message not sent')
+  })
 })

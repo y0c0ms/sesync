@@ -94,6 +94,13 @@ export function useMobileNativeChatMessageSend(args: {
       const origin = captureSendOrigin(text, sentAt)
       const agent = agentRef.current
       const recordCommand = commandSendRef.current
+      // The host's refusal text (its error message) replaces the generic failure, so a refused send says why.
+      const refusal: { message: string | null } = { message: null }
+      const onRefused = (message: string): void => {
+        if (message.trim() !== '') {
+          refusal.message = message
+        }
+      }
       // Connection drops precede lease collapse by one render; gate immediately to avoid waiting the whole send budget.
       if (!client || !handle || !origin || !enabled) {
         onSendError('Message not sent (disconnected)')
@@ -105,10 +112,11 @@ export function useMobileNativeChatMessageSend(args: {
         client,
         terminal: handle,
         deviceToken: deviceTokenRef.current,
-        deadline
+        deadline,
+        onRefused
       }
       if (!(await healMobileNativeChatStaleInput(healArgs))) {
-        onSendError('Message not sent')
+        onSendError(refusal.message ?? 'Message not sent')
         return 'rejected'
       }
       // Clear optimistically before slow/lost acknowledgements; only definite rejection restores the draft.
@@ -130,6 +138,7 @@ export function useMobileNativeChatMessageSend(args: {
             ? buildAgentTuiClearInputForText(seededLaunchDraft.text)
             : AGENT_TUI_CLEAR_INPUT_LINE,
           deadline,
+          onRefused,
           ...(deviceTokenRef.current
             ? { mobileClient: { id: deviceTokenRef.current, type: 'mobile' } }
             : {})
@@ -138,7 +147,7 @@ export function useMobileNativeChatMessageSend(args: {
           if (syncComposer) {
             restoreRejectedDraft(origin, draftText)
           }
-          onSendError('Message not sent')
+          onSendError(refusal.message ?? 'Message not sent')
           return 'rejected'
         }
       }
@@ -157,7 +166,8 @@ export function useMobileNativeChatMessageSend(args: {
             ...(requireWriteSettlement ? { requireWriteSettlement } : {}),
             ...(resolvedLaunchDraft ? { resolvedLaunchDraft } : {}),
             ...(mobileClient ? { mobileClient } : {}),
-            deadline
+            deadline,
+            onRefused
           })
         : await sendMobileNativeChatMessageWithOutcome({
             client,
@@ -166,6 +176,7 @@ export function useMobileNativeChatMessageSend(args: {
             ...(requireWriteSettlement ? { requireWriteSettlement } : {}),
             ...(resolvedLaunchDraft ? { resolvedLaunchDraft } : {}),
             deadline,
+            onRefused,
             ...(mobileClient ? { mobileClient } : {})
           })
       // TUI commands cannot reconcile user echoes, so neither optimistic bubbles nor unconfirmed transcript holds apply.
@@ -180,7 +191,7 @@ export function useMobileNativeChatMessageSend(args: {
         if (syncComposer) {
           restoreRejectedDraft(origin, draftText)
         }
-        onSendError('Message not sent')
+        onSendError(refusal.message ?? 'Message not sent')
         return 'rejected'
       }
       if (classification === 'chat') {

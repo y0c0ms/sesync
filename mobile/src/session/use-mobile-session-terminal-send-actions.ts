@@ -135,6 +135,10 @@ export function useMobileSessionTerminalSendActions(scope: MobileSessionTerminal
       if (accepted) {
         reportWorkerTerminalUserInput(client, activeHandle)
       }
+      if (!accepted && !response.ok && response.error.message) {
+        // Say why the host refused the text; the draft is restored below, so a refusal is never silent.
+        showToast(response.error.message, 3000)
+      }
       if (!accepted) {
         restoreRejectedDraft()
       }

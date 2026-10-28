@@ -96,6 +96,8 @@ export function useMobileSessionTabApplication(scope: MobileSessionTerminalListM
       reconcileBufferedDraftsRef.current(currentSessionTabs, nextTabs, {
         retainMissingSurfaces: result.tabs.length === 0
       })
+      // Two empty host snapshots in a row: the first may be a transient omission, the second means no tab is left.
+      const hostHasNoTabs = nextTabs.length === 0 && currentSessionTabs.length === 0
       sessionTabsRef.current = nextTabs
       initialSessionAutoCreateRef.current.sawSessionTabs ||= nextTabs.length > 0
       // Avoid identical snapshot state updates that would tear down and replay subscriptions.
@@ -146,6 +148,10 @@ export function useMobileSessionTabApplication(scope: MobileSessionTerminalListM
             intent: 'user'
           }).catch(() => {})
         }
+      }
+      // Confirmed empty: a pending terminal selection can only name a closed tab, so it must not re-attach the handle.
+      if (hostHasNoTabs) {
+        pendingSelectionRef.current = withoutPendingHandle(pendingSelectionRef.current)
       }
       const pendingActiveSessionTabId = pendingSelectionTabId(pendingSelectionRef.current)
       const pendingActiveTerminalHandle = pendingSelectionHandle(pendingSelectionRef.current)
@@ -228,7 +234,16 @@ export function useMobileSessionTabApplication(scope: MobileSessionTerminalListM
         setActiveHandle(active.terminal)
         subscribeToTerminal(active.terminal)
       } else if (active) {
-        // Transient empty snapshots may omit a live terminal; only explicit successful close clears it.
+        // A non-terminal active tab has no handle of its own, so any terminal handle it replaces is released.
+        const previous = activeHandleRef.current
+        if (previous) {
+          unsubscribeTerminal(previous)
+        }
+        activeHandleRef.current = null
+        setActiveHandle(null)
+      } else if (hostHasNoTabs) {
+        // One empty snapshot can omit a live terminal; a second in a row means its herdr tab is gone, so the
+        // handle must not keep the session screen attached to a dead pane.
         const previous = activeHandleRef.current
         if (previous) {
           unsubscribeTerminal(previous)

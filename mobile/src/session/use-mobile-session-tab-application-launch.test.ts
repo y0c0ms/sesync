@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RpcClient } from '../transport/rpc-client'
-import type { MobileSessionTab, SessionTabsResult } from './mobile-session-route-types'
+import type { MobileSessionTab, SessionTabsResult, Terminal } from './mobile-session-route-types'
 import { launchedSelection, type PendingSessionSelection } from './pending-session-selection'
 import { useMobileSessionTabApplication } from './use-mobile-session-tab-application'
 
@@ -62,9 +62,9 @@ function scope(pending: PendingSessionSelection | null) {
     sendRequest,
     state: {
       setTerminals: vi.fn(),
-      terminalsRef: { current: [] },
+      terminalsRef: { current: [] as Terminal[] },
       setSessionTabs: vi.fn(),
-      sessionTabsRef: { current: [] },
+      sessionTabsRef: { current: [] as MobileSessionTab[] },
       appliedSnapshotMarkerRef: { current: { epoch: null, version: -1 } },
       appliedSessionTabsRevisionRef: { current: 0 },
       closedTabTombstonesRef: { current: new Map() },
@@ -209,5 +209,54 @@ describe('landing on a launched tab', () => {
     expect(state.setActiveSessionTabId).toHaveBeenLastCalledWith(`${PANE.tabId}::${PANE.leafId}`)
     expect(state.subscribeToTerminal).toHaveBeenLastCalledWith('term_new')
     expect(state.creatingTerminalRef.current).toBeNull()
+  })
+})
+
+describe('a herdr tab closed outside the phone', () => {
+  it('keeps the handle through one empty snapshot and drops it on the second in a row', () => {
+    const { state } = scope(null)
+    state.sessionTabsRef.current = [terminalTab('tab-old', 'term_old', true)]
+    const apply = mount(state)
+
+    apply(snapshot([]))
+    expect(state.unsubscribeTerminal).not.toHaveBeenCalled()
+    expect(state.setActiveHandle).not.toHaveBeenCalledWith(null)
+    expect(state.activeHandleRef.current).toBe('term_old')
+
+    apply(snapshot([]))
+    expect(state.unsubscribeTerminal).toHaveBeenCalledWith('term_old')
+    expect(state.setActiveHandle).toHaveBeenLastCalledWith(null)
+    expect(state.activeHandleRef.current).toBeNull()
+    expect(state.setTerminalsLoaded).toHaveBeenLastCalledWith(true)
+  })
+
+  it('never counts a snapshot that still lists a tab as the start of an empty run', () => {
+    const { state } = scope(null)
+    state.sessionTabsRef.current = [terminalTab('tab-old', 'term_old', true)]
+    const apply = mount(state)
+    const old = terminalTab('tab-old', 'term_old', true)
+
+    apply(snapshot([]))
+    apply(snapshot([old]))
+    apply(snapshot([]))
+
+    expect(state.unsubscribeTerminal).not.toHaveBeenCalled()
+    expect(state.activeHandleRef.current).toBe('term_old')
+  })
+
+  it('drops a pending terminal selection once the host confirms no tabs, so it cannot re-attach the closed handle', () => {
+    const { state } = scope({ kind: 'terminal', handle: 'term_old', tabId: 'tab-old' })
+    state.sessionTabsRef.current = [terminalTab('tab-old', 'term_old', true)]
+    // The terminal record outlives its tab until the inventory sweeps it, which is what kept re-attaching the handle.
+    state.terminalsRef.current = [{ handle: 'term_old', title: 'Terminal', isActive: true }]
+    const apply = mount(state)
+
+    apply(snapshot([]))
+    expect(state.setActiveHandle).toHaveBeenLastCalledWith('term_old')
+
+    apply(snapshot([]))
+    expect(state.setActiveHandle).toHaveBeenLastCalledWith(null)
+    expect(state.activeHandleRef.current).toBeNull()
+    expect(state.pendingSelectionRef.current).toBeNull()
   })
 })

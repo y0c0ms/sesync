@@ -26,6 +26,8 @@ type PasteImagesArgs = {
   readonly deadline?: number
   // Default Ctrl+U clears one logical line; multiline launch drafts need a burst.
   readonly clearInput?: string
+  // Receives the host's refusal text (its error message) when a paste write is refused.
+  readonly onRefused?: (message: string) => void
 }
 
 // Paste paths without Enter and stop on rejection so callers cannot submit partial image input.
@@ -37,7 +39,8 @@ export async function pasteMobileNativeChatImagePaths({
   imagePaths,
   followedByText,
   deadline: sharedDeadline,
-  clearInput
+  clearInput,
+  onRefused
 }: PasteImagesArgs): Promise<boolean> {
   const mobileClient: MobileTerminalClient | null = deviceToken
     ? { id: deviceToken, type: 'mobile' }
@@ -69,6 +72,10 @@ export async function pasteMobileNativeChatImagePaths({
       // Reconnect wait spends the same budget; do not restart its clock after connecting.
       { timeoutMs: remainingMs, budgetSpansConnect: true }
     )
+    if (!response.ok) {
+      onRefused?.(response.error.message)
+      return false
+    }
     if (nativeChatTerminalWrite.interpret(response) !== true) {
       return false
     }

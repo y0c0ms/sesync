@@ -49,12 +49,18 @@ export function useMobileSessionTabReconciliation(scope: MobileSessionMarkdownAc
   const [parkedPendingTerminalContext, setParkedPendingTerminalContext] = useState<string | null>(
     null
   )
+  // Set once the fetch below exists; the accepted-snapshot callback is created before it.
+  const confirmEmptyTabsRef = useRef<() => void>(() => {})
   const consumeAcceptedSessionTabs = useCallback(
     (
       _result: SessionTabsResult,
       effectiveTabs: readonly MobileSessionTab[],
       source: SessionTabsStreamSource
     ): void => {
+      // A host that loses its last tab sends one empty stream snapshot and then nothing; confirm it with a list read.
+      if (source === 'stream' && effectiveTabs.length === 0) {
+        confirmEmptyTabsRef.current()
+      }
       runAcceptedMobileSessionTabsEffects<MobileSessionTab>({
         effectiveTabs,
         source,
@@ -129,6 +135,9 @@ export function useMobileSessionTabReconciliation(scope: MobileSessionMarkdownAc
     getApplicationRevision: getSessionTabsApplicationRevision,
     ...sessionTabsFetchReporting
   })
+  confirmEmptyTabsRef.current = () => {
+    void fetchSessionTabs()
+  }
 
   useEffect(
     () => registerTerminalInventoryRecoveryAction(requestTerminalInventoryRecovery),

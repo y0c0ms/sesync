@@ -372,3 +372,65 @@ describe('clearMobileNativeChatInput', () => {
     expect(client.sendRequest).not.toHaveBeenCalled()
   })
 })
+
+describe('host refusals', () => {
+  const refusal = (code: string, message: string) => ({
+    id: 'request',
+    ok: false,
+    error: { code, message },
+    _meta: { runtimeId: 'runtime' }
+  })
+
+  it.each([
+    ['not_running_agent', 'that conversation’s pane no longer runs its agent'],
+    ['terminal_not_found', 'no terminal term'],
+    ['agent_waiting_on_prompt', 'that pane is waiting on a prompt; answer it in the pane first'],
+    ['conversation_locked', 'this conversation is open on another client']
+  ])(
+    'hands the bridge message for %s to the caller and rejects the send',
+    async (code, message) => {
+      const client = clientWithResponse(refusal(code, message))
+      const onRefused = vi.fn()
+
+      await expect(
+        sendMobileNativeChatMessageWithOutcome({
+          client,
+          terminal: 'term',
+          text: 'hello',
+          onRefused
+        })
+      ).resolves.toBe('rejected')
+      expect(onRefused).toHaveBeenCalledExactlyOnceWith(message)
+    }
+  )
+
+  it('hands the refused clear’s message to the caller and aborts the send', async () => {
+    const client = clientWithResponse(refusal('terminal_not_found', 'no terminal term'))
+    const onRefused = vi.fn()
+
+    await expect(
+      clearMobileNativeChatInput({
+        client,
+        terminal: 'term',
+        clearInput: '\x15',
+        onRefused
+      })
+    ).resolves.toBe(false)
+    expect(onRefused).toHaveBeenCalledExactlyOnceWith('no terminal term')
+  })
+
+  it('reports no message for an accepted send', async () => {
+    const client = clientWithResponse({
+      id: 'request',
+      ok: true,
+      result: { send: { accepted: true } },
+      _meta: { runtimeId: 'runtime' }
+    })
+    const onRefused = vi.fn()
+
+    await expect(
+      sendMobileNativeChatMessageWithOutcome({ client, terminal: 'term', text: 'hello', onRefused })
+    ).resolves.toBe('accepted')
+    expect(onRefused).not.toHaveBeenCalled()
+  })
+})

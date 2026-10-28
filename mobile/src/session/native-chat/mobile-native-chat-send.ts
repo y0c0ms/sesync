@@ -23,6 +23,8 @@ type MobileNativeChatSendArgs = {
   // Share this deadline across all heal/paste/text or selector writes in one user action.
   deadline?: number
   requireWriteSettlement?: true
+  // Receives the host's refusal text (its error message) when the host refuses the write outright.
+  onRefused?: (message: string) => void
 }
 
 // Unknown delivery must not be called definite failure; structured queued drafts render as cards, not transcript echoes.
@@ -71,6 +73,10 @@ export async function sendMobileNativeChatMessageWithOutcome(
         return 'rejected'
       }
     }
+    if (!response.ok) {
+      args.onRefused?.(response.error.message)
+      return 'rejected'
+    }
     if (nativeChatTerminalWrite.interpret(response) !== true) {
       return 'rejected'
     }
@@ -98,6 +104,7 @@ export async function typeMobileNativeChatCommandWithOutcome(args: {
   mobileClient?: MobileTerminalClient
   deadline?: number
   requireWriteSettlement?: true
+  onRefused?: (message: string) => void
 }): Promise<MobileNativeChatWriteOutcome> {
   let writeIndex = 0
   return typeAgentTuiCommand({
@@ -115,7 +122,8 @@ export async function typeMobileNativeChatCommandWithOutcome(args: {
           ? { resolvedLaunchDraft: args.resolvedLaunchDraft }
           : {}),
         ...(args.mobileClient ? { mobileClient: args.mobileClient } : {}),
-        ...(args.deadline === undefined ? {} : { deadline: args.deadline })
+        ...(args.deadline === undefined ? {} : { deadline: args.deadline }),
+        ...(args.onRefused ? { onRefused: args.onRefused } : {})
       })
     }
   })
@@ -128,6 +136,8 @@ export async function clearMobileNativeChatInput(args: {
   clearInput: string
   mobileClient?: MobileTerminalClient
   deadline?: number
+  // Receives the host's refusal text (its error message) when the host refuses the write outright.
+  onRefused?: (message: string) => void
 }): Promise<boolean> {
   const timeoutMs =
     args.deadline === undefined ? MOBILE_NATIVE_CHAT_SEND_TIMEOUT_MS : args.deadline - Date.now()
@@ -145,6 +155,10 @@ export async function clearMobileNativeChatInput(args: {
       },
       { timeoutMs, budgetSpansConnect: true }
     )
+    if (!response.ok) {
+      args.onRefused?.(response.error.message)
+      return false
+    }
     return nativeChatTerminalWrite.interpret(response) === true
   } catch {
     // A failed clear must not send the body on top of an uncleared line.

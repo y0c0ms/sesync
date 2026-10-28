@@ -6,6 +6,7 @@ import {
 import { computeActiveTerminalKeyboardLift } from '../terminal/terminal-keyboard-avoidance-lift'
 import { useInitialSessionTerminalAutoCreate } from './use-initial-session-terminal-autocreate'
 import { MOBILE_SESSION_STATUS_LABELS } from './mobile-session-route-helpers'
+import { showsMobileSessionEmptyState } from './mobile-session-empty-state'
 import type { MobileSessionBulkCloseModel } from './use-mobile-session-bulk-close'
 import { hostOs } from '../platform/host-os'
 import { useCalmConnectionState } from '../transport/calm-connection-state'
@@ -37,8 +38,12 @@ export function useMobileSessionPresentation(scope: MobileSessionBulkCloseModel)
     conversationAgent
   } = scope
   const showLoadingState = connState === 'connected' && !terminalsLoaded && visibleTabs.length === 0
-  const showEmptyState =
-    connState === 'connected' && terminalsLoaded && visibleTabs.length === 0 && !activeHandle
+  const showEmptyState = showsMobileSessionEmptyState({
+    connState,
+    terminalsLoaded,
+    visibleTabCount: visibleTabs.length,
+    activeHandle
+  })
 
   useInitialSessionTerminalAutoCreate({
     client,

@@ -381,6 +381,14 @@
       "liveAccepted": "unsent",
       "sending": false
     },
+    "7829f0ed12ef": {
+      "name": "toast",
+      "ordinal": 3,
+      "value": {
+        "durationMs": 3000,
+        "message": "outer refused"
+      }
+    },
     "85a38010bc83": {
       "name": "orchestration.workerTerminalUserInput#1",
       "ordinal": 4,
@@ -515,6 +523,14 @@
       "name": "terminal.send#1",
       "ordinal": 2,
       "json": "{\"id\":\"frame-1\",\"deviceToken\":\"recording-device\",\"method\":\"terminal.send\",\"params\":{\"terminal\":\"terminal-1\",\"text\":\"ls -la\",\"enter\":true,\"client\":{\"id\":\"device-token-1\",\"type\":\"mobile\"}}}"
+    },
+    "feed4e664d62": {
+      "name": "toast",
+      "ordinal": 3,
+      "value": {
+        "durationMs": 3000,
+        "message": "Unknown method"
+      }
     }
   },
   "recording": {
@@ -628,7 +644,7 @@
             "send": "eb79a9b3682a"
           },
           "state": "5e9826c92f7b",
-          "effects": []
+          "effects": ["7829f0ed12ef"]
         }
       },
       {
@@ -656,7 +672,7 @@
             "send": "eb79a9b3682a"
           },
           "state": "5e9826c92f7b",
-          "effects": []
+          "effects": ["feed4e664d62"]
         }
       },
       {

@@ -13,8 +13,11 @@ const {
 // The fixture backend owns the herdr tab, the sandboxed omp and its session journal (fork/e2e/backend.sh).
 const BACKEND = path.join(__dirname, '..', '..', 'fork', 'e2e', 'backend.sh')
 const PROMPT = 'e2e resume please'
-const EMPTY_TEXT = 'No tabs in this session'
+// Chat view, once the herdr tab is closed: the chat gives way to the not-running state with a Resume action.
+const NOT_RUNNING_TEXT = 'Not running in herdr'
 const RESUME_TEXT = 'Resume in herdr'
+// The composer names its lock while the resumed pane's stream is still attaching.
+const WAITING_TEXT = 'Waiting for terminal…'
 
 function requireEnv(name) {
   const value = process.env[name]
@@ -42,20 +45,26 @@ describe('conversation resume', () => {
       .withTimeout(60000)
     backend('close-tab', E2E_STATE_DIR)
 
-    await waitFor(element(by.text(EMPTY_TEXT)))
+    await waitFor(element(by.text(NOT_RUNNING_TEXT)))
       .toBeVisible()
       .withTimeout(60000)
     await waitFor(element(by.text(RESUME_TEXT)))
       .toBeVisible()
       .withTimeout(15000)
+    await waitFor(element(by.id('native-chat-input')))
+      .not.toBeVisible()
+      .withTimeout(15000)
     await shot('12-conversation-resume-empty')
     await element(by.text(RESUME_TEXT)).tap()
 
-    await waitFor(element(by.text(EMPTY_TEXT)))
+    await waitFor(element(by.text(NOT_RUNNING_TEXT)))
       .not.toBeVisible()
       .withTimeout(90000)
     await waitFor(element(by.id('native-chat-input')))
       .toBeVisible()
+      .withTimeout(90000)
+    await waitFor(element(by.text(WAITING_TEXT)))
+      .not.toBeVisible()
       .withTimeout(90000)
     await element(by.id('native-chat-input')).typeText(PROMPT)
     await element(by.id('native-chat-send')).tap()
