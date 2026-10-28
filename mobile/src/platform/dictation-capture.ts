@@ -8,6 +8,7 @@ import {
 import { bridgeAudioInterruptionEndsCapture } from '../mobile-web-shell/bridge/bridge-audio-verbs'
 import { nativeMicrophoneScreenLock } from './native-audio-device'
 import type { DictationCapture } from './dictation-capture-contract'
+import { e2eDictationCapture } from './dictation-capture-e2e-stub'
 
 const screen = nativeMicrophoneScreenLock
 
@@ -61,5 +62,6 @@ const nativeDictationCapture: DictationCapture = {
 }
 
 export function useDictationCapture(): DictationCapture {
-  return nativeDictationCapture
+  // Expo inlines EXPO_PUBLIC_* at bundle time; only the e2e build sets it (fork/android/build.sh).
+  return process.env.EXPO_PUBLIC_AGENTHUB_E2E === '1' ? e2eDictationCapture : nativeDictationCapture
 }

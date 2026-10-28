@@ -168,6 +168,7 @@ run_container() {
     -e HOME="$CACHE/home" -e TMPDIR="$CACHE/tmp" -e GRADLE_USER_HOME="$CACHE/gradle" \
     -e PNPM_HOME="$CACHE/home/.pnpm" -e npm_config_store_dir="$CACHE/pnpm-store" -e npm_config_cache="$CACHE/npm-cache" \
     -e WORK="$WORK" -e OUT="$OUT_DIR" -e VERSION="$VERSION" -e BUILD_ARCHS="$BUILD_ARCHS" -e AGENTHUB_E2E="$E2E" \
+    -e EXPO_PUBLIC_AGENTHUB_E2E="$E2E" \
     -e AGENTHUB_KEYSTORE="$CONTAINER_KEYSTORE" -e AGENTHUB_KEY_ALIAS="$KEY_ALIAS" \
     -e AGENTHUB_KEYSTORE_PASSWORD \
     -e GRADLE_JVM_ARGS="$GRADLE_JVM_ARGS" \
