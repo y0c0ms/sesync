@@ -1,16 +1,9 @@
 import type { Code, List, RootContent, Table } from 'mdast'
 import { Fragment, type ReactNode } from 'react'
-import {
-  Pressable,
-  ScrollView,
-  Text as NativeText,
-  View,
-  type StyleProp,
-  type TextStyle
-} from 'react-native'
+import { Pressable, Text as NativeText, View, type StyleProp, type TextStyle } from 'react-native'
 import type { NativeChatVisualDirective } from '../../../src/shared/native-chat-visual-directive'
 import { isMobileMermaidLanguage } from './mobile-mermaid-language'
-import { mobileMarkdownTableColumnWidths } from './mobile-markdown-table-columns'
+import { MarkdownTable } from './mobile-markdown-table'
 import { mobileMarkdownVisualPlaceholderIndex } from './mobile-markdown-visual-lines'
 import {
   openMarkdownHref,
@@ -90,36 +83,19 @@ function renderList(node: List, key: number, ctx: MarkdownBlockContext, depth: n
 }
 
 function renderTable(node: Table, key: number, ctx: MarkdownBlockContext): ReactNode {
-  const rows = node.children.map((row) => row.children)
-  // Rows lay out independently, so a shared width per column is what lines them up.
-  const columnWidths = mobileMarkdownTableColumnWidths(
-    rows.map((cells) => cells.map((cell) => plainText(cell)))
-  )
   // A table keeps its own dark surface, so its spans keep the default palette.
   const cellCtx = { ...ctx, tone: MARKDOWN_TONES.default }
+  const rows = node.children.map((row) =>
+    row.children.map((cell) => ({ text: plainText(cell), children: cell.children }))
+  )
   return (
-    <ScrollView key={key} horizontal showsHorizontalScrollIndicator={false}>
-      <View style={styles.table}>
-        {rows.map((cells, rowIndex) => (
-          <View key={rowIndex} style={styles.tableRow}>
-            {columnWidths.map((width, cellIndex) => (
-              <MarkdownText
-                key={cellIndex}
-                selectable
-                style={[
-                  styles.tableCell,
-                  rowIndex === 0 ? styles.tableHeader : null,
-                  scaledMarkdownText(styles.tableCell, ctx.textScale),
-                  { width: width * ctx.textScale, textAlign: node.align?.[cellIndex] ?? 'left' }
-                ]}
-              >
-                {renderInline(cells[cellIndex]?.children ?? [], cellCtx)}
-              </MarkdownText>
-            ))}
-          </View>
-        ))}
-      </View>
-    </ScrollView>
+    <MarkdownTable
+      key={key}
+      rows={rows}
+      align={node.align}
+      textScale={ctx.textScale}
+      inline={cellCtx}
+    />
   )
 }
 

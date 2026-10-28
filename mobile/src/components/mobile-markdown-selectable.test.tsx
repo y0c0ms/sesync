@@ -10,10 +10,14 @@ vi.mock('react-native', () => ({
   ScrollView: 'ScrollView',
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   Text: 'Text',
-  View: 'View'
+  View: 'View',
+  useWindowDimensions: () => ({ width: 360, height: 780, fontScale: 1, scale: 1 })
 }))
 
 vi.mock('./pr-sidebar/MermaidDiagram', () => ({ MermaidDiagram: 'MermaidDiagram' }))
+vi.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 })
+}))
 
 type TestNode = {
   type: string
@@ -71,9 +75,7 @@ describe('MobileMarkdown selection', () => {
     ['heading', 'Heading prose'],
     ['quote', 'Quote prose'],
     ['code', 'const code = 1'],
-    ['list item', 'List item prose'],
-    ['table header', 'Head A'],
-    ['table cell', 'Cell A']
+    ['list item', 'List item prose']
   ])('makes %s prose selectable', (_label, needle) => {
     const content = [
       '# Heading prose',
@@ -93,6 +95,15 @@ describe('MobileMarkdown selection', () => {
       '| Cell A | Cell B |'
     ].join('\n')
     expect(selectableFor(renderMarkdown({ content }), needle)).toBe(true)
+  })
+
+  // Inline table cells stay unselectable: a selectable span takes the touch a horizontal pan needs.
+  it('keeps inline table cells unselectable, leaving selection to the full-screen viewer', () => {
+    const tree = renderMarkdown({
+      content: '| Head A | Head B |\n| --- | --- |\n| Cell A | Cell B |'
+    })
+    expect(selectableFor(tree, 'Head A')).toBe(false)
+    expect(selectableFor(tree, 'Cell A')).toBe(false)
   })
 
   it('makes the empty-content fallback selectable', () => {

@@ -115,6 +115,53 @@ export const styles = StyleSheet.create({
     fontWeight: '700',
     backgroundColor: colors.bgRaised
   },
+  tableStack: {
+    gap: spacing.sm
+  },
+  tableCard: {
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: radii.input,
+    backgroundColor: colors.bgPanel,
+    overflow: 'hidden'
+  },
+  tableCardField: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    fontSize: 12,
+    lineHeight: 17,
+    color: colors.textPrimary
+  },
+  tableCardDivider: {
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSubtle
+  },
+  tableCardLabel: {
+    fontWeight: '700'
+  },
+  tableViewer: {
+    flex: 1,
+    backgroundColor: colors.bgBase
+  },
+  tableViewerBar: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.sm
+  },
+  tableViewerClose: {
+    padding: spacing.sm,
+    borderRadius: 999,
+    backgroundColor: colors.bgRaised
+  },
+  tableViewerCloseLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.textPrimary
+  },
+  tableViewerContent: {
+    padding: spacing.lg
+  },
   list: {
     gap: spacing.xs
   },
