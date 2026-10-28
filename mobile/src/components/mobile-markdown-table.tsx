@@ -33,6 +33,8 @@ type MarkdownTableProps = {
 
 // The full-screen viewer exists to select text, so its spans opt out of the transcript's Android override.
 const SELECTABLE_TEXT: MarkdownTextSetup = { TextComponent: NativeText, androidTranscript: false }
+// The table's left border sits outside its cells, which already reserve their right borders in the layout.
+const TABLE_BORDER_LEFT = 1
 
 /** A table that fits the width, stacks into cards, or scrolls; long press opens it full screen. Cells are not
  *  selectable inline: a selectable span takes the touch that a horizontal pan needs. */
@@ -48,7 +50,11 @@ export function MarkdownTable(props: MarkdownTableProps): React.JSX.Element {
   // Until the container is measured, the natural widths scroll rather than clip.
   const layout: MarkdownTableLayout =
     availableWidth > 0
-      ? mobileMarkdownTableLayout({ rows: texts, availableWidth, textScale: drawnScale })
+      ? mobileMarkdownTableLayout({
+          rows: texts,
+          availableWidth: availableWidth - TABLE_BORDER_LEFT,
+          textScale: drawnScale
+        })
       : { mode: 'scroll', widths: naturalWidths }
   return (
     <View onLayout={(event) => setAvailableWidth(event.nativeEvent.layout.width)}>
