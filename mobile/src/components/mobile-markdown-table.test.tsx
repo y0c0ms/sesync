@@ -111,8 +111,8 @@ describe('MobileMarkdown tables', () => {
     expect(widths).toHaveLength(3)
     for (const row of widths) {
       expect(row).toEqual(widths[0])
-      // The table's 1dp left border sits outside the cells, so the cells fill 299dp of the 300dp container.
-      expect(row.reduce((total, width) => total + width, 0)).toBeCloseTo(299)
+      // The table's 1dp left border and 1dp of pixel-rounding slack sit outside the cells: 298dp of the 300dp container.
+      expect(row.reduce((total, width) => total + width, 0)).toBeCloseTo(298)
     }
     expect(widths[0]![1]!).toBeGreaterThan(widths[0]![0]!)
   })

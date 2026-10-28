@@ -33,8 +33,9 @@ type MarkdownTableProps = {
 
 // The full-screen viewer exists to select text, so its spans opt out of the transcript's Android override.
 const SELECTABLE_TEXT: MarkdownTextSetup = { TextComponent: NativeText, androidTranscript: false }
-// The table's left border sits outside its cells, which already reserve their right borders in the layout.
-const TABLE_BORDER_LEFT = 1
+// The table's left border sits outside its cells, and Yoga rounds column edges to whole pixels: together they
+// reserve 2dp, so no cell edge reaches the clip and a fully visible cell stays fully visible.
+const TABLE_CHROME = 2
 
 /** A table that fits the width, stacks into cards, or scrolls; long press opens it full screen. Cells are not
  *  selectable inline: a selectable span takes the touch that a horizontal pan needs. */
@@ -52,7 +53,7 @@ export function MarkdownTable(props: MarkdownTableProps): React.JSX.Element {
     availableWidth > 0
       ? mobileMarkdownTableLayout({
           rows: texts,
-          availableWidth: availableWidth - TABLE_BORDER_LEFT,
+          availableWidth: availableWidth - TABLE_CHROME,
           textScale: drawnScale
         })
       : { mode: 'scroll', widths: naturalWidths }
