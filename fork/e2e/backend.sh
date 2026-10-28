@@ -229,7 +229,8 @@ EOF
   env -i HOME="$HOME_SB" PATH="$PATH" SESYNC_CONFIG_DIR="$state/config" \
     "$SESYNC_BIN" bridge pair --endpoint "ws://10.0.2.2:$PORT" --label e2e-phone >"$state/pair.out" \
     || die "sesync bridge pair failed"
-  PAIR_URL=$(sed -n 's|^url: *orca://|agenthub://|p' "$state/pair.out")
+  # The bridge prints agenthub:// since the release line (older builds printed orca://); the app routes agenthub.
+  PAIR_URL=$(sed -n -E 's#^url: *(orca|agenthub)://#agenthub://#p' "$state/pair.out")
   [ -n "$PAIR_URL" ] || die "the pairing offer has no url"
   DEVICE=$(env -i HOME="$HOME_SB" PATH="$PATH" SESYNC_CONFIG_DIR="$state/config" \
     "$SESYNC_BIN" bridge devices | sed -n 's/^\([^ ]*\)  .*/\1/p' | head -n 1)
