@@ -11,6 +11,7 @@ import { useWorkspaceExecutionHost } from '../navigation/workspace-execution-hos
 import { FileReader } from './MobileSessionFileReader'
 import { MarkdownReader } from './MobileSessionMarkdownReader'
 import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
+import { resolveMobileSessionEmptyStateAction } from './mobile-session-empty-state'
 
 const fileLinksShown = agentHubFeatureShown('terminal.fileLinks')
 
@@ -91,8 +92,17 @@ export function MobileSessionActiveContent({
     keyboardLift,
     activeTerminalKeyboardLift,
     toastAnimatedStyle,
-    createTabBusy
+    createTabBusy,
+    conversationAgent,
+    handleCreateTerminal
   } = controller
+  const emptyStateAction = resolveMobileSessionEmptyStateAction({
+    conversationAgent,
+    connState,
+    createTabBusy
+  })
+  const resumeLabel = createTabBusy ? 'Resuming...' : 'Resume in herdr'
+  const createLabel = createTabBusy ? 'Creating...' : 'Create Tab'
   const content = showLoadingState ? (
     <View style={styles.emptyState}>
       <ActivityIndicator size="small" color={colors.textSecondary} />
@@ -103,18 +113,19 @@ export function MobileSessionActiveContent({
       {createError ? <Text style={styles.createError}>{createError}</Text> : null}
       <View style={styles.emptyActions}>
         <Pressable
-          style={[
-            styles.createButton,
-            (createTabBusy || connState !== 'connected') && styles.createButtonDisabled
-          ]}
-          disabled={createTabBusy || connState !== 'connected'}
+          style={[styles.createButton, emptyStateAction.disabled && styles.createButtonDisabled]}
+          disabled={emptyStateAction.disabled}
           onPress={() => {
+            if (emptyStateAction.kind === 'resume') {
+              void handleCreateTerminal(emptyStateAction.agent, { resumeConversation: true })
+              return
+            }
             setCreateError('')
             setShowCreateTabDrawer(true)
           }}
         >
           <Text style={styles.createButtonText}>
-            {createTabBusy ? 'Creating...' : 'Create Tab'}
+            {emptyStateAction.kind === 'resume' ? resumeLabel : createLabel}
           </Text>
         </Pressable>
       </View>

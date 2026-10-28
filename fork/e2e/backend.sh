@@ -3,6 +3,8 @@
 #
 #   backend.sh up   <stateDir>   start everything; write <stateDir>/env (sh-sourceable)
 #   backend.sh down <stateDir>   stop the PIDs in <stateDir>/env and delete the sandboxes
+#   backend.sh close-tab <stateDir>   close the herdr tab holding the e2e conversation's pane
+#   backend.sh journal <stateDir>     print the sandbox's one omp session file (fails unless exactly one)
 #
 # `up` starts a sandboxed herdr server, a fake-model, omp with the conversation `e2e-chat` open in a
 # live pane (printing $E2E_SEED_TEXT), and the phone bridge on loopback. Nothing here reads or writes
@@ -95,6 +97,11 @@ providers:
     modelOverrides:
       fake-32k:
         input: [text, image]
+EOF
+  # The bridge's resume passes no --model, so omp's default role is the fake model too.
+  cat >"$HOME_SB/.omp/agent/config.yml" <<EOF
+modelRoles:
+  default: fake/fake-32k
 EOF
 }
 
@@ -258,6 +265,7 @@ EOF
     printf "BRIDGE_PORT='%s'\n" "$PORT"
     printf "E2E_STATE_DIR='%s'\n" "$state"
     printf "E2E_SEED_TEXT='%s'\n" "$SEED_TEXT"
+    printf "E2E_CONVERSATION_PANE='%s'\n" "$pane"
     printf "E2E_REPLY_TEXT='%s'\n" "$REPLY_TEXT"
     printf "E2E_NOTIFY_TEXT='%s'\n" "$NOTIFY_TEXT"
     printf "E2E_APPROVAL_PROMPT='%s'\n" "$APPROVAL_PROMPT"
@@ -288,8 +296,34 @@ down() {
   echo "backend down: $state"
 }
 
+# close-tab <stateDir>: closes the tab holding the e2e conversation's pane, as the phone sees a closed conversation.
+close_tab() {
+  state=$1
+  [ -f "$state/env" ] || die "no backend env at $state/env"
+  HOME_SB=$state/home
+  pane=$(sed -n "s/^E2E_CONVERSATION_PANE='\([^']*\)'.*/\1/p" "$state/env")
+  [ -n "$pane" ] || die "$state/env has no E2E_CONVERSATION_PANE"
+  tab=$(sandboxed herdr pane list 2>/dev/null | grep "\"pane_id\":\"$pane\"" \
+    | sed -n 's/.*"tab_id":"\([^"]*\)".*/\1/p' | head -n 1)
+  [ -n "$tab" ] || die "herdr has no open tab for pane $pane"
+  sandboxed herdr tab close "$tab" >/dev/null || die "herdr could not close tab $tab"
+  echo "closed tab $tab"
+}
+
+# journal <stateDir>: prints the sandbox's omp session file; fails unless there is exactly one.
+journal_file() {
+  state=$1
+  HOME_SB=$state/home
+  files=$(find "$HOME_SB/.omp/agent/sessions" -name '*.jsonl' 2>/dev/null || true)
+  count=$(printf '%s' "$files" | grep -c . || true)
+  [ "$count" -eq 1 ] || die "expected one omp session file under $HOME_SB/.omp/agent/sessions, found $count"
+  printf '%s\n' "$files"
+}
+
 case ${1:-} in
   up) [ -n "${2:-}" ] || die "usage: backend.sh up <stateDir>"; up "$2" ;;
   down) [ -n "${2:-}" ] || die "usage: backend.sh down <stateDir>"; down "$2" ;;
-  *) die "usage: backend.sh up|down <stateDir>" ;;
+  close-tab) [ -n "${2:-}" ] || die "usage: backend.sh close-tab <stateDir>"; close_tab "$2" ;;
+  journal) [ -n "${2:-}" ] || die "usage: backend.sh journal <stateDir>"; journal_file "$2" ;;
+  *) die "usage: backend.sh up|down|close-tab|journal <stateDir>" ;;
 esac

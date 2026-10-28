@@ -64,6 +64,7 @@ export function useMobileSessionTerminalCreateActions(scope: MobileSessionAttach
       onPromptSent?: () => void
       errorToast?: string
       sourceChatFork?: { sessionId: string; agent: string }
+      resumeConversation?: true
     }
   ): Promise<CreateOutcome | undefined> {
     const sourceFork = options?.sourceChatFork
@@ -112,8 +113,10 @@ export function useMobileSessionTerminalCreateActions(scope: MobileSessionAttach
     }
 
     try {
+      // Why: resume must reach session.tabs.createTerminal; host launch paths would start a new conversation.
       if (
         agent &&
+        !options?.resumeConversation &&
         launchesThroughHost(options) &&
         (await launchNewTabAgentThroughHost({
           client,

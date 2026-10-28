@@ -33,7 +33,8 @@ export function useMobileSessionPresentation(scope: MobileSessionBulkCloseModel)
     terminalFrameRef,
     handleCreateTerminal,
     visibleTabs,
-    forceReconnectHost
+    forceReconnectHost,
+    conversationAgent
   } = scope
   const showLoadingState = connState === 'connected' && !terminalsLoaded && visibleTabs.length === 0
   const showEmptyState =
@@ -98,6 +99,7 @@ export function useMobileSessionPresentation(scope: MobileSessionBulkCloseModel)
     presentedConnState,
     showLoadingState,
     showEmptyState,
+    conversationAgent,
     connectionVerdict,
     showConnectionRetry,
     terminalSummary,

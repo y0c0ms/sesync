@@ -121,6 +121,8 @@ export type RuntimeWorktreePsSummary = {
   detachedHead?: true
   /** Other-client classification for this host’s own phone, which shares its filter setting. */
   desktopOtherClient?: true
+  /** The harness id (e.g. "omp") of the conversation herdr resumes for this workspace; sesync hosts always send it, older hosts omit it. */
+  conversationAgent?: string | null
 }
 
 export type RuntimeGitLocalBranches = {

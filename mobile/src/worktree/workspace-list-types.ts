@@ -79,6 +79,8 @@ export type Worktree = {
   comment?: string
   status?: 'working' | 'active' | 'permission' | 'done' | 'inactive'
   workingMode?: AgentWorkingMode
+  /** The conversation harness id the host resumes in herdr; older hosts omit it. */
+  conversationAgent?: string | null
   agents?: RuntimeWorktreeAgentRow[]
 }
 

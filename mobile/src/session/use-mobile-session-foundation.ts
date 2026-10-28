@@ -14,6 +14,7 @@ import { type ActivePanel, canDockSessionPanel } from './session-panel-host'
 import { useMobilePrBranchContext } from './use-mobile-pr-branch-context'
 import { isFloatingWorkspaceWorktreeId } from './floating-workspace'
 import { useLiveWorktreeName } from './use-live-worktree-name'
+import { useSessionConversationAgent } from './use-session-conversation-agent'
 import { useMissingWorktreeBounce } from './use-missing-worktree-bounce'
 import { hostRouteWithNotice } from '../host-route-notice'
 import { useHostProtocolGates } from '../components/host-protocol-gates-context'
@@ -45,6 +46,12 @@ export function useMobileSessionFoundation() {
     client,
     connState,
     routeName: routeWorktreeName,
+    worktreeId
+  })
+  const conversationAgent = useSessionConversationAgent({
+    // Synthetic floating workspaces have no worktree.ps row; a null client skips the read.
+    client: isFloatingWorkspaceRoute ? null : client,
+    connState,
     worktreeId
   })
   useMissingWorktreeBounce({
@@ -103,6 +110,7 @@ export function useMobileSessionFoundation() {
     forceReconnectHost,
     worktreeName,
     worktreeResolution,
+    conversationAgent,
     isWideLayout,
     activePanel,
     setActivePanel,

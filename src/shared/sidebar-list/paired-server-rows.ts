@@ -56,7 +56,8 @@ const PairedServerWorkspaceRowSchema = z
   )
   .extend({
     /** The server's own terminals and agents there; older desktops omit it. */
-    activity: HostReportedActivitySchema.optional().catch(undefined)
+    activity: HostReportedActivitySchema.optional().catch(undefined),
+    conversationAgent: z.string().nullable().optional().catch(undefined)
   })
 
 /** See PairedServerHost; health and compatibility stay open strings, as a reader only compares them. */
@@ -176,6 +177,7 @@ const ServerWorktreePsRowSchema = z.object({
   cliCreated: z.literal(true).optional().catch(undefined),
   detachedHead: z.literal(true).optional().catch(undefined),
   lastActivityAt: z.number().optional().catch(undefined),
+  conversationAgent: z.string().nullable().optional().catch(undefined),
   smartTier: z.enum(SMART_TIERS).optional().catch(undefined),
   smartAt: z.number().optional().catch(undefined),
   liveTerminalCount: z.number().optional().catch(undefined),
