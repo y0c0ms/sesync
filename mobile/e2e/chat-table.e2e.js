@@ -31,7 +31,7 @@ describe('chat table', () => {
   })
 
   it('opens the table full screen on long press', async () => {
-    await element(by.text(requireEnv('E2E_TABLE_CELL')).atIndex(0)).longPress()
+    await element(by.text(requireEnv('E2E_TABLE_CELL'))).atIndex(0).longPress()
     await waitFor(element(by.label('Close table')))
       .toBeVisible()
       .withTimeout(15000)
