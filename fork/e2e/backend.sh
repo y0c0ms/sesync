@@ -24,6 +24,10 @@ REPLY_TEXT='e2e reply ok'                  # what fake-model answers to every or
 APPROVAL_PROMPT='e2e approve please'       # arms the approval scenario: a bash call that needs approval
 SEED_TEXT=${E2E_SEED_TEXT:-agenthub seed pane output}
 NEW_TAB_TEXT='agenthub new tab marker'    # printed by the omp that a new tab starts (see up())
+# Wide two-column markdown table with one long second-column cell; the table spec reads TABLE_CELL from the env file.
+TABLE_PROMPT='e2e table please'            # arms the table scenario: its reply is the markdown table
+TABLE_CELL='Fit mode wraps this long second column onto several lines so every word stays visible on the phone without scrolling'
+TABLE_REPLY="| Setting | Description |\n| --- | --- |\n| Column layout | ${TABLE_CELL} |\n| Scrolling | Only code that cannot wrap keeps a horizontal scroll. |"
 PIXEL_PNG_B64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 
 die() {
@@ -67,6 +71,9 @@ rules:
   - name: image
     match: '\\.png'
     reply: {text: "$REPLY_TEXT"}
+  - name: table
+    match: '$TABLE_PROMPT\\s*$'
+    reply: {text: "$TABLE_REPLY"}
   - name: reply
     reply: {text: "$REPLY_TEXT"}
 EOF
@@ -256,6 +263,8 @@ EOF
     printf "E2E_APPROVAL_PROMPT='%s'\n" "$APPROVAL_PROMPT"
     printf "E2E_IMAGE_PATH='%s'\n" "$state/fixtures/e2e.png"
     printf "E2E_NEW_TAB_TEXT='%s'\n" "$NEW_TAB_TEXT"
+    printf "E2E_TABLE_PROMPT='%s'\n" "$TABLE_PROMPT"
+    printf "E2E_TABLE_CELL='%s'\n" "$TABLE_CELL"
     printf "E2E_REVOKE_CMD='%s'\n" "HOME=$HOME_SB SESYNC_CONFIG_DIR=$state/config $SESYNC_BIN bridge revoke $DEVICE"
     printf "HERDR_PID='%s'\n" "$HERDR_PID"
     printf "FAKE_MODEL_PID='%s'\n" "$FAKE_MODEL_PID"
