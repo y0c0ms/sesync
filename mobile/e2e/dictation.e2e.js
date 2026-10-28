@@ -46,7 +46,10 @@ describe('dictation', () => {
     await waitFor(element(by.id('native-chat-input')))
       .toHaveText(TRANSCRIPT)
       .withTimeout(60000)
-    expect(whisperRequests()).toBeGreaterThan(requestsBefore)
+    // Plain check: Detox's global expect takes matchers, not numbers.
+    if (whisperRequests() <= requestsBefore) {
+      throw new Error('the bridge did not send the recording to the fake whisper')
+    }
     await shot('dictation-composer-inserted')
   })
 })
