@@ -61,6 +61,20 @@ export function hasUploadImageRef(message: NativeChatMessage): boolean {
   )
 }
 
+/** omp also records an attached file as a system row that holds only its mention; the user row already shows the image. */
+export function isUploadMentionEchoRow(message: NativeChatMessage): boolean {
+  if (message.role !== 'system' || message.blocks.length === 0) {
+    return false
+  }
+  return message.blocks.every((block) => {
+    if (!isTextBlock(block)) {
+      return false
+    }
+    const { paths, rest } = splitLeadingUploadMentions(block.text)
+    return paths.length > 0 && rest.trim() === ''
+  })
+}
+
 /** Upload paths whose images are not loaded yet, in first-seen order. */
 export function uploadImagePathsToLoad(messages: readonly NativeChatMessage[]): string[] {
   const paths = new Set<string>()

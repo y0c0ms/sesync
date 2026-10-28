@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { NativeChatMessage } from '../../../../../src/shared/native-chat-types'
 import {
   hasUploadImageRef,
+  isUploadMentionEchoRow,
   splitLeadingUploadMentions,
   uploadImagePathsToLoad,
   withLoadedUploadImages,
@@ -83,5 +84,14 @@ describe('staged upload mentions', () => {
     })
     expect(uploadImagePathsToLoad([loaded])).toEqual([])
     expect(withLoadedUploadImages(converted, {})).toBe(converted)
+  })
+
+  it('recognises the system row omp writes for an attached file, and nothing else', () => {
+    const echo: NativeChatMessage = { ...userText(`@${UPLOAD}`), role: 'system' }
+    expect(isUploadMentionEchoRow(echo)).toBe(true)
+    expect(isUploadMentionEchoRow(userText(`@${UPLOAD}`))).toBe(false)
+    expect(
+      isUploadMentionEchoRow({ ...echo, blocks: [{ type: 'text', text: `@${UPLOAD} look` }] })
+    ).toBe(false)
   })
 })
