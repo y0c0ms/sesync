@@ -7,6 +7,7 @@ import {
   type PendingImagePreviewEcho,
   type UnconfirmedSend
 } from './mobile-native-chat-draft-reconcile'
+import { withUploadMentionImages } from '../mobile-native-chat-upload-mention'
 
 function userText(id: string, text: string): NativeChatMessage {
   return {
@@ -202,5 +203,55 @@ describe('mobile native chat image preview reconciliation', () => {
         prompt
       ])
     ).toEqual({ [sessionKey]: { prompt: ['file:///a.jpg'] } })
+  })
+})
+
+describe('staged upload echoes', () => {
+  const HASH = '0123456789abcdef0123456789abcdef'
+  const UPLOAD = `/home/yocoms/.config/sesync/bridge/uploads/_unscoped/${HASH}.jpg`
+  const SENT_AT = 1_790_000_000_000
+
+  // The journal row as the phone sees it: the bridge's mention already shown as an image block.
+  function journalUpload(text: string, timestamp: number): NativeChatMessage {
+    return withUploadMentionImages({
+      id: 'row',
+      role: 'user',
+      blocks: [{ type: 'text', text: `@${UPLOAD}${text}` }],
+      timestamp,
+      source: 'transcript'
+    })
+  }
+
+  it('lands a send on the journal row that names its staged upload and text', () => {
+    const messages = [journalUpload(' look at this', SENT_AT + 2_000)]
+    const preview = {
+      ...pending('pending', ['file:///a.jpg']),
+      text: 'look at this',
+      sentAt: SENT_AT
+    }
+
+    expect(findLandedImagePreviewEchoes(messages, [preview])).toEqual([
+      { pendingId: 'pending', messageId: 'row', images: ['file:///a.jpg'] }
+    ])
+  })
+
+  it('lands an attachment-only send on its staged upload row', () => {
+    const messages = [journalUpload('', SENT_AT + 2_000)]
+    const preview = { ...pending('pending', ['file:///a.jpg']), sentAt: SENT_AT }
+
+    expect(findLandedImagePreviewEchoes(messages, [preview])).toEqual([
+      { pendingId: 'pending', messageId: 'row', images: ['file:///a.jpg'] }
+    ])
+  })
+
+  it('does not land on an identical staged upload sent long before', () => {
+    const messages = [journalUpload(' look at this', SENT_AT - 60 * 60_000)]
+    const preview = {
+      ...pending('pending', ['file:///a.jpg']),
+      text: 'look at this',
+      sentAt: SENT_AT
+    }
+
+    expect(findLandedImagePreviewEchoes(messages, [preview])).toEqual([])
   })
 })

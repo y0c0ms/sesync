@@ -8,6 +8,9 @@ const {
 
 const APP_PACKAGE = 'dev.yocoms.agenthub'
 const DEVICE_IMAGE = '/sdcard/Pictures/e2e-attach.png'
+// Typed with the image so the journal row carries both; the caption is what the bubble count is taken on.
+const CAPTION = 'e2e attach caption 7f3'
+const UPLOAD_IMAGE_LABEL = 'Attached image'
 const serialArg = process.env.ANDROID_SERIAL ? `-s ${process.env.ANDROID_SERIAL}` : ''
 // Media read permissions the picker path needs; which one exists depends on the Android release.
 const MEDIA_PERMISSIONS = [
@@ -40,8 +43,8 @@ function grantMediaAccess() {
   }
 }
 
-// The system picker is native UI, so its tiles are readable through uiautomator.
-function pickerNodes() {
+// The screen's accessibility tree, read through uiautomator: the system picker and the chat both expose their text there.
+function screenNodes() {
   const xml = adb('exec-out uiautomator dump /dev/tty')
   const nodes = []
   for (const match of xml.matchAll(/<node\s([^>]*?)\/?>/g)) {
@@ -80,7 +83,7 @@ function findPickerTile(nodes) {
 async function tapPickerImage(timeoutMs = 60000) {
   const deadline = Date.now() + timeoutMs
   for (;;) {
-    const tile = findPickerTile(pickerNodes())
+    const tile = findPickerTile(screenNodes())
     if (tile) {
       adb(`shell input tap ${tile.center.x} ${tile.center.y}`)
       return
@@ -109,7 +112,7 @@ function findPickerAddButton(nodes) {
 async function tapPickerAdd(timeoutMs = 30000) {
   const deadline = Date.now() + timeoutMs
   for (;;) {
-    const button = findPickerAddButton(pickerNodes())
+    const button = findPickerAddButton(screenNodes())
     if (button) {
       adb(`shell input tap ${button.center.x} ${button.center.y}`)
       return
@@ -180,6 +183,36 @@ async function waitForPanePath(timeoutMs) {
   }
 }
 
+// The chat's text and labels on screen. The optimistic bubble and the journal row both carry the caption, so a duplicate
+// shows as two matches.
+function countScreenNodes(matches) {
+  return screenNodes().filter(matches).length
+}
+
+function nodeText(node) {
+  return node.text ?? ''
+}
+
+// The reply to this send comes after its journal row, which replaces the optimistic bubble. Waiting for that reply
+// keeps the optimistic bubble from passing for the result.
+async function waitForSingleSend(replyText, repliesBefore, timeoutMs = 90000) {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const replies = countScreenNodes((node) => nodeText(node) === replyText) - repliesBefore
+    const bubbles = countScreenNodes((node) => nodeText(node).includes(CAPTION))
+    const images = countScreenNodes((node) => node['content-desc'] === UPLOAD_IMAGE_LABEL)
+    if (replies > 0 && bubbles === 1 && images === 1) {
+      return
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `the send is not one bubble: ${bubbles} caption bubbles, ${images} images, ${replies} new replies`
+      )
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+  }
+}
+
 describe('image attach', () => {
   beforeAll(async () => {
     const localImage = requireEnv('E2E_IMAGE_PATH')
@@ -191,7 +224,8 @@ describe('image attach', () => {
     await openConversation(E2E_CONVERSATION)
   })
 
-  it('attaches the fixture image from the system picker and sends its path', async () => {
+  it('attaches the fixture image from the system picker and sends it once, with its caption', async () => {
+    const replyText = requireEnv('E2E_REPLY_TEXT')
     grantMediaAccess()
     // The picker keeps the app's Fabric timer running, so Detox never sees the app idle while it is open.
     await device.disableSynchronization()
@@ -209,8 +243,10 @@ describe('image attach', () => {
       await waitFor(element(by.id('native-chat-attachment-image')))
         .toBeVisible()
         .withTimeout(60000)
+      await element(by.id('native-chat-input')).typeText(CAPTION)
       await shot('07-image-attach')
 
+      const repliesBeforeSend = countScreenNodes((node) => nodeText(node) === replyText)
       // From here the send may paste the path into the omp input.
       pastedToPane = true
       await element(by.id('native-chat-send')).tap()
@@ -219,6 +255,10 @@ describe('image attach', () => {
         .withTimeout(30000)
       // The pane receives the saved image path as bracketed paste; the path ends in .png.
       await waitForPanePath(60000)
+      await waitForSingleSend(replyText, repliesBeforeSend)
+      // The staged path is what the journal stores; the chat shows the image instead of the path.
+      expect(countScreenNodes((node) => nodeText(node).includes('uploads/'))).toBe(0)
+      await shot('08-image-attach-single-bubble')
     } finally {
       if (!synchronized) {
         await device.enableSynchronization()

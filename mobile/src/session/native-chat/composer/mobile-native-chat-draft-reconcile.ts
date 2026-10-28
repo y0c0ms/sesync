@@ -9,6 +9,7 @@ import {
   normalizeNativeChatUserText,
   normalizedNativeChatUserMessageText
 } from '../../../../../src/shared/native-chat-image-transcript-markers'
+import { hasUploadImageRef } from '../mobile-native-chat-upload-mention'
 
 export type UnconfirmedSend = {
   draftKey: string
@@ -58,6 +59,7 @@ export type PendingImagePreviewEcho = {
   images?: string[]
   expectedOccurrence: number
   baselineTailMessageId: string | null
+  sentAt?: number
 }
 
 export type SentImagePreview = {
@@ -141,6 +143,16 @@ export function migrateImagePreviewMessageIds(
   return nextSession ? { ...previous, [sessionKey]: nextSession } : previous
 }
 
+// A staged-upload echo carries its send's own time; an identical photo sent long before must not claim this send.
+const UPLOAD_ECHO_WINDOW_MS = 10 * 60_000
+
+function withinUploadEchoWindow(message: NativeChatMessage, sentAt: number | undefined): boolean {
+  if (sentAt === undefined || message.timestamp === null || !hasUploadImageRef(message)) {
+    return true
+  }
+  return Math.abs(message.timestamp - sentAt) <= UPLOAD_ECHO_WINDOW_MS
+}
+
 // Carry phone-local preview URIs onto authoritative rows because host paths/marker-only turns cannot display those photos.
 export function findLandedImagePreviewEchoes(
   messages: readonly NativeChatMessage[],
@@ -170,6 +182,9 @@ export function findLandedImagePreviewEchoes(
     const targetText = normalizeNativeChatUserText(entry.text)
     const candidates = normalized.filter((message) => {
       if (message.role !== 'user') {
+        return false
+      }
+      if (!withinUploadEchoWindow(message, entry.sentAt)) {
         return false
       }
       if (targetText) {
