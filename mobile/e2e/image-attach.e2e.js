@@ -257,7 +257,10 @@ describe('image attach', () => {
       await waitForPanePath(60000)
       await waitForSingleSend(replyText, repliesBeforeSend)
       // The staged path is what the journal stores; the chat shows the image instead of the path.
-      expect(countScreenNodes((node) => nodeText(node).includes('uploads/'))).toBe(0)
+      const pathNodes = countScreenNodes((node) => nodeText(node).includes('uploads/'))
+      if (pathNodes !== 0) {
+        throw new Error(`the chat shows the staged upload path on ${pathNodes} nodes`)
+      }
       await shot('08-image-attach-single-bubble')
     } finally {
       if (!synchronized) {
