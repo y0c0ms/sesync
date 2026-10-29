@@ -1,6 +1,6 @@
 const fs = require('fs')
 const path = require('path')
-const { E2E_STATE_DIR } = require('./helpers')
+const { E2E_STATE_DIR, shot } = require('./helpers')
 
 const QUESTION = 'Which color?'
 
@@ -57,9 +57,14 @@ async function waitForAskResult(text, timeoutMs) {
 async function armAsk(prompt) {
   await element(by.id('native-chat-input')).typeText(prompt)
   await element(by.id('native-chat-send')).tap()
-  await waitFor(element(by.id('native-chat-ask')))
-    .toBeVisible()
-    .withTimeout(90000)
+  try {
+    await waitFor(element(by.id('native-chat-ask')))
+      .toBeVisible()
+      .withTimeout(90000)
+  } catch (error) {
+    await shot('ask-card-missing')
+    throw error
+  }
 }
 
 module.exports = { QUESTION, requireEnv, waitForAskResult, armAsk }
