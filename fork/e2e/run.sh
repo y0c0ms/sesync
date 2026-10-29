@@ -181,6 +181,19 @@ cmd_test() {
   (cd "$mobile" && node_modules/.bin/detox test -c android.emu.release "$@") 2>&1 | tee "$STATE/logs/detox.log"
 }
 
+# A failed run's backend logs, copied before `backend down` deletes them (a chat-send timeout on 2026-10-29
+# could not be diagnosed afterwards). The last five are kept, under $STATE/failed-<UTC time>.
+keep_failure_logs() {
+  local dir f
+  dir="$STATE/failed-$(date -u +%Y%m%dT%H%M%SZ)"
+  mkdir -p "$dir"
+  for f in bridge.log herdr.log fake-model.out requests.jsonl whisper.out whisper-requests pair.out logs/detox.log; do
+    [[ -e "$STATE/$f" ]] && cp -p "$STATE/$f" "$dir/" 2>/dev/null
+  done
+  log "failed run: backend logs kept in $dir"
+  ls -1d "$STATE"/failed-* 2>/dev/null | sort | head -n -5 | xargs -r rm -rf --
+}
+
 # ---- all ----
 
 # Runs on every exit (success, failure, INT, TERM): tears down only what this invocation started.
@@ -188,6 +201,7 @@ cleanup() {
   local rc=$?
   trap - EXIT
   if ((BACKEND_STARTED)); then
+    ((rc == 0)) || keep_failure_logs
     (cmd_backend_down) || log "backend down failed; check $STATE/env"
   fi
   if ((EMULATOR_STARTED)); then
