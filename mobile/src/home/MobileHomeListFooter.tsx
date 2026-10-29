@@ -1,4 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native'
+import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 import type { AccountsSnapshot } from '../components/AccountUsage'
 import { MobileHomeQuickActions } from '../components/MobileHomeQuickActions'
 import { PickerModal } from '../components/PickerModal'
@@ -49,13 +50,19 @@ export function MobileHomeListFooter(props: {
           <MobileHomeResumeCard card={props.resumeCard} onOpen={props.onOpenResume} />
         </>
       ) : null}
-      <Text style={styles.sectionHeading}>Tasks</Text>
-      <MobileHomeTasksCard
-        enabled={props.connectedHosts.length > 0}
-        providers={providers}
-        onOpen={openTasks}
-      />
-      <PickerModal title="Open Tasks On" {...tasksHostPicker.pickerProps} />
+      {/* The bridge serves no task providers (GitHub/Linear/hosted review): opening Tasks only reached the
+          "update the desktop app" screen. Same gate as the host header's Tasks button. */}
+      {agentHubFeatureShown('host.tasks') ? (
+        <>
+          <Text style={styles.sectionHeading}>Tasks</Text>
+          <MobileHomeTasksCard
+            enabled={props.connectedHosts.length > 0}
+            providers={providers}
+            onOpen={openTasks}
+          />
+          <PickerModal title="Open Tasks On" {...tasksHostPicker.pickerProps} />
+        </>
+      ) : null}
       <MobileHomeQuickActions
         connectedHosts={props.connectedHosts}
         onPairDesktop={props.onPairDesktop}
