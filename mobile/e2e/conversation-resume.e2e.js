@@ -9,6 +9,7 @@ const {
   pairFromEnv,
   shot
 } = require('./helpers')
+const { armAsk, waitForAskResult } = require('./omp-ask-helpers')
 
 // The fixture backend owns the herdr tab, the sandboxed omp and its session journal (fork/e2e/backend.sh).
 const BACKEND = path.join(__dirname, '..', '..', 'fork', 'e2e', 'backend.sh')
@@ -80,8 +81,24 @@ describe('conversation resume', () => {
     const journal = backend('journal', E2E_STATE_DIR)
     // Detox replaces Jest's global expect with its UI matcher, so a file check is a plain comparison.
     if (!fs.readFileSync(journal, 'utf8').includes(PROMPT)) {
-      throw new Error(`the conversation's journal ${journal} does not contain the prompt sent after resuming`)
+      throw new Error(
+        `the conversation's journal ${journal} does not contain the prompt sent after resuming`
+      )
     }
     await shot('13-conversation-resume')
+  })
+
+  // Cancelling aborts omp's turn, so it runs last in this session, before the revoked-device spec.
+  it('cancels an omp ask in the resumed session: Escape records the cancel and the chat shows the interrupt', async () => {
+    await armAsk(requireEnv('E2E_ASK_PROMPT'))
+    await element(by.id('native-chat-ask-cancel')).tap()
+    await waitFor(element(by.id('native-chat-ask')))
+      .not.toBeVisible()
+      .withTimeout(30000)
+    await waitForAskResult('Ask tool was cancelled by the user', 60000)
+    await waitFor(element(by.text('Conversation interrupted')))
+      .toBeVisible()
+      .withTimeout(60000)
+    await shot('14-omp-ask-cancelled')
   })
 })
