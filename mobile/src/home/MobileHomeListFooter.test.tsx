@@ -3,6 +3,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TaskProvider } from '../../../src/shared/task-providers'
 import type { HostProfile } from '../transport/types'
+import type * as UnsupportedFeatures from '../agent-hub/unsupported-features'
 import { MobileHomeListFooter } from './MobileHomeListFooter'
 
 vi.mock('react-native', () => ({
@@ -26,6 +27,12 @@ vi.mock('./MobileHomeAccountUsageCards', () => ({
 }))
 
 vi.mock('../components/PickerModal', () => ({ PickerModal: 'PickerModal' }))
+
+// Upstream behavior under test: the Agent Hub hide is covered by agent-hub/unsupported-features.test.ts.
+vi.mock('../agent-hub/unsupported-features', async (importOriginal) => ({
+  ...(await importOriginal<typeof UnsupportedFeatures>()),
+  agentHubFeatureShown: () => true
+}))
 
 function host(id: string, name: string, endpoint: string): HostProfile {
   return {
