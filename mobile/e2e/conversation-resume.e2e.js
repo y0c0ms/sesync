@@ -78,7 +78,10 @@ describe('conversation resume', () => {
 
     // One session file only: the resume must have reopened the conversation, not started a new one.
     const journal = backend('journal', E2E_STATE_DIR)
-    expect(fs.readFileSync(journal, 'utf8')).toContain(PROMPT)
+    // Detox replaces Jest's global expect with its UI matcher, so a file check is a plain comparison.
+    if (!fs.readFileSync(journal, 'utf8').includes(PROMPT)) {
+      throw new Error(`the conversation's journal ${journal} does not contain the prompt sent after resuming`)
+    }
     await shot('13-conversation-resume')
   })
 })
