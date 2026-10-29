@@ -7,11 +7,11 @@
 #   backend.sh journal <stateDir>     print the sandbox's one omp session file (fails unless exactly one)
 #
 # `up` starts a sandboxed herdr server, a fake-model, omp with the conversation `e2e-chat` open in a
-# live pane (printing $E2E_SEED_TEXT), and the phone bridge on loopback. Nothing here reads or writes
-# the operator's HOME, herdr server, session stores or credentials; every model call goes to fake-model.
+# live pane (printing $E2E_SEED_TEXT), a fake whisper server, and the phone bridge on loopback. Nothing here reads or
+# writes the operator's HOME, herdr server, session stores or credentials; every model call goes to fake-model.
 #
 # Inputs (environment): E2E_SEED_TEXT (letters and spaces; default 'agenthub seed pane output').
-# Needs on PATH: herdr, omp, base64, sed, find. Builds: SESYNC_BIN (default
+# Needs on PATH: herdr, omp, base64, sed, find, python3. Builds: SESYNC_BIN (default
 # $BRIDGE_REPO/sesync/target/debug/sesync), FAKE_MODEL_BIN (default the static fake-model build).
 set -eu
 
@@ -175,6 +175,43 @@ on_exit() {
 }
 trap on_exit EXIT
 
+# The bridge's whisper server: each request gets the same transcript and adds a line to whisper-requests.
+write_whisper() {
+  cat >"$1" <<'PY'
+import http.server
+import json
+import os
+import sys
+
+STATE = sys.argv[1]
+REPLY = json.dumps({"text": " hello from the fake whisper "}).encode()
+
+
+class Whisper(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        if self.path != "/v1/audio/transcriptions":
+            self.send_error(404)
+            return
+        length = int(self.headers.get("Content-Length", "0"))
+        self.rfile.read(length)
+        with open(os.path.join(STATE, "whisper-requests"), "a") as log:
+            log.write(f"{length}\n")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(REPLY)))
+        self.end_headers()
+        self.wfile.write(REPLY)
+
+    def log_message(self, *args):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Whisper)
+print(f"port={server.server_address[1]}", flush=True)
+server.serve_forever()
+PY
+}
+
 up() {
   state=$1
   mkdir -p "$state"
@@ -207,6 +244,15 @@ EOF
   wait_for 15 "fake-model" grep -q 'port=' "$state/fake-model.out"
   fake_port=$(sed -n 's/.*port=\([0-9][0-9]*\).*/\1/p' "$state/fake-model.out" | head -n 1)
   write_models "$fake_port"
+
+  # The bridge's transcription server; its URL goes to the bridge below and its requests to whisper-requests.
+  write_whisper "$state/fake-whisper.py"
+  python3 "$state/fake-whisper.py" "$state" >"$state/whisper.out" 2>&1 </dev/null &
+  WHISPER_PID=$!
+  record_pid WHISPER_PID "$WHISPER_PID"
+  wait_for 15 "the fake whisper server" grep -q 'port=' "$state/whisper.out"
+  whisper_port=$(sed -n 's/^port=\([0-9][0-9]*\)$/\1/p' "$state/whisper.out" | head -n 1)
+  WHISPER_URL="http://127.0.0.1:$whisper_port/v1/audio/transcriptions"
 
   # herdr: a sandboxed server, with omp's integration so omp panes report blocked for approvals.
   env -i HOME="$HOME_SB" XDG_CONFIG_HOME="$HOME_SB/.config" XDG_DATA_HOME="$HOME_SB/.local/share" \
@@ -252,6 +298,7 @@ EOF
   write_usage "$state/usage.json"
   env -i HOME="$HOME_SB" PATH="$PATH" SESYNC_CONFIG_DIR="$state/config" \
     SESYNC_LOCK="$state/no-sesync-lock" SESYNC_LOCK_DIR="$state/locks" SESYNC_USAGE_FIXTURE="$state/usage.json" \
+    SESYNC_WHISPER_URL="$WHISPER_URL" SESYNC_WHISPER_MODEL=whisper-gpu \
     "$SESYNC_BIN" bridge serve --listen "127.0.0.1:$PORT" --allow "127.0.0.1/32,10.0.2.0/24" \
     --herdr-socket "$HOME_SB/.config/herdr/herdr.sock" --no-ntfy \
     >"$state/bridge.log" 2>&1 </dev/null &
@@ -277,6 +324,10 @@ EOF
     printf "HERDR_PID='%s'\n" "$HERDR_PID"
     printf "FAKE_MODEL_PID='%s'\n" "$FAKE_MODEL_PID"
     printf "BRIDGE_PID='%s'\n" "$BRIDGE_PID"
+    printf "WHISPER_PID='%s'\n" "$WHISPER_PID"
+    printf "SESYNC_WHISPER_URL='%s'\n" "$WHISPER_URL"
+    printf "SESYNC_WHISPER_MODEL='%s'\n" whisper-gpu
+    printf "E2E_WHISPER_REQUESTS='%s'\n" "$state/whisper-requests"
   } >"$state/env"
   UP_DONE=1
   echo "backend up: $state (bridge port $PORT)"
@@ -292,7 +343,8 @@ down() {
   stop_recorded "$state"
   rm -rf "$state/home" "$state/project" "$state/config" "$state/locks" "$state/fixtures"
   rm -f "$state/env" "$state/pids" "$state/scenario.yaml" "$state/requests.jsonl" "$state/fake-model.out" \
-    "$state/herdr.log" "$state/bridge.log" "$state/pair.out" "$state/usage.json"
+    "$state/herdr.log" "$state/bridge.log" "$state/pair.out" "$state/usage.json" "$state/whisper.out" \
+    "$state/whisper-requests" "$state/fake-whisper.py"
   echo "backend down: $state"
 }
 

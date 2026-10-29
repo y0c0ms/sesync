@@ -581,6 +581,51 @@ describe('MobileNativeChatComposer', () => {
     expect(mic().props.onPressOut).toBeUndefined()
   })
 
+  it('puts the mic right of attach, before the session pickers', async () => {
+    const controller = {
+      snapshot: [
+        {
+          id: 'model',
+          label: 'Model',
+          category: 'model' as const,
+          kind: {
+            type: 'select' as const,
+            choices: [
+              { value: 'sonnet', label: 'Sonnet 5' },
+              { value: 'opus', label: 'Opus 4.8' }
+            ]
+          },
+          valueSource: 'unknown' as const,
+          transport: 'catalog' as const,
+          settable: true
+        }
+      ],
+      pendingId: null,
+      setOption: vi.fn(),
+      invokeAction: vi.fn(),
+      recordCommand: vi.fn()
+    }
+    await act(async () => {
+      renderer = create(
+        createElement(MobileNativeChatComposer, {
+          value: '',
+          onChangeText: vi.fn(),
+          onSend: vi.fn().mockResolvedValue(true),
+          sendSurfaceId: 'tab-a',
+          getSendCompletionGeneration: getCurrentSendCompletionGeneration,
+          onAttachImage: vi.fn(),
+          onMicPress: vi.fn(),
+          sessionOptions: { isWorking: false, controller }
+        })
+      )
+    })
+    const labels = renderer!.root
+      .findByProps({ testID: 'native-chat-composer-actions' })
+      .findAll((node) => String(node.type) === 'Pressable')
+      .map((node) => node.props.accessibilityLabel)
+    expect(labels.slice(0, 3)).toEqual(['Attach image', 'Dictate', 'Model, Model'])
+  })
+
   it('dismisses the keyboard once a send is accepted', async () => {
     vi.mocked(Keyboard.dismiss).mockClear()
     await render(vi.fn().mockResolvedValue(true), vi.fn())

@@ -193,6 +193,8 @@ cleanup() {
   if ((EMULATOR_STARTED)); then
     (cmd_emulator_down) || log "emulator down failed; pid in $STATE/emulator.pid"
   fi
+  # A stale adb fork-server inherits the lock fd and holds ~/.cache/agenthub-android/e2e.lock for later runs.
+  adb kill-server >/dev/null 2>&1 || true
   exit "$rc"
 }
 
@@ -207,6 +209,8 @@ cmd_all() {
 }
 
 main() {
+  # Any run leaves no adb server behind (see cleanup); split subcommands only get this adb guard.
+  trap 'adb kill-server >/dev/null 2>&1 || true' EXIT
   case "${1:-}" in
     build) cmd_build ;;
     emulator)
