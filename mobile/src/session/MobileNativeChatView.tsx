@@ -117,8 +117,6 @@ type Props = ComposerTrayProps & {
   askKey?: string | null
   onDismissAsk?: () => void
   onAnswerAsk?: (prompt: AskPrompt, selections: AskAnswerSelection[]) => Promise<boolean>
-  askRequiresTerminal?: boolean
-  onAnswerInTerminal?: () => void
   onCancelAsk?: () => Promise<boolean>
   onCancelPrompt?: (prompt?: { itemId: string; expectedRevision: number }) => Promise<boolean>
   onCollapseAsk?: () => void
@@ -182,8 +180,6 @@ export function MobileNativeChatView({
   askKey,
   onDismissAsk,
   onAnswerAsk,
-  askRequiresTerminal = false,
-  onAnswerInTerminal,
   onCancelAsk,
   onCancelPrompt,
   onCollapseAsk,
@@ -349,8 +345,6 @@ export function MobileNativeChatView({
       <MobileNativeChatPromptCard
         key={promptKey ?? undefined}
         {...{ ask, askKey, onDismissAsk, onAnswerAsk, onCancelAsk, onCancelPrompt, onCollapseAsk }}
-        requiresTerminal={askRequiresTerminal}
-        onAnswerInTerminal={onAnswerInTerminal}
         {...{ permission, onRespondPermission, question, onAnswerQuestion, onCollapsePrompt }}
         collapsedPrompt={collapsedPrompt}
       />

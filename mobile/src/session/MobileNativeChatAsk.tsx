@@ -109,7 +109,7 @@ export function MobileNativeChatAsk({
   const otherSelected = (selections[index] ?? []).includes(OTHER)
 
   return (
-    <View style={styles.card}>
+    <View style={styles.card} testID="native-chat-ask">
       {total > 1 ? (
         <ScrollView
           horizontal
@@ -142,7 +142,9 @@ export function MobileNativeChatAsk({
 
       <ScrollView style={styles.scroll} keyboardShouldPersistTaps="always">
         <View style={styles.questionRow}>
-          <Text style={styles.questionText}>{q.question}</Text>
+          <Text style={styles.questionText} testID="native-chat-ask-question">
+            {q.question}
+          </Text>
           <MobileNativeChatCardHeaderAction
             onCollapse={
               onCollapse &&
@@ -156,8 +158,8 @@ export function MobileNativeChatAsk({
         </View>
         {q.options.map((opt, optIndex) => (
           <OptionRow
-            key={`${optIndex}:${opt.label}`}
             label={opt.label}
+            key={`${optIndex}:${opt.label}`}
             description={opt.description}
             selected={(selections[index] ?? []).includes(optIndex)}
             multi={q.multiSelect}
@@ -187,7 +189,7 @@ export function MobileNativeChatAsk({
 
       <View style={styles.footer}>
         <Pressable
-          style={styles.cancel}
+          testID="native-chat-ask-cancel"
           onPress={async () => {
             autoAdvance.cancel()
             if (!submittingRef.current && onCancel) {
@@ -242,6 +244,7 @@ function OptionRow({
 }): React.JSX.Element {
   return (
     <Pressable
+      testID={`native-chat-ask-option-${label}`}
       style={[styles.option, selected && styles.optionSelected]}
       disabled={disabled}
       onPress={onPress}

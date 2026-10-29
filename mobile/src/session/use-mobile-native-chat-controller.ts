@@ -19,6 +19,7 @@ import { useMobileBridgeChatPromptWrites } from './use-mobile-bridge-chat-prompt
 import { useMobileNativeChatActiveResolution } from './use-mobile-native-chat-active-resolution'
 import { useMobileNativeChatPromptCards } from './use-mobile-native-chat-prompt-cards'
 import { mobileNativeChatScopeKey } from './native-chat/mobile-native-chat-scope-key'
+import { isTranscriptSettled } from './native-chat/mobile-native-chat-transcript-settled'
 
 export type { MobileNativeChatController } from './mobile-native-chat-controller-contract'
 
@@ -135,6 +136,7 @@ export function useMobileNativeChatController(args: {
     question: legacyQuestion,
     detectedAsk: nativeChatDetectedAsk,
     ask: nativeChatAskPrompt,
+    liveAsk: nativeChatLiveAsk,
     structuredAnswer
   } = useMobileNativeChatPrompts({
     enabled: activeChatStructured || activeChatResolution != null,
@@ -144,14 +146,11 @@ export function useMobileNativeChatController(args: {
     transcriptLoading: nativeChatSession.transcriptLoading
   })
   // A never-read transcript cannot prove that a dismissed prompt cleared.
-  const nativeChatTranscriptSettled =
-    nativeChatSession.status === 'ready' ||
-    (nativeChatSession.status === 'error' && nativeChatSession.messages.length > 0)
-  const promptScopeKey = mobileNativeChatScopeKey(hostId, worktreeId, activeSessionTabId)
+  const nativeChatTranscriptSettled = isTranscriptSettled(nativeChatSession)
   const askDismissal = useMobileNativeChatAskDismiss({
     ask: nativeChatAskPrompt,
     detectedAsk: nativeChatDetectedAsk,
-    scopeKey: promptScopeKey,
+    scopeKey: mobileNativeChatScopeKey(hostId, worktreeId, activeSessionTabId),
     sessionKey: activeChatSessionId,
     observing: showNativeChat && (nativeChatDetectedAsk != null || nativeChatTranscriptSettled)
   })
@@ -172,6 +171,7 @@ export function useMobileNativeChatController(args: {
     handleRef: activeHandleRef,
     deviceTokenRef,
     agentRef: activeChatAgentRef,
+    liveAsk: nativeChatLiveAsk,
     sessionId: activeChatSessionId,
     streamIdentity,
     onSendError
@@ -248,7 +248,7 @@ export function useMobileNativeChatController(args: {
       permission: legacyNativeChatPermission,
       question: legacyQuestion,
       waitStartedAt: nativeChatStatus?.stateStartedAt ?? null,
-      scopeKey: promptScopeKey,
+      scopeKey: mobileNativeChatScopeKey(hostId, worktreeId, activeSessionTabId),
       sessionKey: streamIdentity,
       observing: showNativeChat && !activeChatStructured && nativeChatStatus != null,
       respondPermission: legacyHandleNativeChatRespondPermission,

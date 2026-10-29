@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from 'react'
 import {
   buildAskAnswerKeys,
   buildCodexAskAnswerKeys,
+  buildOmpAskAnswerKeys,
   formatAskAnswer,
   hasAskAnswer,
+  isOmpAskLive,
   type AskAnswerSelection,
   type AskPrompt
 } from '../../../src/shared/native-chat-ask'
@@ -19,7 +21,6 @@ import {
   releaseMobileNativeChatTerminalWrite
 } from './native-chat/mobile-native-chat-terminal-write-lock'
 import {
-  nativeChatAskRequiresTerminal,
   resolveNativeChatTranscriptAgent,
   shouldStepNativeChatAskAnswer
 } from '../../../src/shared/native-chat-agent-support'
@@ -43,6 +44,8 @@ export function useMobileNativeChatAnswerSend(args: {
   handleRef: MutableRefObject<string | null>
   deviceTokenRef: MutableRefObject<string | null>
   agentRef: MutableRefObject<string | null>
+  /** The ask on screen in the live status; omp keys are sent only while it matches the prompt. */
+  liveAskRef: MutableRefObject<AskPrompt | null>
   /** Changes on chat session swap; cancels pending writes when it does. */
   sessionId: string | null
   streamIdentity: string
@@ -54,6 +57,7 @@ export function useMobileNativeChatAnswerSend(args: {
     handleRef,
     deviceTokenRef,
     agentRef,
+    liveAskRef,
     sessionId,
     streamIdentity,
     onSendError
@@ -87,17 +91,20 @@ export function useMobileNativeChatAnswerSend(args: {
 
   const answerAsk = useCallback(
     async (prompt: AskPrompt, selections: AskAnswerSelection[]): Promise<boolean> => {
-      if (nativeChatAskRequiresTerminal(agentRef.current)) {
-        cancelPending()
-        onSendError('Answer this question in terminal view')
-        return false
-      }
       const handle = handleRef.current
       if (!client || !handle || !enabled) {
         onSendError('Answer not sent (disconnected)')
         return false
       }
       if (!hasAskAnswer(prompt, selections)) {
+        return false
+      }
+      if (
+        resolveNativeChatTranscriptAgent(agentRef.current) === 'omp' &&
+        !isOmpAskLive(prompt, liveAskRef.current)
+      ) {
+        cancelPending()
+        onSendError('Answer not sent — omp is no longer asking this question')
         return false
       }
       // Serialize answers with image sequences to prevent PTY byte interleaving; successors inherit the prior answer’s hold.
@@ -140,8 +147,7 @@ export function useMobileNativeChatAnswerSend(args: {
             activeRoute.client !== client ||
             activeRoute.sessionId !== sessionId ||
             activeRoute.streamIdentity !== streamIdentity ||
-            handleRef.current !== handle ||
-            nativeChatAskRequiresTerminal(agentRef.current)
+            handleRef.current !== handle
           ) {
             return false
           }
@@ -220,10 +226,13 @@ export function useMobileNativeChatAnswerSend(args: {
             )) || fail()
           return sent && writeTurnsRef.current.get(handle) === turn
         }
+        const transcriptAgent = resolveNativeChatTranscriptAgent(agentRef.current)
         const groups =
-          resolveNativeChatTranscriptAgent(agentRef.current) === 'codex'
+          transcriptAgent === 'codex'
             ? buildCodexAskAnswerKeys(prompt, selections)
-            : buildAskAnswerKeys(prompt, selections)
+            : transcriptAgent === 'omp'
+              ? buildOmpAskAnswerKeys(prompt, selections)
+              : buildAskAnswerKeys(prompt, selections)
         for (let index = 0; index < groups.length; index += 1) {
           if (generationRef.current !== generation) {
             return false
@@ -260,6 +269,7 @@ export function useMobileNativeChatAnswerSend(args: {
     },
     [
       agentRef,
+      liveAskRef,
       enabled,
       cancelPending,
       client,

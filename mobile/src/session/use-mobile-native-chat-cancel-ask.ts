@@ -1,5 +1,6 @@
 import { useCallback, type MutableRefObject } from 'react'
-import { nativeChatAskRequiresTerminal } from '../../../src/shared/native-chat-agent-support'
+import type { AskPrompt } from '../../../src/shared/native-chat-ask'
+import { resolveNativeChatTranscriptAgent } from '../../../src/shared/native-chat-agent-support'
 import type { RpcClient } from '../transport/rpc-client'
 import { sendMobileNativeChatMessageWithOutcome } from './native-chat/mobile-native-chat-send'
 
@@ -9,15 +10,26 @@ export function useMobileNativeChatCancelAsk(args: {
   handleRef: MutableRefObject<string | null>
   deviceTokenRef: MutableRefObject<string | null>
   agentRef: MutableRefObject<string | null>
+  /** Live ask on screen; omp's Escape interrupts its turn, so it is sent only while this is set. */
+  liveAskRef: MutableRefObject<AskPrompt | null>
   /** Cancels unsent answer groups before issuing Escape. */
   cancelPending: () => void
   onSendError: (message: string) => void
 }): () => Promise<boolean> {
-  const { client, enabled, handleRef, deviceTokenRef, agentRef, cancelPending, onSendError } = args
+  const {
+    client,
+    enabled,
+    handleRef,
+    deviceTokenRef,
+    agentRef,
+    liveAskRef,
+    cancelPending,
+    onSendError
+  } = args
   return useCallback(async (): Promise<boolean> => {
-    if (nativeChatAskRequiresTerminal(agentRef.current)) {
+    if (resolveNativeChatTranscriptAgent(agentRef.current) === 'omp' && !liveAskRef.current) {
       cancelPending()
-      onSendError('Answer this question in terminal view')
+      onSendError('Cancel not sent — omp is not asking')
       return false
     }
     const handle = handleRef.current
@@ -45,5 +57,5 @@ export function useMobileNativeChatCancelAsk(args: {
       onSendError('Cancel not sent')
     }
     return outcome === 'accepted'
-  }, [agentRef, cancelPending, client, deviceTokenRef, enabled, handleRef, onSendError])
+  }, [agentRef, cancelPending, client, deviceTokenRef, enabled, handleRef, liveAskRef, onSendError])
 }

@@ -1,6 +1,7 @@
 import { createElement } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AskPrompt } from '../../../src/shared/native-chat-ask'
 import type { RpcClient } from '../transport/rpc-client'
 import { markRpcDeliveryUnknown } from '../transport/rpc-delivery-ambiguity'
 import { useMobileNativeChatCancelAsk } from './use-mobile-native-chat-cancel-ask'
@@ -8,7 +9,7 @@ import { useMobileNativeChatCancelAsk } from './use-mobile-native-chat-cancel-as
 let renderer: ReactTestRenderer | undefined
 afterEach(() => act(() => renderer?.unmount()))
 
-function fixture(agent = 'claude') {
+function fixture(agent = 'claude', live: AskPrompt | null = null) {
   const sendRequest = vi.fn<RpcClient['sendRequest']>().mockResolvedValue({
     id: 'send',
     ok: true,
@@ -28,6 +29,7 @@ function fixture(agent = 'claude') {
   const cancelPending = vi.fn()
   const onSendError = vi.fn()
   const agentRef = { current: agent }
+  const liveAskRef = { current: live }
   let cancelAsk: (() => Promise<boolean>) | undefined
   function Probe(): null {
     cancelAsk = useMobileNativeChatCancelAsk({
@@ -36,6 +38,7 @@ function fixture(agent = 'claude') {
       handleRef: { current: 'terminal' },
       deviceTokenRef: { current: 'device' },
       agentRef,
+      liveAskRef,
       cancelPending,
       onSendError
     })
@@ -59,12 +62,24 @@ function fixture(agent = 'claude') {
 }
 
 describe('mobile question rejection', () => {
-  it('refuses a retained cancel callback when the live agent becomes OMP', async () => {
-    const f = fixture()
-    f.agentRef.current = 'omp'
+  it('refuses omp cancel while no live ask is on screen, since Escape would interrupt its turn', async () => {
+    const f = fixture('omp')
     await expect(f.cancel()).resolves.toBe(false)
     expect(f.sendRequest).not.toHaveBeenCalled()
-    expect(f.onSendError).toHaveBeenCalledWith('Answer this question in terminal view')
+    expect(f.cancelPending).toHaveBeenCalledOnce()
+    expect(f.onSendError).toHaveBeenCalledWith('Cancel not sent — omp is not asking')
+  })
+  it('sends Escape to omp while its live ask is shown', async () => {
+    const live: AskPrompt = {
+      questions: [{ question: 'Pick', multiSelect: false, options: [{ label: 'A' }] }]
+    }
+    const f = fixture('omp', live)
+    await expect(f.cancel()).resolves.toBe(true)
+    expect(f.sendRequest).toHaveBeenCalledWith(
+      'terminal.send',
+      expect.objectContaining({ terminal: 'terminal', text: '\x1b', enter: false }),
+      expect.anything()
+    )
   })
   it('cancels pending answer writes then sends exactly one Escape without submitting', async () => {
     const f = fixture()

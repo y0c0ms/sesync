@@ -1,6 +1,10 @@
 import { useMemo } from 'react'
 import type { AgentStatusEntry } from '../../../src/shared/agent-status-types'
-import { parseAskFromStatus, resolveNativeChatAsk } from '../../../src/shared/native-chat-ask'
+import {
+  parseAskFromStatus,
+  resolveNativeChatAsk,
+  type AskPrompt
+} from '../../../src/shared/native-chat-ask'
 import type { NativeChatMessage } from '../../../src/shared/native-chat-types'
 import { resolveNativeChatTranscriptAgent } from '../../../src/shared/native-chat-agent-support'
 import {
@@ -19,6 +23,8 @@ export type MobileNativeChatPrompts = {
   question: ReturnType<typeof parseAgentQuestion>
   detectedAsk: ReturnType<typeof parseAskFromStatus>
   ask: ReturnType<typeof parseAskFromStatus>
+  /** The status ask while the pane is blocked; omp keys are sent only while it matches the card's ask. */
+  liveAsk: AskPrompt | null
   /** Set in a structured chat, whose ask is answered by a send rather than a terminal write. */
   structuredAnswer: ReturnType<typeof useMobileStructuredAsyncQuestion>['answer']
 }
@@ -74,7 +80,15 @@ export function useMobileNativeChatPrompts(args: {
     [askFromStatus, transcriptLoading, messages]
   )
   const askFromMessages = askFromStatus ? null : resolvedAsk
-  const detectedAsk = askFromStatus ?? askFromMessages
+  const transcriptAgent = resolveNativeChatTranscriptAgent(status?.agentType)
+  const liveAsk = blocked ? askFromStatus : null
+  // omp's journal ask holds every question of a multi-question prompt; its live screen shows only the current tab.
+  const pendingAsk =
+    transcriptAgent === 'omp'
+      ? (resolveNativeChatAsk({ liveAsk: null, messages, transcriptSettled: !transcriptLoading }) ??
+        liveAsk)
+      : (liveAsk ?? askFromMessages)
+  const detectedAsk = transcriptAgent === 'omp' ? pendingAsk : (askFromStatus ?? askFromMessages)
   const structuredAsk = useMobileStructuredAsyncQuestion({
     structured,
     messages,
@@ -85,6 +99,7 @@ export function useMobileNativeChatPrompts(args: {
     return {
       permission: null,
       question: null,
+      liveAsk: null,
       detectedAsk: ask,
       ask,
       structuredAnswer: structuredAsk.answer
@@ -98,6 +113,7 @@ export function useMobileNativeChatPrompts(args: {
     question: askFromStatus ? null : question,
     detectedAsk: enabled ? detectedAsk : null,
     // Gate sticky status questions on pause, but keep transcript asks until tool results arrive because stale status can project done.
-    ask: enabled ? ((blocked ? askFromStatus : null) ?? askFromMessages) : null
+    ask: enabled ? pendingAsk : null,
+    liveAsk
   }
 }
