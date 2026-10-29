@@ -3,9 +3,10 @@
 //   others scroll the seed off), so they go first, in this order.
 // - LAST: specs that revoke the paired device end the pairing every later spec needs, so they go last.
 //   conversation-resume closes the seeded conversation's tab, so it runs after every spec that opens it.
+//   omp-ask-cancel aborts the seeded conversation's turn, so it runs after conversation-resume and before revoked.
 // Everything else keeps a stable path order in between.
 const FIRST = ['pair.e2e.js', 'host-list.e2e.js', 'session-terminal.e2e.js']
-const LAST = [/conversation-resume\.e2e\.js$/, /revoked\.e2e\.js$/]
+const LAST = [/conversation-resume\.e2e\.js$/, /omp-ask-cancel\.e2e\.js$/, /revoked\.e2e\.js$/]
 
 function rank(testPath) {
   const name = testPath.split('/').pop()
