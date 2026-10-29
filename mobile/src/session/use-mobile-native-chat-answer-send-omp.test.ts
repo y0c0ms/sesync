@@ -103,12 +103,16 @@ describe('omp ask answers', () => {
     await expect(f.answer()).resolves.toBe(false)
     expect(f.sendRequest).not.toHaveBeenCalled()
     expect(f.onAccepted).not.toHaveBeenCalled()
-    expect(f.onSendError).toHaveBeenCalledWith('Answer not sent — omp is no longer asking this question')
+    expect(f.onSendError).toHaveBeenCalledWith(
+      'Answer not sent — omp is no longer asking this question'
+    )
   })
 
   it('sends nothing when the live ask is a different question', async () => {
     const f = mount({
-      questions: [{ question: 'Other?', multiSelect: true, options: [{ label: 'A' }, { label: 'B' }] }]
+      questions: [
+        { question: 'Other?', multiSelect: true, options: [{ label: 'A' }, { label: 'B' }] }
+      ]
     })
     await expect(f.answer()).resolves.toBe(false)
     expect(f.sendRequest).not.toHaveBeenCalled()

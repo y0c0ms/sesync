@@ -294,7 +294,13 @@ describe('buildOmpAskAnswerKeys', () => {
       buildOmpAskAnswerKeys({ questions: [choose(['Red', 'Green'], false)] }, [
         { indices: [], other: 'Purple' }
       ])
-    ).toEqual([...repeat(up, 3), ...repeat(down, 2), { raw: enter }, { text: 'Purple' }, { raw: enter }])
+    ).toEqual([
+      ...repeat(up, 3),
+      ...repeat(down, 2),
+      { raw: enter },
+      { text: 'Purple' },
+      { raw: enter }
+    ])
   })
 
   it('multi-select: Space toggles each checked row, then Enter submits the set', () => {
@@ -343,7 +349,9 @@ describe('buildOmpAskAnswerKeys', () => {
   })
 
   it('multi-question: an empty multi-select advances on Enter, recording no selection', () => {
-    const prompt = { questions: [choose(['Ham', 'Olives'], true), choose(['A', 'B'], false, 'Two?')] }
+    const prompt = {
+      questions: [choose(['Ham', 'Olives'], true), choose(['A', 'B'], false, 'Two?')]
+    }
     expect(buildOmpAskAnswerKeys(prompt, [{}, { indices: [1] }])).toEqual([
       { raw: enter },
       ...repeat(up, 3),
@@ -368,7 +376,13 @@ describe('isOmpAskLive', () => {
   it('matches the live first question by label and mode', () => {
     expect(
       isOmpAskLive(prompt, {
-        questions: [{ question: 'Which color should the badge', multiSelect: false, options: [{ label: 'Red' }, { label: 'Green' }] }]
+        questions: [
+          {
+            question: 'Which color should the badge',
+            multiSelect: false,
+            options: [{ label: 'Red' }, { label: 'Green' }]
+          }
+        ]
       })
     ).toBe(true)
   })
@@ -377,10 +391,16 @@ describe('isOmpAskLive', () => {
     const options = [{ label: 'Green' }, { label: 'Red' }]
     expect(isOmpAskLive(prompt, null)).toBe(false)
     expect(
-      isOmpAskLive(prompt, { questions: [{ question: prompt.questions[0]!.question, multiSelect: false, options }] })
+      isOmpAskLive(prompt, {
+        questions: [{ question: prompt.questions[0]!.question, multiSelect: false, options }]
+      })
     ).toBe(false)
     expect(
-      isOmpAskLive(prompt, { questions: [{ question: 'Next?', multiSelect: false, options: [{ label: 'Red' }, { label: 'Green' }] }] })
+      isOmpAskLive(prompt, {
+        questions: [
+          { question: 'Next?', multiSelect: false, options: [{ label: 'Red' }, { label: 'Green' }] }
+        ]
+      })
     ).toBe(false)
   })
 })

@@ -38,43 +38,43 @@ export function MobileNativeChatPromptCard({
   onAnswerQuestion?: (text: string) => Promise<boolean>
 }): React.JSX.Element | null {
   const card = ask ? (
-      <MobileNativeChatAsk
-        key={askKey ?? 'ask'}
-        prompt={ask}
-        onAnswer={async (selections) => {
-          const accepted = (await onAnswerAsk?.(ask, selections)) ?? false
-          if (accepted) {
-            onDismissAsk?.()
-          }
-          return accepted
-        }}
-        onCancel={async () => {
-          // The agent is not waiting on this card, and Escape would interrupt its turn.
-          const accepted = ask.replyAsMessage ? true : ((await onCancelAsk?.()) ?? false)
-          if (accepted) {
-            onDismissAsk?.()
-          }
-          return accepted
-        }}
-        onCollapse={onCollapseAsk}
-      />
-    ) : permission ? (
-      <MobileNativeChatPermission
-        key={JSON.stringify(permission)}
-        permission={permission}
-        onRespond={async (send) => (await onRespondPermission?.(send)) ?? false}
-        onCancel={onCancelPrompt}
-        onCollapse={onCollapsePrompt}
-      />
-    ) : question ? (
-      <MobileNativeChatQuestion
-        key={mobileChatQuestionKey(question)}
-        question={question}
-        onAnswer={async (text) => (await onAnswerQuestion?.(text)) ?? false}
-        onCancel={onCancelPrompt}
-        onCollapse={onCollapsePrompt}
-      />
-    ) : null
+    <MobileNativeChatAsk
+      key={askKey ?? 'ask'}
+      prompt={ask}
+      onAnswer={async (selections) => {
+        const accepted = (await onAnswerAsk?.(ask, selections)) ?? false
+        if (accepted) {
+          onDismissAsk?.()
+        }
+        return accepted
+      }}
+      onCancel={async () => {
+        // The agent is not waiting on this card, and Escape would interrupt its turn.
+        const accepted = ask.replyAsMessage ? true : ((await onCancelAsk?.()) ?? false)
+        if (accepted) {
+          onDismissAsk?.()
+        }
+        return accepted
+      }}
+      onCollapse={onCollapseAsk}
+    />
+  ) : permission ? (
+    <MobileNativeChatPermission
+      key={JSON.stringify(permission)}
+      permission={permission}
+      onRespond={async (send) => (await onRespondPermission?.(send)) ?? false}
+      onCancel={onCancelPrompt}
+      onCollapse={onCollapsePrompt}
+    />
+  ) : question ? (
+    <MobileNativeChatQuestion
+      key={mobileChatQuestionKey(question)}
+      question={question}
+      onAnswer={async (text) => (await onAnswerQuestion?.(text)) ?? false}
+      onCancel={onCancelPrompt}
+      onCollapse={onCollapsePrompt}
+    />
+  ) : null
   // Hide without remounting so a collapsed prompt keeps partial selections.
   return (
     <>
@@ -90,5 +90,5 @@ export function MobileNativeChatPromptCard({
 }
 
 const styles = StyleSheet.create({
-  collapsed: { display: 'none' },
+  collapsed: { display: 'none' }
 })

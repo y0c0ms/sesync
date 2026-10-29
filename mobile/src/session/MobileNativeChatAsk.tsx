@@ -142,7 +142,9 @@ export function MobileNativeChatAsk({
 
       <ScrollView style={styles.scroll} keyboardShouldPersistTaps="always">
         <View style={styles.questionRow}>
-          <Text style={styles.questionText} testID="native-chat-ask-question">{q.question}</Text>
+          <Text style={styles.questionText} testID="native-chat-ask-question">
+            {q.question}
+          </Text>
           <MobileNativeChatCardHeaderAction
             onCollapse={
               onCollapse &&

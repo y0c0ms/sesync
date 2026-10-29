@@ -138,7 +138,9 @@ describe('prompt presentation with the production view, card and composer', () =
   it('renders an omp ask natively with its options, and no terminal hand-off', async () => {
     await render({
       ask: {
-        questions: [{ question: 'Pick', options: [{ label: 'A' }, { label: 'B' }], multiSelect: false }]
+        questions: [
+          { question: 'Pick', options: [{ label: 'A' }, { label: 'B' }], multiSelect: false }
+        ]
       },
       onAnswerAsk: vi.fn(async () => true),
       onCancelAsk: vi.fn(async () => true)

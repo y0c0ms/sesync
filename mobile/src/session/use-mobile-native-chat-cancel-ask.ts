@@ -16,8 +16,16 @@ export function useMobileNativeChatCancelAsk(args: {
   cancelPending: () => void
   onSendError: (message: string) => void
 }): () => Promise<boolean> {
-  const { client, enabled, handleRef, deviceTokenRef, agentRef, liveAskRef, cancelPending, onSendError } =
-    args
+  const {
+    client,
+    enabled,
+    handleRef,
+    deviceTokenRef,
+    agentRef,
+    liveAskRef,
+    cancelPending,
+    onSendError
+  } = args
   return useCallback(async (): Promise<boolean> => {
     if (resolveNativeChatTranscriptAgent(agentRef.current) === 'omp' && !liveAskRef.current) {
       cancelPending()

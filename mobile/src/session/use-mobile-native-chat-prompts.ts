@@ -1,6 +1,10 @@
 import { useMemo } from 'react'
 import type { AgentStatusEntry } from '../../../src/shared/agent-status-types'
-import { parseAskFromStatus, resolveNativeChatAsk, type AskPrompt } from '../../../src/shared/native-chat-ask'
+import {
+  parseAskFromStatus,
+  resolveNativeChatAsk,
+  type AskPrompt
+} from '../../../src/shared/native-chat-ask'
 import type { NativeChatMessage } from '../../../src/shared/native-chat-types'
 import { resolveNativeChatTranscriptAgent } from '../../../src/shared/native-chat-agent-support'
 import {
@@ -81,7 +85,8 @@ export function useMobileNativeChatPrompts(args: {
   // omp's journal ask holds every question of a multi-question prompt; its live screen shows only the current tab.
   const pendingAsk =
     transcriptAgent === 'omp'
-      ? (resolveNativeChatAsk({ liveAsk: null, messages, transcriptSettled: !transcriptLoading }) ?? liveAsk)
+      ? (resolveNativeChatAsk({ liveAsk: null, messages, transcriptSettled: !transcriptLoading }) ??
+        liveAsk)
       : (liveAsk ?? askFromMessages)
   const detectedAsk = transcriptAgent === 'omp' ? pendingAsk : (askFromStatus ?? askFromMessages)
   const structuredAsk = useMobileStructuredAsyncQuestion({
@@ -109,6 +114,6 @@ export function useMobileNativeChatPrompts(args: {
     detectedAsk: enabled ? detectedAsk : null,
     // Gate sticky status questions on pause, but keep transcript asks until tool results arrive because stale status can project done.
     ask: enabled ? pendingAsk : null,
-    liveAsk,
+    liveAsk
   }
 }
