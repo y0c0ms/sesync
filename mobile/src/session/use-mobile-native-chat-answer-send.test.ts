@@ -79,6 +79,7 @@ describe('useMobileNativeChatAnswerSend', () => {
       handleRef: { current: 'terminal' },
       deviceTokenRef: { current: 'device' },
       agentRef: { current: mountedAgent },
+      liveAskRef: { current: null },
       sessionId: 'session',
       streamIdentity: 'host\0worktree\0tab\0session',
       onSendError: mountedOnSendError!

@@ -5,10 +5,13 @@ import {
   type NativeChatMessage
 } from './native-chat-types'
 import {
+  buildOmpAskAnswerKeys,
   extractPendingAsk,
+  isOmpAskLive,
   nativeChatAskDismissKey,
   parseAskFromStatus,
-  resolveNativeChatAsk
+  resolveNativeChatAsk,
+  type AskAnswerKeyGroup
 } from './native-chat-ask'
 
 function message(id: string, blocks: NativeChatBlock[]): NativeChatMessage {
@@ -260,5 +263,124 @@ describe('async questions', () => {
       ['A?']
     )
     expect(extractPendingAsk([asked, userRow('sent')])).toBeNull()
+  })
+})
+
+// Verified against omp 18.8.6's ask selector in a herdr pane: see buildOmpAskAnswerKeys.
+describe('buildOmpAskAnswerKeys', () => {
+  const up = '\x1b[A'
+  const down = '\x1b[B'
+  const right = '\x1b[C'
+  const enter = '\r'
+  const space = ' '
+  const repeat = (raw: string, count: number): AskAnswerKeyGroup[] =>
+    Array.from({ length: count }, () => ({ raw }))
+  const choose = (labels: string[], multiSelect: boolean, question = 'Pick') => ({
+    question,
+    multiSelect,
+    options: labels.map((label) => ({ label }))
+  })
+
+  it('single-select: clamps Up to the top row, steps Down to the option, then Enter', () => {
+    expect(
+      buildOmpAskAnswerKeys({ questions: [choose(['Red', 'Green', 'Blue'], false)] }, [
+        { indices: [2] }
+      ])
+    ).toEqual([...repeat(up, 4), ...repeat(down, 2), { raw: enter }])
+  })
+
+  it('single-select free text: moves to Other, opens the editor, types, then Enter', () => {
+    expect(
+      buildOmpAskAnswerKeys({ questions: [choose(['Red', 'Green'], false)] }, [
+        { indices: [], other: 'Purple' }
+      ])
+    ).toEqual([...repeat(up, 3), ...repeat(down, 2), { raw: enter }, { text: 'Purple' }, { raw: enter }])
+  })
+
+  it('multi-select: Space toggles each checked row, then Enter submits the set', () => {
+    expect(
+      buildOmpAskAnswerKeys({ questions: [choose(['Ham', 'Olives', 'Basil'], true)] }, [
+        { indices: [2, 0] }
+      ])
+    ).toEqual([
+      ...repeat(up, 4),
+      { raw: space },
+      ...repeat(up, 4),
+      ...repeat(down, 2),
+      { raw: space },
+      { raw: enter }
+    ])
+  })
+
+  it('multi-select custom answer: toggles, submits the editor, then Enter confirms the review tab', () => {
+    expect(
+      buildOmpAskAnswerKeys({ questions: [choose(['Ham', 'Olives', 'Basil'], true)] }, [
+        { indices: [1], other: 'Pesto' }
+      ])
+    ).toEqual([
+      ...repeat(up, 4),
+      ...repeat(down, 1),
+      { raw: space },
+      ...repeat(up, 4),
+      ...repeat(down, 3),
+      { raw: enter },
+      { text: 'Pesto' },
+      { raw: enter },
+      { raw: enter }
+    ])
+  })
+
+  it('multi-question: an unanswered single-select is skipped with Right, then Enter submits the Submit tab', () => {
+    const prompt = {
+      questions: [choose(['Small', 'Large'], false, 'Size?'), choose(['Cheese'], false, 'Extra?')]
+    }
+    expect(buildOmpAskAnswerKeys(prompt, [{ indices: [0] }, {}])).toEqual([
+      ...repeat(up, 3),
+      { raw: enter },
+      { raw: right },
+      { raw: enter }
+    ])
+  })
+
+  it('multi-question: an empty multi-select advances on Enter, recording no selection', () => {
+    const prompt = { questions: [choose(['Ham', 'Olives'], true), choose(['A', 'B'], false, 'Two?')] }
+    expect(buildOmpAskAnswerKeys(prompt, [{}, { indices: [1] }])).toEqual([
+      { raw: enter },
+      ...repeat(up, 3),
+      ...repeat(down, 1),
+      { raw: enter },
+      { raw: enter }
+    ])
+  })
+})
+
+describe('isOmpAskLive', () => {
+  const prompt = {
+    questions: [
+      {
+        question: 'Which color should the badge use for the warning state?',
+        multiSelect: false,
+        options: [{ label: 'Red' }, { label: 'Green' }]
+      }
+    ]
+  }
+
+  it('matches the live first question by label and mode', () => {
+    expect(
+      isOmpAskLive(prompt, {
+        questions: [{ question: 'Which color should the badge', multiSelect: false, options: [{ label: 'Red' }, { label: 'Green' }] }]
+      })
+    ).toBe(true)
+  })
+
+  it('rejects a missing, changed, or differently ordered live ask', () => {
+    const options = [{ label: 'Green' }, { label: 'Red' }]
+    expect(isOmpAskLive(prompt, null)).toBe(false)
+    expect(
+      isOmpAskLive(prompt, { questions: [{ question: prompt.questions[0]!.question, multiSelect: false, options }] })
+    ).toBe(false)
+    expect(
+      isOmpAskLive(prompt, { questions: [{ question: 'Next?', multiSelect: false, options: [{ label: 'Red' }, { label: 'Green' }] }] })
+    ).toBe(false)
   })
 })

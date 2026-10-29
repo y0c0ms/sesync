@@ -16,11 +16,9 @@ import {
   useMobileNativeChatReplyReveals
 } from './mobile-native-chat-reply-reveals'
 import { MobileNativeChatRowOverlaysHost } from './MobileNativeChatRowOverlaysHost'
-import { nativeChatAskRequiresTerminal } from '../../../src/shared/native-chat-agent-support'
 
 type Props = {
   controller: MobileNativeChatController
-  activeSessionTabId?: string | null
   onOpenFile?: (pathText: string) => void
   images: MobileNativeChatImageAttachments
   structuredComposer?: MobileNativeChatStructuredComposer | null
@@ -42,7 +40,6 @@ type Props = {
 // Keep the terminal subscription and streaming gate above view toggles; the chat list unmounts below this boundary.
 export function MobileNativeChatOverlay({
   controller,
-  activeSessionTabId,
   onOpenFile,
   images,
   structuredComposer = null,
@@ -153,14 +150,6 @@ export function MobileNativeChatOverlay({
                 promptKey={controller.nativeChatPromptKey}
                 onDismissAsk={controller.dismissNativeChatAsk}
                 onAnswerAsk={controller.handleNativeChatAnswerAsk}
-                askRequiresTerminal={
-                  !controller.nativeChatStructured && nativeChatAskRequiresTerminal(agent)
-                }
-                onAnswerInTerminal={
-                  activeSessionTabId
-                    ? () => controller.setTabView(activeSessionTabId, 'terminal')
-                    : undefined
-                }
                 onCancelAsk={controller.handleNativeChatCancelAsk}
                 onCancelPrompt={controller.handleNativeChatCancelPrompt}
                 onCollapseAsk={controller.collapseNativeChatAsk}

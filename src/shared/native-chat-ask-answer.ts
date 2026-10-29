@@ -153,6 +153,89 @@ export function buildCodexAskAnswerKeys(
   return groups
 }
 
+const ASK_TOGGLE = ' '
+
+/** Moves omp's highlight to `target`: Up clamps at the top row, so enough Ups reach row one from any start. */
+function moveOmpAskRow(groups: AskAnswerKeyGroup[], question: AskQuestion, target: number): void {
+  for (let step = 0; step <= question.options.length; step += 1) {
+    groups.push({ raw: ASK_PREVIOUS_ROW })
+  }
+  for (let step = 0; step < target; step += 1) {
+    groups.push({ raw: ASK_NEXT_ROW })
+  }
+}
+
+/** omp's ask selector (verified in omp 18.8.6): digits do nothing; Up/Down move and clamp; Space toggles a
+ * multi-select row; Enter commits the highlighted row or the checked set and advances a multi-question tab.
+ * Other opens a custom editor whose Enter submits. A single question's multi-select stops at a review tab
+ * after a custom answer; a multi-question prompt ends on its Submit tab. Right skips an unanswered single-select. */
+export function buildOmpAskAnswerKeys(
+  prompt: AskPrompt,
+  selections: AskAnswerSelection[]
+): AskAnswerKeyGroup[] {
+  const multiQuestion = prompt.questions.length > 1
+  const groups: AskAnswerKeyGroup[] = []
+
+  prompt.questions.forEach((question, questionIndex) => {
+    const selection = selections[questionIndex]
+    const other = (selection?.other ?? '').trim()
+    const otherRow = question.options.length
+    const indices = [...new Set(selection?.indices ?? [])].sort((a, b) => a - b)
+
+    if (!question.multiSelect) {
+      if (!other && indices.length === 0) {
+        if (multiQuestion) {
+          groups.push({ raw: ASK_NEXT_TAB })
+        }
+        return
+      }
+      moveOmpAskRow(groups, question, other ? otherRow : indices[0]!)
+      groups.push({ raw: ASK_ENTER })
+      if (other) {
+        groups.push({ text: other }, { raw: ASK_ENTER })
+      }
+      return
+    }
+
+    for (const index of indices) {
+      moveOmpAskRow(groups, question, index)
+      groups.push({ raw: ASK_TOGGLE })
+    }
+    if (other) {
+      moveOmpAskRow(groups, question, otherRow)
+      groups.push({ raw: ASK_ENTER }, { text: other }, { raw: ASK_ENTER })
+      if (!multiQuestion) {
+        groups.push({ raw: ASK_ENTER })
+      }
+    } else {
+      groups.push({ raw: ASK_ENTER })
+    }
+  })
+
+  if (multiQuestion && groups.length > 0) {
+    groups.push({ raw: ASK_ENTER })
+  }
+  return groups
+}
+
+/** Whether omp's live selector shows the prompt's first question: keys address the question on screen, so a
+ * different or finished ask must not receive them. The screen may wrap long question text, so it may show a prefix. */
+export function isOmpAskLive(prompt: AskPrompt, live: AskPrompt | null): boolean {
+  const first = prompt.questions[0]
+  const shown = live?.questions[0]
+  if (!first || !shown) {
+    return false
+  }
+  const shownQuestion = shown.question.replaceAll(/\s+/g, ' ').trim()
+  return (
+    shownQuestion.length > 0 &&
+    first.question.replaceAll(/\s+/g, ' ').trim().startsWith(shownQuestion) &&
+    first.multiSelect === shown.multiSelect &&
+    first.options.length === shown.options.length &&
+    first.options.every((option, i) => option.label === shown.options[i]!.label)
+  )
+}
+
 /** Whether any question in `selections` carries an answer worth submitting. */
 export function hasAskAnswer(prompt: AskPrompt, selections: AskAnswerSelection[]): boolean {
   return prompt.questions.some((_, i) => isAnswered(selections[i]))

@@ -253,7 +253,6 @@ export function MobileSessionActiveContent({
       ))}
       <MobileNativeChatOverlay
         controller={nativeChatController}
-        activeSessionTabId={controller.activeSessionTab?.id}
         onOpenFile={fileLinksShown ? handleNativeChatFileTap : undefined}
         images={nativeChatImages}
         structuredComposer={nativeChatStructuredComposer}

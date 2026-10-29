@@ -1,5 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { colors, radii, spacing, typography } from '../theme/mobile-theme'
+import { StyleSheet, View } from 'react-native'
 import type { AskAnswerSelection, AskPrompt } from '../../../src/shared/native-chat-ask'
 import { MobileNativeChatAsk } from './MobileNativeChatAsk'
 import { MobileNativeChatPermission } from './MobileNativeChatPermission'
@@ -14,8 +13,6 @@ export function MobileNativeChatPromptCard({
   askKey,
   onDismissAsk,
   onAnswerAsk,
-  requiresTerminal = false,
-  onAnswerInTerminal,
   onCancelAsk,
   onCancelPrompt,
   onCollapseAsk,
@@ -30,8 +27,6 @@ export function MobileNativeChatPromptCard({
   askKey?: string | null
   onDismissAsk?: () => void
   onAnswerAsk?: (prompt: AskPrompt, selections: AskAnswerSelection[]) => Promise<boolean>
-  requiresTerminal?: boolean
-  onAnswerInTerminal?: () => void
   onCancelAsk?: () => Promise<boolean>
   onCancelPrompt?: (prompt?: NonNullable<MobileChatPermission['prompt']>) => Promise<boolean>
   onCollapseAsk?: () => void
@@ -42,22 +37,7 @@ export function MobileNativeChatPromptCard({
   question?: MobileChatQuestion | null
   onAnswerQuestion?: (text: string) => Promise<boolean>
 }): React.JSX.Element | null {
-  const card =
-    ask && requiresTerminal ? (
-      <View style={styles.terminalCard}>
-        <Text style={styles.explanation}>Answer this OMP question in the terminal.</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Answer in terminal"
-          accessibilityState={{ disabled: !onAnswerInTerminal }}
-          disabled={!onAnswerInTerminal}
-          onPress={onAnswerInTerminal}
-          style={styles.terminalButton}
-        >
-          <Text style={styles.terminalButtonText}>Answer in terminal</Text>
-        </Pressable>
-      </View>
-    ) : ask ? (
+  const card = ask ? (
       <MobileNativeChatAsk
         key={askKey ?? 'ask'}
         prompt={ask}
@@ -111,25 +91,4 @@ export function MobileNativeChatPromptCard({
 
 const styles = StyleSheet.create({
   collapsed: { display: 'none' },
-  terminalCard: {
-    backgroundColor: colors.bgPanel,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderSubtle,
-    padding: spacing.md,
-    gap: spacing.sm
-  },
-  explanation: { color: colors.textPrimary, fontSize: typography.bodySize },
-  terminalButton: {
-    alignSelf: 'flex-start',
-    minHeight: 44,
-    justifyContent: 'center',
-    backgroundColor: colors.surfaceBright,
-    borderRadius: radii.button,
-    paddingHorizontal: spacing.md
-  },
-  terminalButtonText: {
-    color: colors.bgBase,
-    fontSize: typography.bodySize,
-    fontWeight: '600'
-  }
 })

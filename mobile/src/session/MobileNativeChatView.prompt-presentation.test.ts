@@ -134,24 +134,17 @@ afterEach(() => {
   tree = null
   vi.unstubAllGlobals()
 })
-describe('terminal prompt presentation with the production view, card and composer', () => {
-  it('forwards terminal navigation without answering or cancelling the question', async () => {
-    const onAnswerInTerminal = vi.fn()
-    const onAnswerAsk = vi.fn(async () => true)
-    const onCancelAsk = vi.fn(async () => true)
+describe('prompt presentation with the production view, card and composer', () => {
+  it('renders an omp ask natively with its options, and no terminal hand-off', async () => {
     await render({
-      ask: { questions: [{ question: 'Pick', options: [{ label: 'A' }], multiSelect: false }] },
-      askRequiresTerminal: true,
-      onAnswerInTerminal,
-      onAnswerAsk,
-      onCancelAsk
+      ask: {
+        questions: [{ question: 'Pick', options: [{ label: 'A' }, { label: 'B' }], multiSelect: false }]
+      },
+      onAnswerAsk: vi.fn(async () => true),
+      onCancelAsk: vi.fn(async () => true)
     })
-    const button = tree!.root.findByProps({ accessibilityLabel: 'Answer in terminal' })
-    act(() => button.props.onPress())
-    expect(onAnswerInTerminal).toHaveBeenCalledOnce()
-    expect(onAnswerAsk).not.toHaveBeenCalled()
-    expect(onCancelAsk).not.toHaveBeenCalled()
-    expect(tree!.root.findAllByType(MobileNativeChatAsk)).toHaveLength(0)
+    expect(tree!.root.findAllByType(MobileNativeChatAsk)).toHaveLength(1)
+    expect(tree!.root.findAllByProps({ accessibilityLabel: 'Answer in terminal' })).toHaveLength(0)
   })
 
   it('accepted Deny hides exactly that occurrence and restores Send across reconnect', async () => {

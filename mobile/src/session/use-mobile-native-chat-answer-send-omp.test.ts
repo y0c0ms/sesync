@@ -5,11 +5,7 @@ import type { AskPrompt } from '../../../src/shared/native-chat-ask'
 import type { RpcClient } from '../transport/rpc-client'
 import { useMobileNativeChatAnswerSend } from './use-mobile-native-chat-answer-send'
 import { useNativeChatAcceptedAction } from './use-native-chat-action-outcomes'
-import {
-  isMobileNativeChatInputStale,
-  markMobileNativeChatInputStale,
-  resetMobileNativeChatStaleInputForTests
-} from './native-chat/mobile-native-chat-stale-input'
+import { resetMobileNativeChatStaleInputForTests } from './native-chat/mobile-native-chat-stale-input'
 import { resetMobileNativeChatTerminalWritesForTests } from './native-chat/mobile-native-chat-terminal-write-lock'
 
 vi.mock('../terminal/worker-terminal-takeover-report', () => ({
@@ -30,7 +26,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function mount(agent = 'omp') {
+function mount(live: AskPrompt | null) {
   const sendRequest = vi.fn<RpcClient['sendRequest']>().mockResolvedValue({
     id: 'send',
     ok: true,
@@ -47,7 +43,6 @@ function mount(agent = 'omp') {
     notifyForeground: () => {},
     close: () => {}
   }
-  const agentRef = { current: agent }
   const onSendError = vi.fn()
   const onAccepted = vi.fn()
   let answer: ReturnType<typeof useMobileNativeChatAnswerSend>['answerAsk'] | undefined
@@ -57,7 +52,8 @@ function mount(agent = 'omp') {
       enabled: true,
       handleRef: { current: 'terminal' },
       deviceTokenRef: { current: 'device' },
-      agentRef,
+      agentRef: { current: 'omp' },
+      liveAskRef: { current: live },
       sessionId: 'session',
       streamIdentity: 'host\0folder\0tab\0session',
       onSendError
@@ -70,7 +66,6 @@ function mount(agent = 'omp') {
   })
   return {
     sendRequest,
-    agentRef,
     onSendError,
     onAccepted,
     answer: () => {
@@ -82,38 +77,40 @@ function mount(agent = 'omp') {
   }
 }
 
-describe('OMP terminal-only question answers', () => {
-  it('refuses without healing drafts, writing input or dismissing the card', async () => {
-    const f = mount()
-    markMobileNativeChatInputStale('terminal')
-    await expect(f.answer()).resolves.toBe(false)
-    expect(f.sendRequest).not.toHaveBeenCalled()
-    expect(isMobileNativeChatInputStale('terminal')).toBe(true)
-    expect(f.onAccepted).not.toHaveBeenCalled()
-    expect(f.onSendError).toHaveBeenCalledWith('Answer this question in terminal view')
-  })
-
-  it('refuses a retained answer callback after the live agent becomes OMP', async () => {
-    const f = mount('claude')
-    f.agentRef.current = 'omp'
-    await expect(f.answer()).resolves.toBe(false)
-    expect(f.sendRequest).not.toHaveBeenCalled()
-    expect(f.onAccepted).not.toHaveBeenCalled()
-  })
-
-  it('stops paced writes before another group reaches a replacement OMP agent', async () => {
-    const f = mount('claude')
+describe('omp ask answers', () => {
+  it('sends the selector keys paced while the live ask is this prompt', async () => {
+    const f = mount(prompt)
     let sent: Promise<boolean> | undefined
     await act(async () => {
       sent = f.answer()
     })
-    expect(f.sendRequest).toHaveBeenCalledTimes(1)
-    f.agentRef.current = 'omp'
     await act(async () => {
       await vi.runAllTimersAsync()
     })
-    await expect(sent).resolves.toBe(false)
-    expect(f.sendRequest).toHaveBeenCalledTimes(1)
+    await expect(sent).resolves.toBe(true)
+    const up = '\x1b[A'
+    const down = '\x1b[B'
+    const texts = [up, up, up, ' ', up, up, up, down, ' ', '\r']
+    const sends = f.sendRequest.mock.calls.filter(([method]) => method === 'terminal.send')
+    expect(sends.map(([, params]) => params)).toEqual(
+      texts.map((text) => expect.objectContaining({ terminal: 'terminal', text }))
+    )
+    expect(f.onAccepted).toHaveBeenCalledOnce()
+  })
+
+  it('sends nothing when no live ask shows the prompt, and reports why', async () => {
+    const f = mount(null)
+    await expect(f.answer()).resolves.toBe(false)
+    expect(f.sendRequest).not.toHaveBeenCalled()
     expect(f.onAccepted).not.toHaveBeenCalled()
+    expect(f.onSendError).toHaveBeenCalledWith('Answer not sent — omp is no longer asking this question')
+  })
+
+  it('sends nothing when the live ask is a different question', async () => {
+    const f = mount({
+      questions: [{ question: 'Other?', multiSelect: true, options: [{ label: 'A' }, { label: 'B' }] }]
+    })
+    await expect(f.answer()).resolves.toBe(false)
+    expect(f.sendRequest).not.toHaveBeenCalled()
   })
 })

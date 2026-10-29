@@ -30,6 +30,9 @@ NEW_TAB_TEXT='agenthub new tab marker'    # printed by the omp that a new tab st
 TABLE_PROMPT='e2e table please'            # arms the table scenario: its reply is the markdown table
 TABLE_CELL='Fit mode wraps this long second column onto several lines so every word stays visible on the phone without scrolling'
 TABLE_REPLY="| Setting | Description |\n| --- | --- |\n| Column layout | ${TABLE_CELL} |\n| Scrolling | Only code that cannot wrap keeps a horizontal scroll. |"
+# Ask prompt arms omp's ask tool with a single-select question; its answer's follow-up is ASK_REPLY.
+ASK_PROMPT='e2e ask please'
+ASK_REPLY='e2e ask followup'
 PIXEL_PNG_B64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 
 die() {
@@ -67,6 +70,13 @@ rules:
   - name: approval
     match: '$APPROVAL_PROMPT'
     reply: {tool_call: {name: bash, arguments: {command: "printf approved > e2e-approved.txt"}}}
+  - name: ask-single
+    match: '$ASK_PROMPT\\s*$'
+    reply: {tool_call: {name: ask, arguments: {questions: [{id: color, question: "Which color?", options: [{label: Red, description: warm}, {label: Green}, {label: Blue}], recommended: 1}]}}}
+  - name: ask-single-followup
+    match: '$ASK_PROMPT\\s*$'
+    when: tool_result
+    reply: {text: "$ASK_REPLY"}
   - name: after-tool
     when: tool_result
     reply: {text: "finished"}
@@ -320,6 +330,8 @@ EOF
     printf "E2E_NEW_TAB_TEXT='%s'\n" "$NEW_TAB_TEXT"
     printf "E2E_TABLE_PROMPT='%s'\n" "$TABLE_PROMPT"
     printf "E2E_TABLE_CELL='%s'\n" "$TABLE_CELL"
+    printf "E2E_ASK_PROMPT='%s'\n" "$ASK_PROMPT"
+    printf "E2E_ASK_REPLY='%s'\n" "$ASK_REPLY"
     printf "E2E_REVOKE_CMD='%s'\n" "HOME=$HOME_SB SESYNC_CONFIG_DIR=$state/config $SESYNC_BIN bridge revoke $DEVICE"
     printf "HERDR_PID='%s'\n" "$HERDR_PID"
     printf "FAKE_MODEL_PID='%s'\n" "$FAKE_MODEL_PID"
