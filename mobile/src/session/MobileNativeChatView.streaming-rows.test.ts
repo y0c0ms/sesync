@@ -230,6 +230,7 @@ function Harness({
   } as unknown as MobileNativeChatController
   return createElement(MobileNativeChatOverlay, {
     controller,
+    imageSource: null,
     onOpenFile: stable.onComposerTextChange,
     images: {
       attachments: [],

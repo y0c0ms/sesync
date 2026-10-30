@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { Animated, View, Text, Pressable, ActivityIndicator } from 'react-native'
 import { saveTerminalTextScale } from '../storage/preferences'
 import { MobileBrowserPane } from '../browser/MobileBrowserPane'
@@ -96,6 +97,11 @@ export function MobileSessionActiveContent({
     conversationAgent,
     handleCreateTerminal
   } = controller
+  // Stable, so chat images already shown are not read again on every render.
+  const nativeChatImageSource = useMemo(
+    () => (client ? { client, worktreeId } : null),
+    [client, worktreeId]
+  )
   const emptyStateAction = resolveMobileSessionEmptyStateAction({
     conversationAgent,
     connState,
@@ -253,6 +259,7 @@ export function MobileSessionActiveContent({
       ))}
       <MobileNativeChatOverlay
         controller={nativeChatController}
+        imageSource={nativeChatImageSource}
         onOpenFile={fileLinksShown ? handleNativeChatFileTap : undefined}
         images={nativeChatImages}
         structuredComposer={nativeChatStructuredComposer}

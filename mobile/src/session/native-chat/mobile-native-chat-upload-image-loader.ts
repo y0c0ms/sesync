@@ -4,8 +4,9 @@ import {
   type MobileFileTabDocRpcSender
 } from '../../files/mobile-file-tab-doc-operations'
 
-/** The staged image at an absolute upload path as a data URI; null when the host sends no image. Refusals throw. */
-export async function readUploadImageDataUri(
+/** A host image as a data URI: an absolute path anywhere on the host (a staged upload, a picture an agent made), or a
+ *  path relative to the worktree. Null when the host sends no image; refusals throw. */
+export async function readHostImageDataUri(
   client: MobileFileTabDocRpcSender,
   worktreeId: string,
   path: string

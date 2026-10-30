@@ -73,6 +73,7 @@ function overlayElement(tick: Tick): ReturnType<typeof createElement> {
   } as unknown as MobileNativeChatController
   return createElement(MobileNativeChatOverlay, {
     controller,
+    imageSource: null,
     onOpenFile: vi.fn(),
     images: {
       attachments: [],

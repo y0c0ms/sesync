@@ -1,4 +1,4 @@
-import type { Code, List, RootContent, Table } from 'mdast'
+import type { Code, List, PhrasingContent, RootContent, Table } from 'mdast'
 import { Fragment, type ReactNode } from 'react'
 import { Pressable, Text as NativeText, View, type StyleProp, type TextStyle } from 'react-native'
 import type { NativeChatVisualDirective } from '../../../src/shared/native-chat-visual-directive'
@@ -99,6 +99,55 @@ function renderTable(node: Table, key: number, ctx: MarkdownBlockContext): React
   )
 }
 
+/** A paragraph holding images (`![a](x)\n![b](y)` is one paragraph): each image draws as a block,
+ *  the words around them as paragraphs between, so no image is left as a bare link. */
+function renderImageParagraph(
+  children: readonly PhrasingContent[],
+  ctx: MarkdownBlockContext,
+  text: ParagraphText,
+  renderImage: (href: string, alt: string) => ReactNode
+): ReactNode[] {
+  const out: ReactNode[] = []
+  let run: PhrasingContent[] = []
+  const flush = () => {
+    // The line breaks and spaces beside an image belong to no paragraph.
+    const blank = run.map(
+      (node) => node.type === 'break' || (node.type === 'text' && node.value.trim() === '')
+    )
+    const start = blank.indexOf(false)
+    if (start !== -1) {
+      const words = run.slice(start, blank.lastIndexOf(false) + 1)
+      const first = words[0]!
+      if (first.type === 'text') {
+        words[0] = { ...first, value: first.value.trimStart() }
+      }
+      const last = words[words.length - 1]!
+      if (last.type === 'text') {
+        words[words.length - 1] = { ...last, value: last.value.trimEnd() }
+      }
+      const index = out.length
+      out.push(
+        <MarkdownText key={`text:${index}`} selectable={text.selectable} style={text.style}>
+          {renderInline(words, ctx, undefined, `${index}:`)}
+        </MarkdownText>
+      )
+    }
+    run = []
+  }
+  for (const child of children) {
+    if (child.type === 'image') {
+      flush()
+      out.push(
+        <Fragment key={`image:${out.length}`}>{renderImage(child.url, child.alt ?? '')}</Fragment>
+      )
+    } else {
+      run.push(child)
+    }
+  }
+  flush()
+  return out
+}
+
 function renderBlock(
   node: RootContent,
   key: number,
@@ -128,8 +177,12 @@ function renderBlock(
           </Fragment>
         ) : null
       }
-      if (node.children.length === 1 && only?.type === 'image' && ctx.renderImage) {
-        return <Fragment key={key}>{ctx.renderImage(only.url, only.alt ?? '')}</Fragment>
+      if (ctx.renderImage && node.children.some((child) => child.type === 'image')) {
+        return (
+          <Fragment key={key}>
+            {renderImageParagraph(node.children, ctx, text, ctx.renderImage)}
+          </Fragment>
+        )
       }
       if (node.children.length === 1 && only?.type === 'image' && /^https?:\/\//i.test(only.url)) {
         return (

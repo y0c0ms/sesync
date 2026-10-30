@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RpcClient } from '../transport/rpc-client'
 import {
   createUploadImageLoader,
-  readUploadImageDataUri,
+  readHostImageDataUri,
   type UploadImageLoader
 } from './native-chat/mobile-native-chat-upload-image-loader'
 import {
@@ -33,7 +33,7 @@ export function useMobileNativeChatUploadImages({
       return
     }
     const loader = createUploadImageLoader({
-      read: (path) => readUploadImageDataUri(client, worktreeId, path),
+      read: (path) => readHostImageDataUri(client, worktreeId, path),
       onLoaded: (path, dataUri) => setLoaded((previous) => ({ ...previous, [path]: dataUri }))
     })
     loaderRef.current = loader

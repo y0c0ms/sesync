@@ -216,6 +216,7 @@ function Harness(props: HarnessProps) {
   captureRenderedController(current)
   return createElement(MobileNativeChatOverlay, {
     controller: current,
+    imageSource: null,
     onOpenFile: vi.fn(),
     images: {
       sendNativeChat: controller.handleNativeChatSend,

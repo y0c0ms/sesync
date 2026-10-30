@@ -243,3 +243,24 @@ it('renders document images through the image renderer, including reference synt
   expect(renderImage).toHaveBeenCalledWith('assets/diagram.png', 'Architecture')
   expect(renderImage).toHaveBeenCalledWith('assets/other.png', 'Reference')
 })
+
+it('draws every image of a paragraph as an image, keeping the words between them', () => {
+  const renderImage = vi.fn((href: string, alt: string) => createElement('View', { href, alt }))
+  act(() => {
+    renderer = create(
+      createElement(MobileMarkdown, {
+        content:
+          '![icon](/tmp/icon.png)\n![sheet](/tmp/sheet.png) both **sizes**\n![tail](/tmp/t.png)',
+        renderImage
+      })
+    )
+  })
+  expect(renderImage.mock.calls).toEqual([
+    ['/tmp/icon.png', 'icon'],
+    ['/tmp/sheet.png', 'sheet'],
+    ['/tmp/t.png', 'tail']
+  ])
+  expect(texts(renderer!)).toEqual(['both sizes'])
+  // No image is left behind as a link that would try to open the host path.
+  expect(renderer!.root.findAll((node) => typeof node.props.onPress === 'function')).toEqual([])
+})

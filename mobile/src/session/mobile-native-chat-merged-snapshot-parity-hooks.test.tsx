@@ -223,6 +223,7 @@ async function mountPhone(): Promise<Phone> {
     } as unknown as MobileNativeChatController
     return createElement(MobileNativeChatOverlay, {
       controller,
+      imageSource: null,
       onOpenFile: () => {},
       images: OVERLAY_IMAGES,
       onMicPress: () => {},
