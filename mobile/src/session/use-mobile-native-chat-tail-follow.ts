@@ -65,6 +65,7 @@ export function useMobileNativeChatTailFollow(args: {
   const atTailRef = useRef(true)
   const userScrollActiveRef = useRef(false)
   const userScrollSettleFrameRef = useRef<number | null>(null)
+  const tailFrameRef = useRef<number | null>(null)
   const scopeKeyRef = useRef(scopeKey)
 
   // Single writer, so the event-time ref and the render flag cannot disagree.
@@ -96,9 +97,21 @@ export function useMobileNativeChatTailFollow(args: {
 
   const pinToTailAfterContentResize = useCallback(
     (_width: number, height: number) => {
-      if (followingRef.current && hasItems) {
-        listRef.current?.scrollToOffset({ animated: false, offset: height })
+      if (!followingRef.current || !hasItems) {
+        return
       }
+      listRef.current?.scrollToOffset({ animated: false, offset: height })
+      // Android can run that scroll before the native content has grown and clamp it to the old end. A reply that
+      // grows in one step (a picture) then sits below the screen until something else resizes; pin again once laid out.
+      if (tailFrameRef.current !== null) {
+        cancelAnimationFrame(tailFrameRef.current)
+      }
+      tailFrameRef.current = requestAnimationFrame(() => {
+        tailFrameRef.current = null
+        if (followingRef.current) {
+          listRef.current?.scrollToOffset({ animated: false, offset: height })
+        }
+      })
     },
     [hasItems]
   )
@@ -204,6 +217,14 @@ export function useMobileNativeChatTailFollow(args: {
   }, [scopeKey, jumpToTail])
 
   useEffect(() => clearUserScrollSettle, [clearUserScrollSettle])
+  useEffect(
+    () => () => {
+      if (tailFrameRef.current !== null) {
+        cancelAnimationFrame(tailFrameRef.current)
+      }
+    },
+    []
+  )
 
   return {
     listProps: { ref: attachList },

@@ -44,7 +44,7 @@ vi.mock('./native-chat/composer/MobileNativeChatComposer', async () => {
 describe('MobileNativeChatView: tail-follow', () => {
   installChatViewHooks()
 
-  it('lets content growth own streaming tail-follow without a delayed animated command', async () => {
+  it('pins to the grown content now and again a frame later, never animated', async () => {
     vi.useFakeTimers()
     try {
       const folded = [assistantTurn('a1', 'Starting')]
@@ -59,10 +59,15 @@ describe('MobileNativeChatView: tail-follow', () => {
 
       expect(scrollToOffset).toHaveBeenCalledOnce()
       expect(scrollToOffset).toHaveBeenLastCalledWith({ animated: false, offset: 900 })
+      // Android may clamp the first scroll to the content before it grew; the frame-later pin reaches the new end.
       await act(async () => {
         vi.advanceTimersByTime(60)
       })
-      expect(scrollToOffset).toHaveBeenCalledOnce()
+      expect(scrollToOffset.mock.calls).toEqual([
+        [{ animated: false, offset: 900 }],
+        [{ animated: false, offset: 900 }]
+      ])
+      expect(scrollToEnd).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
     }
