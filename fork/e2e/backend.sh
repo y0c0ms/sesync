@@ -33,6 +33,10 @@ TABLE_REPLY="| Setting | Description |\n| --- | --- |\n| Column layout | ${TABLE
 # Ask prompt arms omp's ask tool with a single-select question; its answer's follow-up is ASK_REPLY.
 ASK_PROMPT='e2e ask please'
 ASK_REPLY='e2e ask followup'
+# Draw prompt: the reply shows two pictures by their absolute host paths, outside the project, as an agent shows
+# what it made. Both are one paragraph (`![a](x)\n![b](y)`); the spec finds them by their alt text.
+DRAW_PROMPT='e2e draw please'
+DRAW_ALTS='e2e drawing one|e2e drawing two'
 PIXEL_PNG_B64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 
 die() {
@@ -86,6 +90,9 @@ rules:
   - name: table
     match: '$TABLE_PROMPT\\s*$'
     reply: {text: "$TABLE_REPLY"}
+  - name: draw
+    match: '$DRAW_PROMPT\\s*$'
+    reply: {text: "Here it is:\\n\\n![e2e drawing one](${1%/*}/fixtures/e2e.png)\\n![e2e drawing two](${1%/*}/fixtures/e2e.png)"}
   - name: reply
     reply: {text: "$REPLY_TEXT"}
 EOF
@@ -332,6 +339,8 @@ EOF
     printf "E2E_TABLE_CELL='%s'\n" "$TABLE_CELL"
     printf "E2E_ASK_PROMPT='%s'\n" "$ASK_PROMPT"
     printf "E2E_ASK_REPLY='%s'\n" "$ASK_REPLY"
+    printf "E2E_DRAW_PROMPT='%s'\n" "$DRAW_PROMPT"
+    printf "E2E_DRAW_ALTS='%s'\n" "$DRAW_ALTS"
     printf "E2E_REVOKE_CMD='%s'\n" "HOME=$HOME_SB SESYNC_CONFIG_DIR=$state/config $SESYNC_BIN bridge revoke $DEVICE"
     printf "HERDR_PID='%s'\n" "$HERDR_PID"
     printf "FAKE_MODEL_PID='%s'\n" "$FAKE_MODEL_PID"
