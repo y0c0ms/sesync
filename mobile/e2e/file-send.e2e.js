@@ -1,3 +1,4 @@
+const assert = require('node:assert/strict')
 const { execSync } = require('child_process')
 const crypto = require('crypto')
 const fs = require('fs')
@@ -192,11 +193,16 @@ describe('file send', () => {
       typedIntoPane = true
       const stored = await waitForInboxFile(120000)
       const received = fs.readFileSync(stored)
-      expect(received.length).toBe(FILE_BYTES)
-      expect(sha256(received)).toBe(sha256(source))
+      // Detox owns the global expect (native matchers only), so plain values are checked with node:assert.
+      assert.equal(received.length, FILE_BYTES, 'the inbox file has the wrong size')
+      assert.equal(sha256(received), sha256(source), 'the inbox file is not the file that was sent')
 
       // ...its name is kept (space and accent), with no partial file left behind...
-      expect(fs.readdirSync(inboxDir()).filter((name) => name.endsWith('.part'))).toEqual([])
+      assert.deepEqual(
+        fs.readdirSync(inboxDir()).filter((name) => name.endsWith('.part')),
+        [],
+        'a partial upload file was left in the inbox'
+      )
 
       // ...and the pane got the path as a quoted @ reference, typed but not sent.
       const deadlinePane = Date.now() + 60000
@@ -207,7 +213,7 @@ describe('file send', () => {
         }
         await sleep(1000)
       }
-      expect(paneText()).toContain('e2e send')
+      assert.ok(paneText().includes('e2e send'), 'the pane did not receive the file name')
       await shot('10-file-send-done')
     } finally {
       if (!synchronized) {
