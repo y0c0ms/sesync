@@ -82,6 +82,7 @@ export function MobileSessionActiveContent({
     handleHaptic,
     nativeChatImages,
     nativeChatStructuredComposer,
+    nativeChatSendFile,
     activeMarkdownTab,
     activeFileTab,
     activeBrowserTab,
@@ -263,6 +264,7 @@ export function MobileSessionActiveContent({
         onOpenFile={fileLinksShown ? handleNativeChatFileTap : undefined}
         images={nativeChatImages}
         structuredComposer={nativeChatStructuredComposer}
+        onSendFile={nativeChatSendFile}
         onMicPress={dictationEnabled ? handleDictationToggle : undefined}
         micActive={dictation.isRecording}
         dictationMode={dictationMode}

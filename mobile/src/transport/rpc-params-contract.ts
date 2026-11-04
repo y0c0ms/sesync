@@ -23,20 +23,37 @@ export type MachinesRpcParams = {
 }
 export type MachinesRpcMethodName = keyof MachinesRpcParams
 
-type MachinesRpcValue<Method extends MachinesRpcMethodName> = MachinesRpcParams[Method] extends null
-  ? void
-  : MachinesRpcParams[Method]
+// File transfer served by sesync's bridge (docs/BRIDGE.md, "File transfer"). It is a `transfer.*` namespace of its own
+// because Orca's catalog already has `files.commitUpload` with other params (a worktree-scoped rename); a method of
+// that name with a different shape would answer an Orca-shaped call wrongly. Orca's desktop does not serve these, so it
+// answers method_not_found, which is why the composer offers Send file only when the host lists
+// `sesync.file-transfer.v1`. Only the upload half is here: the app sends files, it does not pull them.
+export type TransferRpcParams = {
+  'transfer.startUpload': { name: string; expectedBase64Length?: number }
+  // `offset` counts base64 characters already sent, not bytes; chunks arrive in order.
+  'transfer.appendUploadChunk': { uploadId: string; offset: number; contentBase64: string }
+  'transfer.commitUpload': { uploadId: string }
+  'transfer.abortUpload': { uploadId: string }
+}
+export type TransferRpcMethodName = keyof TransferRpcParams
 
-export type RpcMethodName = CatalogRpcMethodName | MachinesRpcMethodName
+type BridgeRpcParams = MachinesRpcParams & TransferRpcParams
+type BridgeRpcMethodName = MachinesRpcMethodName | TransferRpcMethodName
+
+type BridgeRpcValue<Method extends BridgeRpcMethodName> = BridgeRpcParams[Method] extends null
+  ? void
+  : BridgeRpcParams[Method]
+
+export type RpcMethodName = CatalogRpcMethodName | BridgeRpcMethodName
 
 export type RpcParams<Method extends RpcMethodName> = Method extends CatalogRpcMethodName
   ? CatalogRpcParams<Method>
-  : Method extends MachinesRpcMethodName
-    ? MachinesRpcValue<Method>
+  : Method extends BridgeRpcMethodName
+    ? BridgeRpcValue<Method>
     : never
 
 export type RpcSendParams<Method extends RpcMethodName> = Method extends CatalogRpcMethodName
   ? CatalogRpcSendParams<Method>
-  : Method extends MachinesRpcMethodName
-    ? MachinesRpcValue<Method>
+  : Method extends BridgeRpcMethodName
+    ? BridgeRpcValue<Method>
     : never

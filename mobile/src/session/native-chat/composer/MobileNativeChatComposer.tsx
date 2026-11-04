@@ -8,7 +8,10 @@ import { MobileNativeChatComposerField } from './MobileNativeChatComposerField'
 import { MobileNativeChatComposerAttachments } from './MobileNativeChatComposerAttachments'
 import type { PendingNativeChatFile } from './mobile-native-chat-file-attachment'
 import { ActionSheetModal } from '../../../components/ActionSheetModal'
-import { mobileNativeChatAttachActions } from '../../mobile-native-chat-attach-actions'
+import {
+  mobileNativeChatAttachActions,
+  mobileNativeChatTerminalAttachActions
+} from '../../mobile-native-chat-attach-actions'
 import {
   MobileNativeChatSessionOptionPickers,
   type MobileNativeChatPickerPresentation,
@@ -51,6 +54,8 @@ type Props = {
   agent?: string | null
   sessionOptions?: MobileNativeChatSessionOptionPickersProps | null
   onAttachImage?: () => void
+  /** Send any file to the machine the chat runs on; its path is typed into the prompt. Terminal-backed chats only. */
+  onSendFile?: () => void
   attachments?: PendingNativeChatImage[]
   onRemoveAttachment?: (id: string) => void
   isAttaching?: boolean
@@ -94,7 +99,8 @@ export function MobileNativeChatComposer({
   placeholder = NATIVE_CHAT_COMPOSER_PLACEHOLDER,
   filePaths = NO_FILE_PATHS,
   onNeedFiles,
-  stop = null
+  stop = null,
+  onSendFile
 }: Props): React.JSX.Element {
   const fallbackInputRef = useRef<TextInput>(null)
   const fieldRef = inputRef ?? fallbackInputRef
@@ -189,9 +195,10 @@ export function MobileNativeChatComposer({
     }
   }
 
-  // A terminal-backed chat has only photos to add, so its + opens the library at once.
-  const attachPress = structured ? () => setAttachOpen(true) : onAttachImage
-  const attachLabel = structured ? 'Add to message' : 'Attach image'
+  // A terminal-backed chat with nothing but photos to add opens the library at once. When the host can also take a
+  // file (`onSendFile`), the + opens a sheet to choose between them.
+  const attachPress = structured || onSendFile ? () => setAttachOpen(true) : onAttachImage
+  const attachLabel = structured || onSendFile ? 'Add to message' : 'Attach image'
 
   return (
     <View>
@@ -314,20 +321,24 @@ export function MobileNativeChatComposer({
           </View>
         </View>
       </View>
-      {structured ? (
+      {structured || onSendFile ? (
         <ActionSheetModal
           visible={attachOpen}
           onClose={() => setAttachOpen(false)}
-          actions={mobileNativeChatAttachActions({
-            onPhotos: onAttachImage,
-            onFiles: structured.onAttachFiles,
-            onWorkspaceFile: agentHubFeatureShown('chat.mentionSuggestions')
-              ? menu.openFileMenu
-              : undefined,
-            onSkills: () => menu.openSlashMenu('skill'),
-            onCommands: () => menu.openSlashMenu('command'),
-            skillCount: menu.skillCount
-          })}
+          actions={
+            structured
+              ? mobileNativeChatAttachActions({
+                  onPhotos: onAttachImage,
+                  onFiles: structured.onAttachFiles,
+                  onWorkspaceFile: agentHubFeatureShown('chat.mentionSuggestions')
+                    ? menu.openFileMenu
+                    : undefined,
+                  onSkills: () => menu.openSlashMenu('skill'),
+                  onCommands: () => menu.openSlashMenu('command'),
+                  skillCount: menu.skillCount
+                })
+              : mobileNativeChatTerminalAttachActions({ onPhotos: onAttachImage, onSendFile })
+          }
         />
       ) : null}
     </View>

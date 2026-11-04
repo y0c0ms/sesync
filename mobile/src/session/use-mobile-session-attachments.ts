@@ -12,6 +12,8 @@ import {
 } from './native-chat/mobile-native-chat-eligibility'
 import { useMobileAttachmentInputLeaseGate } from './use-mobile-attachment-input-lease-gate'
 import { useMobileTerminalPaste } from './use-mobile-terminal-paste'
+import { useMobileFileTransfer } from './use-mobile-file-transfer'
+import { mobileFileTransferOffered } from './mobile-file-transfer-capability'
 import type { MobileSessionAccessorySelectionModel } from './use-mobile-session-accessory-selection'
 
 export function useMobileSessionAttachments(scope: MobileSessionAccessorySelectionModel) {
@@ -116,6 +118,18 @@ export function useMobileSessionAttachments(scope: MobileSessionAccessorySelecti
       nativeChatController.nativeChatSessionOptions?.controller.conversationCommands,
     files: nativeChatFiles
   })
+  const fileTransfer = useMobileFileTransfer({
+    client,
+    activeHandle,
+    canSend,
+    connState,
+    deviceTokenRef,
+    showToast,
+    onSuccess: triggerSelection,
+    onError: triggerError,
+    beforeTerminalSend: flushPendingLiveInputBeforeAttachmentSend
+  })
+  const fileTransferOffered = mobileFileTransferOffered({ hostCapabilities, structuredNativeChat })
 
   useEffect(() => {
     let mounted = true
@@ -156,7 +170,10 @@ export function useMobileSessionAttachments(scope: MobileSessionAccessorySelecti
     attachImage,
     isAttaching,
     nativeChatImages,
-    nativeChatStructuredComposer
+    nativeChatStructuredComposer,
+    // Defined only where it is offered, so the composer shows Send file exactly there.
+    nativeChatSendFile: fileTransferOffered ? () => void fileTransfer.sendFile() : undefined,
+    fileTransfer
   }
 }
 

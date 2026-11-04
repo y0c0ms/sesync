@@ -43,3 +43,25 @@ export function mobileNativeChatAttachActions(args: {
   )
   return actions
 }
+
+// A terminal-backed chat: photos go to the image pipeline, and a file goes to the machine's inbox with its path typed
+// into the prompt. Photos come first because they are the action this + opened straight to before the file action.
+export function mobileNativeChatTerminalAttachActions(args: {
+  onPhotos: (() => void) | undefined
+  onSendFile: (() => void) | undefined
+}): ActionSheetAction[] {
+  const actions: ActionSheetAction[] = []
+  if (args.onPhotos) {
+    actions.push({ label: 'Photos', icon: Image, closeBeforePress: true, onPress: args.onPhotos })
+  }
+  if (args.onSendFile) {
+    actions.push({
+      label: 'Send file',
+      hint: 'Any file or zip, to this machine',
+      icon: Paperclip,
+      closeBeforePress: true,
+      onPress: args.onSendFile
+    })
+  }
+  return actions
+}

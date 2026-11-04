@@ -28,6 +28,8 @@ type Props = {
   onOpenFile?: (pathText: string) => void
   images: MobileNativeChatImageAttachments
   structuredComposer?: MobileNativeChatStructuredComposer | null
+  /** Set only where the host supports file transfer; see mobileFileTransferOffered. */
+  onSendFile?: () => void
   onMicPress: (() => void) | undefined
   micActive: boolean
   dictationMode: string | undefined
@@ -50,6 +52,7 @@ export function MobileNativeChatOverlay({
   onOpenFile,
   images,
   structuredComposer = null,
+  onSendFile,
   onMicPress,
   micActive,
   dictationMode,
@@ -200,6 +203,7 @@ export function MobileNativeChatOverlay({
                   onNeedFiles={controller.loadNativeChatFiles}
                   sessionOptions={controller.nativeChatSessionOptions}
                   structuredComposer={structuredComposer}
+                  onSendFile={onSendFile}
                   keyboardInset={keyboardInset}
                 />
               </MobileNativeChatReplyRevealsContext.Provider>

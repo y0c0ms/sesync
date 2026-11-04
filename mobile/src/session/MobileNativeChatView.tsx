@@ -112,6 +112,8 @@ type Props = ComposerTrayProps & {
   onNeedFiles?: (query: string) => void
   sessionOptions?: MobileNativeChatSessionOptionPickersProps | null
   structuredComposer?: MobileNativeChatStructuredComposer | null
+  /** Send any file to this machine and type its path into the prompt; set only where the host supports it. */
+  onSendFile?: () => void
   ask?: AskPrompt | null
   // Keep dismissal identity above chat/terminal toggles.
   askKey?: string | null
@@ -176,6 +178,7 @@ export function MobileNativeChatView({
   onNeedFiles,
   sessionOptions,
   structuredComposer = null,
+  onSendFile,
   ask,
   askKey,
   onDismissAsk,
@@ -376,6 +379,7 @@ export function MobileNativeChatView({
         agent={agent}
         sessionOptions={sessionOptions}
         onAttachImage={onAttachImage}
+        onSendFile={onSendFile}
         attachments={attachments}
         onRemoveAttachment={onRemoveAttachment}
         isAttaching={isAttaching}

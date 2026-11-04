@@ -43,13 +43,16 @@ vi.mock('react-native', async () => {
 
 vi.mock('lucide-react-native', () => ({
   ArrowUp: 'ArrowUp',
+  AtSign: 'AtSign',
   Check: 'Check',
   ChevronDown: 'ChevronDown',
   ChevronLeft: 'ChevronLeft',
   ChevronRight: 'ChevronRight',
   FileText: 'FileText',
+  Image: 'Image',
   Mic: 'Mic',
   Package: 'Package',
+  Paperclip: 'Paperclip',
   Plus: 'Plus',
   ShieldAlert: 'ShieldAlert',
   Square: 'Square',
@@ -624,6 +627,43 @@ describe('MobileNativeChatComposer', () => {
       .findAll((node) => String(node.type) === 'Pressable')
       .map((node) => node.props.accessibilityLabel)
     expect(labels.slice(0, 3)).toEqual(['Attach image', 'Dictate', 'Model, Model'])
+  })
+
+  async function renderTerminalChat(props: { onAttachImage: () => void; onSendFile?: () => void }) {
+    await act(async () => {
+      renderer = create(
+        createElement(MobileNativeChatComposer, {
+          value: '',
+          onChangeText: vi.fn(),
+          onSend: vi.fn().mockResolvedValue(true),
+          sendSurfaceId: 'tab-a',
+          getSendCompletionGeneration: getCurrentSendCompletionGeneration,
+          ...props
+        })
+      )
+    })
+    return renderer!.root
+      .findByProps({ testID: 'native-chat-composer-actions' })
+      .findAll((node) => String(node.type) === 'Pressable')[0]!
+  }
+
+  it('opens the photo library at once from a terminal chat that cannot send files', async () => {
+    const onAttachImage = vi.fn()
+    const plus = await renderTerminalChat({ onAttachImage })
+    expect(plus.props.accessibilityLabel).toBe('Attach image')
+    await act(async () => plus.props.onPress())
+    expect(onAttachImage).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens a sheet instead of the library when the terminal chat can also send a file', async () => {
+    const onAttachImage = vi.fn()
+    const onSendFile = vi.fn()
+    const plus = await renderTerminalChat({ onAttachImage, onSendFile })
+    expect(plus.props.accessibilityLabel).toBe('Add to message')
+    await act(async () => plus.props.onPress())
+    // The + only opens the choice; neither action runs until one is picked.
+    expect(onAttachImage).not.toHaveBeenCalled()
+    expect(onSendFile).not.toHaveBeenCalled()
   })
 
   it('dismisses the keyboard once a send is accepted', async () => {
