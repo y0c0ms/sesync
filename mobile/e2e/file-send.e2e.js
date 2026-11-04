@@ -204,11 +204,10 @@ describe('file send', () => {
       assert.equal(sha256(received), sha256(source), 'the inbox file is not the file that was sent')
 
       // ...its name is kept (space and accent), with no partial file left behind...
-      assert.deepEqual(
-        fs.readdirSync(inboxDir()).filter((name) => name.endsWith('.part')),
-        [],
-        'a partial upload file was left in the inbox'
-      )
+      // Compared as a count: Jest runs the spec in its own VM realm, so a strict deep-equal of two arrays fails on their
+      // prototypes even when both are empty.
+      const partials = fs.readdirSync(inboxDir()).filter((name) => name.endsWith('.part'))
+      assert.equal(partials.length, 0, `a partial upload file was left in the inbox: ${partials.join(', ')}`)
 
       // ...and the pane got the path as a quoted @ reference, typed but not sent.
       const deadlinePane = Date.now() + 60000
