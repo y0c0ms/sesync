@@ -96,8 +96,14 @@ function paneId() {
   return panes[0].pane_id
 }
 
+// The pane's text with every space and newline removed. It wraps a long path across rows, possibly at the space in the
+// file's name, so a check that keeps whitespace could miss text that is there. Compare against squash(...) too.
+function squash(text) {
+  return text.replace(/\s+/g, '')
+}
+
 function paneText() {
-  return execSync(`herdr pane read ${paneId()}`, { env: paneEnv(), encoding: 'utf8' })
+  return squash(execSync(`herdr pane read ${paneId()}`, { env: paneEnv(), encoding: 'utf8' }))
 }
 
 // The send types the path without Enter; clear it so later specs start from an empty prompt.
@@ -206,14 +212,12 @@ describe('file send', () => {
 
       // ...and the pane got the path as a quoted @ reference, typed but not sent.
       const deadlinePane = Date.now() + 60000
-      while (!paneText().includes('sesync-inbox')) {
+      while (!paneText().includes(squash(`${inboxDir()}/${FILE_NAME}`))) {
         if (Date.now() > deadlinePane) {
-          const tail = paneText().trimEnd().split('\n').slice(-4).join(' | ')
-          throw new Error(`the pane never received the stored path; it ends: ${tail}`)
+          throw new Error(`the pane never received the stored path; it holds: ${paneText().slice(-300)}`)
         }
         await sleep(1000)
       }
-      assert.ok(paneText().includes('e2e send'), 'the pane did not receive the file name')
       await shot('10-file-send-done')
     } finally {
       if (!synchronized) {
