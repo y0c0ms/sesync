@@ -213,6 +213,16 @@ async function waitForSingleSend(replyText, repliesBefore, timeoutMs = 90000) {
   }
 }
 
+// True when the + opened the Photos / Send file sheet rather than the photo library.
+async function photosRowShows() {
+  try {
+    await waitFor(element(by.text('Photos'))).toBeVisible().withTimeout(3000)
+    return true
+  } catch {
+    return false
+  }
+}
+
 describe('image attach', () => {
   beforeAll(async () => {
     const localImage = requireEnv('E2E_IMAGE_PATH')
@@ -233,6 +243,11 @@ describe('image attach', () => {
     let pastedToPane = false
     try {
       await element(by.id('native-chat-attach')).tap()
+      // A bridge that offers Send file opens a sheet from the +, and Photos is its first row. A host that does not
+      // opens the library at once, so the row is only tapped when it shows.
+      if (await photosRowShows()) {
+        await element(by.text('Photos')).tap()
+      }
       await tapPickerImage()
       await tapPickerAdd()
       // Assert the chip only after the picker has closed and the app is back in front.
