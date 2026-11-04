@@ -8,6 +8,7 @@ const APP_PACKAGE = 'dev.yocoms.agenthub'
 const FILE_NAME = 'e2e send fé.bin'
 const DEVICE_DIR = '/sdcard/Download'
 const DEVICE_FILE = `${DEVICE_DIR}/${FILE_NAME}`
+const DEVICE_FILE_URI = `file://${DEVICE_DIR}/${encodeURIComponent(FILE_NAME)}`
 // Three chunks and a ragged tail that is not a multiple of 3: the bridge rebuilds it only if every chunk arrived in
 // order with the right base64 offsets, so the checksum below proves the whole transfer, not just that something landed.
 const FILE_BYTES = 384 * 1024 * 2 + 1001
@@ -51,31 +52,11 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-async function tapNode(find, what, timeoutMs = 60000) {
-  const deadline = Date.now() + timeoutMs
-  for (;;) {
-    const node = find(screenNodes())
-    if (node && node.center) {
-      adb(`shell input tap ${node.center.x} ${node.center.y}`)
-      return
-    }
-    if (Date.now() > deadline) {
-      throw new Error(`never found ${what} on screen`)
-    }
-    await sleep(1000)
-  }
-}
-
-const mentions = (node, text) => `${node.text ?? ''}${node['content-desc'] ?? ''}`.includes(text)
-
-// The Android Documents UI lists files as rows that carry the file's name. It opens on Recent, which can be empty, so
-// when no row shows the name, open the Downloads root from the drawer.
+// The Android Documents UI shows each file's name on a TextView (resource id `title`) that is not clickable itself.
 function findFileRow(nodes) {
-  return nodes.find((node) => node.package !== APP_PACKAGE && node.clickable === 'true' && mentions(node, 'e2e send'))
-}
-
-function findDownloadsRoot(nodes) {
-  return nodes.find((node) => node.package !== APP_PACKAGE && node.clickable === 'true' && mentions(node, 'Downloads'))
+  return nodes.find(
+    (node) => node.package !== APP_PACKAGE && node['resource-id']?.endsWith(':id/title') && (node.text ?? '') === FILE_NAME
+  )
 }
 
 function appIsResumed() {
@@ -158,6 +139,9 @@ describe('file send', () => {
     hostCopy = `${requireEnv('E2E_STATE_DIR')}/e2e-send-source.bin`
     fs.writeFileSync(hostCopy, source)
     adb(`push "${hostCopy}" "${DEVICE_FILE}"`)
+    // Recent lists only what the media store knows, so register the file. The URI is percent-encoded for the intent
+    // and quoted for the device's shell.
+    adb(`shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d '${DEVICE_FILE_URI}'"`)
     await pairFromEnv({ sessionView: 'chat' })
     await openConversation(E2E_CONVERSATION)
   })
@@ -185,20 +169,17 @@ describe('file send', () => {
       await shot('09-file-send-sheet')
       await element(by.text('Send file')).tap()
 
-      // Recent can be empty on a fresh emulator: open Downloads when the row is not listed yet.
+      // The Documents UI lists a scanned file in Recent under its name; the name is a TextView that is not itself
+      // clickable, and a tap at its centre reaches the clickable row that holds it.
       const deadline = Date.now() + 60000
       for (;;) {
-        const nodes = screenNodes()
-        const row = findFileRow(nodes)
+        const row = findFileRow(screenNodes())
         if (row) {
           adb(`shell input tap ${row.center.x} ${row.center.y}`)
           break
         }
-        const downloads = findDownloadsRoot(nodes)
-        if (downloads) {
-          adb(`shell input tap ${downloads.center.x} ${downloads.center.y}`)
-        }
         if (Date.now() > deadline) {
+          await shot('09b-file-send-picker-missing-file')
           throw new Error('the system picker never listed the staged file')
         }
         await sleep(1500)
