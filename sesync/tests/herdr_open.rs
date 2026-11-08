@@ -663,25 +663,25 @@ fn create_calls(calls: &Calls) -> Vec<Vec<String>> {
 #[test]
 fn the_first_open_for_a_machine_creates_its_workspace_with_the_machine_in_the_label() {
     let (herdr, calls) = herdr_with_workspaces(vec![("w1", "PC Config")]);
-    let id = herdr.machine_workspace("yocomsMain", Path::new("/tmp")).expect("a workspace");
+    let id = herdr.machine_workspace("desktop", Path::new("/tmp")).expect("a workspace");
     assert_eq!(id, "w7", "the id herdr reports for the new workspace");
     let creates = create_calls(&calls);
     assert_eq!(creates.len(), 1, "exactly one workspace is created");
     let label = creates[0].iter().position(|a| a == "--label").map(|i| creates[0][i + 1].clone()).expect("a label");
-    assert_eq!(label, "yocomsMain · sesync", "the label names the machine and marks it as sesync's");
+    assert_eq!(label, "desktop · sesync", "the label names the machine and marks it as sesync's");
 }
 
 #[test]
 fn a_later_open_for_the_same_machine_reuses_its_workspace_and_creates_nothing() {
-    let (herdr, calls) = herdr_with_workspaces(vec![("w4", "yocomsMain · sesync")]);
-    let id = herdr.machine_workspace("yocomsMain", Path::new("/tmp")).expect("a workspace");
+    let (herdr, calls) = herdr_with_workspaces(vec![("w4", "desktop · sesync")]);
+    let id = herdr.machine_workspace("desktop", Path::new("/tmp")).expect("a workspace");
     assert_eq!(id, "w4", "the existing workspace is found by its label");
     assert!(create_calls(&calls).is_empty(), "no second workspace is created for the same machine");
 }
 
 #[test]
 fn two_machines_get_two_workspaces_and_neither_reuses_the_other() {
-    let (herdr, calls) = herdr_with_workspaces(vec![("w4", "yocomsMain · sesync")]);
+    let (herdr, calls) = herdr_with_workspaces(vec![("w4", "desktop · sesync")]);
     let other = herdr.machine_workspace("laptop", Path::new("/tmp")).expect("a workspace");
     assert_ne!(other, "w4", "a different machine never shares the first machine's workspace");
     let creates = create_calls(&calls);
@@ -690,18 +690,18 @@ fn two_machines_get_two_workspaces_and_neither_reuses_the_other() {
 
 #[test]
 fn a_workspace_with_the_machine_name_but_no_sesync_suffix_is_not_taken_over() {
-    let (herdr, calls) = herdr_with_workspaces(vec![("w2", "yocomsMain")]);
-    let id = herdr.machine_workspace("yocomsMain", Path::new("/tmp")).expect("a workspace");
+    let (herdr, calls) = herdr_with_workspaces(vec![("w2", "desktop")]);
+    let id = herdr.machine_workspace("desktop", Path::new("/tmp")).expect("a workspace");
     assert_ne!(id, "w2", "a user's own workspace with the bare name is left alone");
     assert_eq!(create_calls(&calls).len(), 1, "sesync makes its own workspace instead");
 }
 
 #[test]
 fn a_machine_tab_is_created_in_the_machines_workspace_not_the_clients_default() {
-    let (herdr, calls) = herdr_with_workspaces(vec![("w4", "yocomsMain · sesync")]);
-    let ws = herdr.machine_workspace("yocomsMain", Path::new("/tmp")).expect("a workspace");
+    let (herdr, calls) = herdr_with_workspaces(vec![("w4", "desktop · sesync")]);
+    let ws = herdr.machine_workspace("desktop", Path::new("/tmp")).expect("a workspace");
     let (tab, pane) = herdr
-        .create_tab_in_workspace(Some(&ws), Path::new("/tmp"), "yocomsMain · Main agent", &[])
+        .create_tab_in_workspace(Some(&ws), Path::new("/tmp"), "desktop · Main agent", &[])
         .expect("a tab");
     assert_eq!((tab.as_str(), pane.as_str()), ("w9:t9", "w9:p9"));
     let tab_call = calls.lock().iter().find(|c| c.get(1).map(String::as_str) == Some("tab")).cloned().expect("a tab call");

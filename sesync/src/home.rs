@@ -64,22 +64,22 @@ mod tests {
     #[test]
     fn windows_without_home_uses_userprofile() {
         // The Run-key case: no HOME at all. Before this, every default was relative to the cwd.
-        let e = env(&[("USERPROFILE", "C:\\Users\\yocoms")]);
-        assert_eq!(home_from(&lookup(&e), true), PathBuf::from("C:\\Users\\yocoms"));
+        let e = env(&[("USERPROFILE", "C:\\Users\\jordan")]);
+        assert_eq!(home_from(&lookup(&e), true), PathBuf::from("C:\\Users\\jordan"));
     }
 
     #[test]
     fn windows_skips_a_home_that_is_not_a_windows_path() {
-        // Git Bash sets HOME=/c/Users/yocoms; a Windows process cannot use that path.
-        let e = env(&[("HOME", "/c/Users/yocoms"), ("USERPROFILE", "C:\\Users\\yocoms")]);
-        assert_eq!(home_from(&lookup(&e), true), PathBuf::from("C:\\Users\\yocoms"));
-        let drive = env(&[("HOME", "D:/home/yocoms"), ("USERPROFILE", "C:\\Users\\yocoms")]);
-        assert_eq!(home_from(&lookup(&drive), true), PathBuf::from("D:/home/yocoms"), "a drive path is absolute");
+        // Git Bash sets HOME=/c/Users/jordan; a Windows process cannot use that path.
+        let e = env(&[("HOME", "/c/Users/jordan"), ("USERPROFILE", "C:\\Users\\jordan")]);
+        assert_eq!(home_from(&lookup(&e), true), PathBuf::from("C:\\Users\\jordan"));
+        let drive = env(&[("HOME", "D:/home/jordan"), ("USERPROFILE", "C:\\Users\\jordan")]);
+        assert_eq!(home_from(&lookup(&drive), true), PathBuf::from("D:/home/jordan"), "a drive path is absolute");
     }
 
     #[test]
     fn windows_home_wins_when_it_is_absolute() {
-        let e = env(&[("HOME", "C:\\Users\\other"), ("USERPROFILE", "C:\\Users\\yocoms")]);
+        let e = env(&[("HOME", "C:\\Users\\other"), ("USERPROFILE", "C:\\Users\\jordan")]);
         assert_eq!(home_from(&lookup(&e), true), PathBuf::from("C:\\Users\\other"));
         let unc = env(&[("HOME", "\\\\server\\share\\u")]);
         assert_eq!(home_from(&lookup(&unc), true), PathBuf::from("\\\\server\\share\\u"));

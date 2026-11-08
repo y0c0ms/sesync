@@ -1,6 +1,6 @@
 # Agent Hub processes
 
-How each process in agent-hub works, and what happens in every case. Every diagram is Mermaid, so it renders on GitHub and Forgejo. The behaviour is as built on 2026-10-27: sesync `bridge-phase2` (`e4eb0b1`), `herdr-open` (`60478ef`), the app fork `orca-phone` `phase2` (`18a7462e`), and herdr 0.9.1. The text explains why; the diagrams show what.
+How each process in agent-hub works, and what happens in every case. Every diagram is Mermaid, so it renders on GitHub. The behaviour is as built on 2026-10-27: sesync `bridge-phase2` (`e4eb0b1`), `herdr-open` (`60478ef`), the app fork `orca-phone` `phase2` (`18a7462e`), and herdr 0.9.1. The text explains why; the diagrams show what.
 
 | # | Process | Runs where |
 |---|---|---|
@@ -21,7 +21,7 @@ How each process in agent-hub works, and what happens in every case. Every diagr
 | 15 | [Start a new session from the phone](#15-start-a-new-session-from-the-phone) | phone, bridge, herdr |
 | 16 | [Notifications](#16-notifications) | bridge, ntfy, phone |
 | 17 | [Plan usage on the phone](#17-plan-usage-on-the-phone) | one machine, bridge, phone |
-| 18 | [Tests](#18-tests) | yocomsmain, yocomslaptop |
+| 18 | [Tests](#18-tests) | desktop, laptop |
 
 ---
 
@@ -32,11 +32,11 @@ The system has two separate paths. **Moving sessions between machines** goes thr
 ```mermaid
 flowchart LR
   subgraph Phone["Phone (Android)"]
-    APP["Agent Hub app<br/>(Orca fork, dev.yocoms.agenthub)"]
+    APP["Agent Hub app<br/>(Orca fork)"]
     NTFYAPP["ntfy app<br/>topic: agents"]
   end
 
-  subgraph M1["yocomsmain"]
+  subgraph M1["desktop"]
     direction TB
     BR1["sesync bridge<br/>ws :6768"]
     D1["sesync daemon<br/>mirrors + team sync"]
@@ -52,7 +52,7 @@ flowchart LR
     T1 -. hooks .- L1
   end
 
-  subgraph M2["yocomslaptop / work PC"]
+  subgraph M2["laptop"]
     direction TB
     D2["sesync daemon"]
     H2["herdr server"]
@@ -60,9 +60,9 @@ flowchart LR
     H2 --- T2
   end
 
-  subgraph K3S["k3s homelab"]
+  subgraph K3S["server"]
     TS["sesync team-server<br/>:30500"]
-    NTFY["ntfy<br/>:30181"]
+    NTFY["ntfy"]
   end
 
   APP == "WireGuard + NaCl box<br/>live control" ==> BR1
@@ -229,7 +229,7 @@ A session marked for the team is sealed on the source machine: encrypted to ever
 
 ```mermaid
 sequenceDiagram
-  participant A as yocomsmain sesync
+  participant A as desktop sesync
   participant TS as team-server (k3s :30500)
   participant B as laptop sesync
   participant H as laptop herdr
@@ -257,7 +257,7 @@ sequenceDiagram
   end
 ```
 
-Verified 2026-10-26: a throwaway session pushed from yocomsmain arrived on the laptop. It opened in the laptop's herdr as `omp --resume …/2026-10-26T10-00-00-000Z_c29e4365-….jsonl`, in the tab "omp: agenthub proof small".
+Verified 2026-10-26: a throwaway session pushed from desktop arrived on the laptop. It opened in the laptop's herdr as `omp --resume …/2026-10-26T10-00-00-000Z_c29e4365-….jsonl`, in the tab "omp: agenthub proof small".
 
 **Crypto note:** the key wrap is classical (X25519) and the signatures are Ed25519. Before phone traffic uses team records, the wrap becomes hybrid X25519 + ML-KEM-768 (agent-hub #6).
 
@@ -270,7 +270,7 @@ The team code proves only that the person joining was given it. Admission is the
 ```mermaid
 sequenceDiagram
   actor Op as Operator
-  participant Adm as admin machine (yocomsmain)
+  participant Adm as admin machine (desktop)
   participant TS as team-server
   participant New as new machine (laptop)
   Adm->>TS: sesync team invite TEAM member
@@ -299,7 +299,7 @@ sequenceDiagram
   actor Op as Operator
   participant BR as sesync bridge (machine)
   participant App as Agent Hub app
-  Op->>BR: sesync bridge pair [--endpoint ws://10.10.20.3:6768] [--label phone]
+  Op->>BR: sesync bridge pair [--endpoint ws://10.0.0.3:6768] [--label phone]
   BR->>BR: random 256-bit device token, store SHA-256 only (devices.json, 0600)
   BR-->>Op: offer v2 {endpoint, deviceToken, publicKeyB64}<br/>as QR + agenthub://pair?code=…
   Op->>App: scan the QR / open the link
@@ -323,7 +323,7 @@ The connection is a WebSocket inside WireGuard, with NaCl-box encryption on top.
 
 ```mermaid
 flowchart TD
-  A(["app dials ws://bridge:6768"]) --> B{"source address in<br/>10.10.20.0/24 · 192.168.1.0/24 · 127/8?"}
+  A(["app dials ws://bridge:6768"]) --> B{"source address in the allowlist?<br/>(--allow, settings.json, else loopback + private ranges)"}
   B -- no --> X1["dropped before any protocol byte"]
   B -- yes --> C{"first frame"}
   C -- "e2ee_hello v:2" --> X2["close 4001 → app redials with legacy hello<br/>(one refused dial on first pairing)"]
@@ -515,7 +515,7 @@ flowchart TD
   Q --> I["in-app stream: notifications.subscribe<br/>reconnect: getMissedSince(epoch:seq)"]
   Q --> P{"push enabled?"}
   P -- no --> P0["in-app only"]
-  P -- yes --> P1["POST ntfy :30181/agents (detached thread)<br/>Bearer token (agenthub user, write-only)<br/>Title 'Agent finished' (prio 3) / 'Agent needs input' (prio 4)"]
+  P -- yes --> P1["POST ntfy /agents (detached thread)<br/>Bearer token (publish-only user)<br/>Title 'Agent finished' (prio 3) / 'Agent needs input' (prio 4)"]
   P1 --> P2{"ntfy reachable?"}
   P2 -- no --> P3["logged, in-app copy unaffected"]
   P2 -- yes --> P4(["phone's ntfy app (user 'phone', read-only on 'agents') shows it"])

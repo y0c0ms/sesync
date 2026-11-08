@@ -1,7 +1,7 @@
 # Phone bridge (`sesync bridge`)
 
 A WebSocket server that lets the Orca-derived Android app (agent-hub) pair with this machine and work
-with its sesync conversations: list them, read each transcript, open its herdr pane live, type prompts, answer approvals, send images, start sessions and receive notifications. Phase 2 adds the chat, approval, image, new-session, notification and usage methods; the design is in `~/projects/agent-hub-notes/native-host-contract.md`.
+with its sesync conversations: list them, read each transcript, open its herdr pane live, type prompts, answer approvals, send images, start sessions and receive notifications. Phase 2 adds the chat, approval, image, new-session, notification and usage methods.
 Phase 1 (agent-hub, native host screens, option A). The app renders the host screens itself; the bridge
 serves data RPCs only. Only the `sesync bridge` subcommand runs any of this. The daemon, the TUI and the
 team client never load it.
@@ -9,14 +9,14 @@ team client never load it.
 Orca is MIT-licensed (stablyai/orca). Its protocol is read from the source at the commit in
 `~/projects/orca-phone` (`mobile/src/transport/*`, `mobile/src/session/*`, `src/shared/rpc-contract/*`,
 `src/main/runtime/rpc/methods/terminal/*`). The shared contract with the app is
-`~/projects/agent-hub-notes/native-host-contract.md`.
+the section "Wire contract" below and the app's `src/shared/rpc-contract/*`.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `sesync bridge pair [--endpoint ws://HOST:PORT] [--label NAME]` | Pairs a new device. Prints the pairing offer (v2 JSON), the `agenthub://pair?code=` URL and a terminal QR. The device token is in that output and nowhere else. |
-| `sesync bridge serve [--listen ADDR:PORT] [--allow CIDR,…] [--herdr-socket PATH] [--ntfy-url URL] [--ntfy-topic NAME] [--ntfy-token-command CMD] [--no-ntfy] [--usage-every SECONDS] [--omp PATH] [--no-usage]` | Serves in the foreground until Ctrl-C. Defaults: `0.0.0.0:6768`, allowed networks `10.10.20.0/24,192.168.1.0/24,127.0.0.0/8`, herdr socket `$HERDR_SOCKET_PATH` else `$HOME/.config/herdr/herdr.sock`, ntfy `http://192.168.100.178:30181` topic `agents`, plan usage every 600 s from `omp`. |
+| `sesync bridge serve [--listen ADDR:PORT] [--allow CIDR,…] [--herdr-socket PATH] [--ntfy-url URL] [--ntfy-topic NAME] [--ntfy-token-command CMD] [--no-ntfy] [--usage-every SECONDS] [--omp PATH] [--no-usage]` | Serves in the foreground until Ctrl-C. Defaults: `0.0.0.0:6768`, allowed networks loopback, private and shared-VPN ranges, herdr socket `$HERDR_SOCKET_PATH` else `$HOME/.config/herdr/herdr.sock`, ntfy off (topic `agents` once a server is set), plan usage every 600 s from `omp`. |
 | `sesync bridge devices` | Lists paired devices: id, kind (`phone` or `machine`), label, creation time. Never prints tokens. |
 | `sesync bridge revoke <device-id>` | Removes a device. Its token is refused on the next frame, with no restart. |
 
@@ -34,9 +34,9 @@ With no file the defaults are generic: no endpoint, the allowlist `127.0.0.0/8,1
 (loopback, the private ranges, the shared VPN range), no ntfy push and no dictation.
 
 ```json
-{ "endpoint": "ws://10.10.20.3:6768", "allow": "10.10.20.0/24,192.168.1.0/24,127.0.0.0/8",
-  "ntfyUrl": "http://ntfy.lan:30181", "ntfyTopic": "agents", "ntfyTokenCommand": "cat ~/.config/ntfy-token",
-  "whisperUrl": "http://10.10.20.3:11435/v1/audio/transcriptions" }
+{ "endpoint": "ws://10.0.0.3:6768", "allow": "10.0.0.0/24,192.168.1.0/24,127.0.0.0/8",
+  "ntfyUrl": "https://ntfy.example.net", "ntfyTopic": "agents", "ntfyTokenCommand": "cat ~/.config/ntfy-token",
+  "whisperUrl": "http://10.0.0.3:8080/v1/audio/transcriptions" }
 ```
 
 `serve` takes the sesync-lock binary and its claim directory from the same environment the daemon uses
@@ -50,8 +50,7 @@ Exit codes: 0 success, 2 usage, 1 failure (as in `sesync team`).
 ### Machines: this machine as another machine's client
 
 `sesync machine` uses another machine's bridge the way the phone does, so a machine sees and drives the
-conversations of the others. Plan for the TUI tab and for the phone deciding which machines see each other:
-`~/projects/agent-hub-notes/machines-plan-2026-10-30.md`.
+conversations of the others.
 
 | Command | What it does |
 |---|---|
@@ -83,7 +82,7 @@ says so and no tab starts.
 
 ### Machines the phone grants
 
-The phone decides which machines see each other (`~/projects/agent-hub-notes/machines-plan-2026-10-30.md`, step 3). In the phone's Settings → Machines, each paired host A has an "A can see" section with one switch per other host B. Switching it on:
+The phone decides which machines see each other . In the phone's Settings → Machines, each paired host A has an "A can see" section with one switch per other host B. Switching it on:
 
 1. On B: `machines.grant {label: <A's name>}` → `{deviceId, deviceToken, publicKeyB64}`. B makes a `machine` device labelled with A's name.
 2. On A: `machines.accept {name: <B's name>, endpoint, deviceToken, publicKeyB64, grantDeviceId: deviceId}`, with the endpoint the phone dials for B. A saves B in `machines.json` with the grant id, then asks B for `status.get`. `answers` says whether B answered and `error` why not; the phone shows both under the switch. The save stands either way.
@@ -115,7 +114,7 @@ URL. The phone app registers the `agenthub` scheme and still reads `orca://pair?
 before this change; `sesync bridge` prints only `agenthub://`.
 
 ```json
-{"v":2,"endpoint":"ws://10.10.20.3:6768","deviceToken":"<43 chars>","publicKeyB64":"<44 chars>"}
+{"v":2,"endpoint":"ws://10.0.0.3:6768","deviceToken":"<43 chars>","publicKeyB64":"<44 chars>"}
 ```
 
 - `publicKeyB64` pins the bridge's identity; it is the only server key the phone is given.

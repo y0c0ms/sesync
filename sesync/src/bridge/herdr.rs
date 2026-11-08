@@ -890,7 +890,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn on_windows_herdrs_backslashed_report_is_the_mixed_resume_path() {
-        // herdr's report and sesync's resume path for OTmain on the work PC, 2026-10-30.
+        // herdr's report and sesync's resume path for a session on a Windows machine, 2026-10-30.
         let reported = r"C:\Users\u\.omp\agent\sessions\-Projetos-admin\2026-10-27T16-57-49-910Z_01a17e4b.jsonl";
         assert!(same_session(reported, r"C:\Users\u\.omp/agent\sessions\-Projetos-admin\2026-10-27T16-57-49-910Z_01a17e4b.jsonl"));
         assert!(same_session(reported, r"c:/users/u/.omp/agent/sessions/-projetos-admin/2026-10-27t16-57-49-910z_01a17e4b.jsonl"));

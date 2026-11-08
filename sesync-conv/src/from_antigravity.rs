@@ -392,7 +392,7 @@ mod tests {
         let (lines, st) = to_journal_lines(&db).unwrap();
         let v = parsed(&lines);
         assert_eq!(v[0]["id"], "28b4f6a2-2ecf-4ad2-933f-25dfd05896bf", "header id is the cascade id");
-        assert_eq!(v[0]["cwd"], r"C:\Users\manuesantos\Downloads\agy-research\sb\proj one");
+        assert_eq!(v[0]["cwd"], r"C:\Users\exampleuser\Downloads\agy-research\sb\proj one");
         assert_eq!(v[0]["timestamp"], iso_from_ms(1_792_591_870_521));
         assert_eq!(v.len(), 5);
         assert_eq!(v[1]["message"]["content"][0]["text"], "TOOLREAD please read hello");
@@ -400,7 +400,7 @@ mod tests {
         assert_eq!(call["type"], "toolCall");
         assert_eq!(call["id"], "028524e9-1a76-4d75-b201-8870cd732233");
         assert_eq!(call["name"], "read_file");
-        assert_eq!(call["arguments"]["Path"], r"C:\Users\manuesantos\Downloads\agy-research\sb\proj one\hello.txt");
+        assert_eq!(call["arguments"]["Path"], r"C:\Users\exampleuser\Downloads\agy-research\sb\proj one\hello.txt");
         let res = &v[3]["message"];
         assert_eq!(res["toolCallId"], call["id"]);
         assert_eq!(res["isError"], false);

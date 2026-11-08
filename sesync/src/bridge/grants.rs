@@ -209,7 +209,7 @@ mod tests {
         let endpoint = closed_endpoint();
         accept(&accept_params("granted", &endpoint, "g-9"), &ctx).unwrap();
         store::add(&ctx.machines, "by-hand", &crate::bridge::offer::Offer {
-            endpoint: "ws://10.10.20.7:6768".into(),
+            endpoint: "ws://10.0.0.7:6768".into(),
             device_token: "secret-by-hand-token".into(),
             public_key_b64: KEY.into(),
         })

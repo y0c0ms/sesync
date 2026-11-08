@@ -96,7 +96,7 @@ A pass does no work for what did not change. Each session file is stat'ed once p
 kept for the daemon's run, keyed by the file's identity (size, mtime in ns and inode), and dropped for copies a pass
 did not see (`mirror::CopyHashes`), so an unchanged session is read once per run, not every 5 s. A subagent transcript
 is archived once per change, streamed (`archive::pack_file`), not read whole every pass. `state.json` is written
-(temp file, fsync, rename) only when its bytes change. Measured on yocomsMain's data, an idle pass went from 0.107 to
+(temp file, fsync, rename) only when its bytes change. Measured on a real workstation's data, an idle pass went from 0.107 to
 0.004 CPU-s; with large subagent transcripts (4 × 28 MB, 1 × 340 MB) from 2.86 CPU-s and 432 MB peak RSS to 0.0035 CPU-s
 and 15 MB. The first pass after a start hashes and archives everything once.
 

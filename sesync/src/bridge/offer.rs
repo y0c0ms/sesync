@@ -96,7 +96,7 @@ mod tests {
 
     fn sample() -> Offer {
         Offer {
-            endpoint: "ws://10.10.20.3:6768".into(),
+            endpoint: "ws://10.0.0.3:6768".into(),
             device_token: "t".repeat(43),
             public_key_b64: "zo060cy2M+x7cMF4FKXHbs0CloUFDTRHRboFhw5YfVk=".into(),
         }
@@ -107,7 +107,7 @@ mod tests {
         assert_eq!(
             sample().to_json(),
             format!(
-                r#"{{"v":2,"endpoint":"ws://10.10.20.3:6768","deviceToken":"{}","publicKeyB64":"zo060cy2M+x7cMF4FKXHbs0CloUFDTRHRboFhw5YfVk="}}"#,
+                r#"{{"v":2,"endpoint":"ws://10.0.0.3:6768","deviceToken":"{}","publicKeyB64":"zo060cy2M+x7cMF4FKXHbs0CloUFDTRHRboFhw5YfVk="}}"#,
                 "t".repeat(43)
             )
         );
@@ -133,9 +133,9 @@ mod tests {
 
     #[test]
     fn only_websocket_endpoints_with_a_host_are_accepted() {
-        assert!(check_endpoint("ws://10.10.20.3:6768").is_ok());
+        assert!(check_endpoint("ws://10.0.0.3:6768").is_ok());
         assert!(check_endpoint("wss://bridge.example:443/path").is_ok());
-        assert!(check_endpoint("http://10.10.20.3:6768").is_err());
+        assert!(check_endpoint("http://10.0.0.3:6768").is_err());
         assert!(check_endpoint("ws://").is_err());
         assert!(check_endpoint("ws:///path").is_err());
         assert!(check_endpoint("ws://a b:1").is_err());

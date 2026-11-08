@@ -762,7 +762,7 @@ mod tests {
     fn a_terminal_title_names_its_conversation_by_each_harness_shape() {
         assert_eq!(pane_title_name("omp", "π > Main agent").as_deref(), Some("Main agent"));
         assert_eq!(pane_title_name("omp", "π ⠴ Main agent").as_deref(), Some("Main agent"));
-        assert_eq!(pane_title_name("omp", "yocoms@yocomsMain:~/projects"), None);
+        assert_eq!(pane_title_name("omp", "jordan@desktop:~/projects"), None);
         assert_eq!(pane_title_name("claude", "✳ TestFromOPENCODE").as_deref(), Some("TestFromOPENCODE"));
         assert_eq!(pane_title_name("opencode", "OC | DoppleClankerMain").as_deref(), Some("DoppleClankerMain"));
         assert_eq!(pane_title_name("opencode", "DoppleClankerMain"), None);
@@ -801,7 +801,7 @@ mod tests {
         let other = conv("omp", "Other", "/s/-b/other.jsonl", "/b");
         let herdr = Reports {
             panes: vec![
-                // Started from omp's picker: the command line names no session (work PC, 2026-10-30).
+                // Started from omp's picker: the command line names no session (Windows, 2026-10-30).
                 ("w6:p3", vec!["omp", "--resume"]),
                 // Its command line names `other`; a report naming `main` (another directory, so not a move) does not
                 // make it a second `main` pane.

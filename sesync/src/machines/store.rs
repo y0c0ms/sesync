@@ -26,7 +26,7 @@ pub struct Machine {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grant_device_id: Option<String>,
     /// The address this machine dials instead of `endpoint`, set with `sesync machine endpoint`: for a machine that
-    /// reaches the other one another way (the work PC through a local wireproxy forward). It outlives a grant that
+    /// reaches the other one another way (for example through a local port forward). It outlives a grant that
     /// replaces the entry, since the phone only knows the address it dials itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_endpoint: Option<String>,
@@ -168,11 +168,11 @@ mod tests {
         let path = dir.join("machines.json");
         let _ = std::fs::remove_dir_all(&dir);
         assert!(load(&path).unwrap().is_empty(), "no file is no machines");
-        assert!(!add(&path, "work-pc", &offer("ws://10.10.20.4:6768")).unwrap());
-        assert!(!add(&path, "laptop", &offer("ws://10.10.20.6:6768")).unwrap());
-        assert!(add(&path, "work-pc", &offer("ws://10.10.20.9:6768")).unwrap(), "same name replaces");
+        assert!(!add(&path, "work-pc", &offer("ws://10.0.0.4:6768")).unwrap());
+        assert!(!add(&path, "laptop", &offer("ws://10.0.0.6:6768")).unwrap());
+        assert!(add(&path, "work-pc", &offer("ws://10.0.0.9:6768")).unwrap(), "same name replaces");
         let names: Vec<_> = load(&path).unwrap().into_iter().map(|m| (m.name, m.endpoint)).collect();
-        assert_eq!(names, [("laptop".to_string(), "ws://10.10.20.6:6768".to_string()), ("work-pc".into(), "ws://10.10.20.9:6768".into())]);
+        assert_eq!(names, [("laptop".to_string(), "ws://10.0.0.6:6768".to_string()), ("work-pc".into(), "ws://10.0.0.9:6768".into())]);
         assert_eq!(remove(&path, "laptop").unwrap().unwrap().name, "laptop");
         assert!(remove(&path, "laptop").unwrap().is_none());
         assert_eq!(load(&path).unwrap().len(), 1);
@@ -223,15 +223,15 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sesync-machines-local-{}", std::process::id()));
         let path = dir.join("machines.json");
         let _ = std::fs::remove_dir_all(&dir);
-        add(&path, "yocomsMain", &offer("ws://10.10.20.3:6768")).unwrap();
-        assert!(set_local_endpoint(&path, "yocomsMain", Some("http://127.0.0.1:16768")).is_err(), "not a ws address");
+        add(&path, "desktop", &offer("ws://10.0.0.3:6768")).unwrap();
+        assert!(set_local_endpoint(&path, "desktop", Some("http://127.0.0.1:16768")).is_err(), "not a ws address");
         assert!(set_local_endpoint(&path, "nobody", Some("ws://127.0.0.1:1")).is_err());
-        let set = set_local_endpoint(&path, "yocomsMain", Some("ws://127.0.0.1:16768")).unwrap();
+        let set = set_local_endpoint(&path, "desktop", Some("ws://127.0.0.1:16768")).unwrap();
         assert_eq!(set.address(), "ws://127.0.0.1:16768");
         // The phone grants again: a new token and the endpoint it dials, no override.
         put(&path, Machine {
-            name: "yocomsMain".into(),
-            endpoint: "ws://10.10.20.3:6768".into(),
+            name: "desktop".into(),
+            endpoint: "ws://10.0.0.3:6768".into(),
             device_token: "new".into(),
             public_key_b64: "k".into(),
             grant_device_id: Some("g2".into()),
@@ -240,8 +240,8 @@ mod tests {
         .unwrap();
         let after = load(&path).unwrap().remove(0);
         assert_eq!((after.device_token.as_str(), after.address()), ("new", "ws://127.0.0.1:16768"));
-        let cleared = set_local_endpoint(&path, "yocomsMain", None).unwrap();
-        assert_eq!(cleared.address(), "ws://10.10.20.3:6768");
+        let cleared = set_local_endpoint(&path, "desktop", None).unwrap();
+        assert_eq!(cleared.address(), "ws://10.0.0.3:6768");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

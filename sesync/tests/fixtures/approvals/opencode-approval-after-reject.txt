@@ -15,8 +15,8 @@
   ┃  $ ls -la
   ┃
   ┃  total 0
-  ┃  drwxr-xr-x.  2 yocoms yocoms   40 Oct 26 22:29 .
-  ┃  drwx------. 10 yocoms yocoms 1280 Oct 26 22:38 ..
+  ┃  drwxr-xr-x.  2 jordan jordan   40 Oct 26 22:29 .
+  ┃  drwx------. 10 jordan jordan 1280 Oct 26 22:38 ..
   ┃
 
      listing done

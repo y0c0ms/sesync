@@ -10,10 +10,10 @@ pub struct Cidr {
 }
 
 impl Cidr {
-    /// Parse `a.b.c.d/n`. Host bits are masked away, so `10.10.20.3/24` is `10.10.20.0/24`.
+    /// Parse `a.b.c.d/n`. Host bits are masked away, so `10.0.0.3/24` is `10.0.0.0/24`.
     pub fn parse(text: &str) -> Result<Cidr, String> {
         let (addr, bits) = text.split_once('/')
-            .ok_or_else(|| format!("{text}: expected a CIDR such as 10.10.20.0/24"))?;
+            .ok_or_else(|| format!("{text}: expected a CIDR such as 10.0.0.0/24"))?;
         let ip: Ipv4Addr = addr.parse().map_err(|_| format!("{text}: not an IPv4 address"))?;
         let bits: u32 = bits.parse().map_err(|_| format!("{text}: prefix length is not a number"))?;
         if bits > 32 {
@@ -55,19 +55,19 @@ mod tests {
 
     #[test]
     fn a_cidr_contains_its_own_block_and_nothing_else() {
-        let c = Cidr::parse("10.10.20.0/24").unwrap();
-        assert!(c.contains("10.10.20.3".parse().unwrap()));
-        assert!(c.contains("10.10.20.255".parse().unwrap()));
+        let c = Cidr::parse("10.0.0.0/24").unwrap();
+        assert!(c.contains("10.0.0.3".parse().unwrap()));
+        assert!(c.contains("10.0.0.255".parse().unwrap()));
         assert!(!c.contains("10.10.21.1".parse().unwrap()));
         assert!(!c.contains("192.168.1.1".parse().unwrap()));
-        assert_eq!(Cidr::parse("10.10.20.3/24").unwrap(), c, "host bits are masked");
+        assert_eq!(Cidr::parse("10.0.0.3/24").unwrap(), c, "host bits are masked");
         assert!(Cidr::parse("0.0.0.0/0").unwrap().contains("8.8.8.8".parse().unwrap()));
     }
 
     #[test]
     fn bad_cidrs_are_refused() {
-        assert!(Cidr::parse("10.10.20.0").is_err());
-        assert!(Cidr::parse("10.10.20.0/33").is_err());
+        assert!(Cidr::parse("10.0.0.0").is_err());
+        assert!(Cidr::parse("10.0.0.0/33").is_err());
         assert!(Cidr::parse("10.10.20/24").is_err());
         assert!(parse_list("").is_err(), "an empty allowlist would silently refuse everything");
     }
@@ -75,7 +75,7 @@ mod tests {
     #[test]
     fn the_default_list_admits_loopback_private_and_shared_vpn_addresses_only() {
         let list = parse_list(super::super::DEFAULT_ALLOW).unwrap();
-        for inside in ["127.0.0.1", "10.10.20.7", "172.20.1.2", "192.168.1.188", "100.101.102.103", "::ffff:10.10.20.7"] {
+        for inside in ["127.0.0.1", "10.0.0.7", "172.20.1.2", "192.168.1.188", "100.101.102.103", "::ffff:10.0.0.7"] {
             assert!(allowed(&list, inside.parse().unwrap()), "{inside}");
         }
         for outside in ["203.0.113.9", "8.8.8.8", "172.32.0.1", "100.128.0.1", "2001:db8::1"] {

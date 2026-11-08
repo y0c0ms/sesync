@@ -1,5 +1,5 @@
 //! Files moved over the bridge, in both directions, for any paired client: the phone and a `sesync machine`
-//! client such as the work PC.
+//! client such as another machine.
 //!
 //! **Upload (client to this machine).** `transfer.startUpload {name, expectedBase64Length?}` opens an upload,
 //! `transfer.appendUploadChunk {uploadId, offset, contentBase64}` sends the base64 text in order, and

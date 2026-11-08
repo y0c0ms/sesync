@@ -371,7 +371,7 @@ async fn a_v2_hello_is_closed_with_4001_before_ready_so_the_app_falls_back() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_peer_outside_the_allowlist_gets_no_protocol_bytes() {
     // Loopback is not in this allowlist, so the bridge drops the socket straight after accept.
-    let b = start("allowlist", Arc::new(FixedCatalog(vec![])), "10.10.20.0/24").await;
+    let b = start("allowlist", Arc::new(FixedCatalog(vec![])), "10.0.0.0/24").await;
     match connect_async(format!("ws://{}", b.addr)).await {
         Err(_) => {}
         Ok((mut ws, _)) => {

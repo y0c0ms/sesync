@@ -15,7 +15,7 @@
 //! shows a placeholder, never bytes.
 //!
 //! Wire: the phone's `sessionId` is `session_id(conv)`, the parent's identifier (`Conversation::idents[0]`).
-//! Shapes follow `~/projects/agent-hub-notes/native-host-contract.md` ("App wire requirements for phase 2",
+//! Shapes follow the app's wire contract ("App wire requirements for phase 2",
 //! items 2-4), `mobile/src/session/use-mobile-native-chat-session.ts` and `src/shared/native-chat-types.ts`.
 
 use super::catalog::{self, Catalog, Conversation};

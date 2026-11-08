@@ -32,8 +32,7 @@ One harness writes a conversation at a time, enforced by a lock.
 4. **Kill processes by PID only.** Never `pkill -f sesync`, `pkill cargo`, or similar.
 5. **Never commit, amend, push, or open a PR unless the operator explicitly asks.** Work is
    delivered as a green working tree plus a report.
-6. **Never edit `~/hlgit` (homelab GitOps), Kubernetes, or the team server deployment**
-   without loading the `homelab-context` and `deploy-to-homelab` skills first.
+6. **Never touch a deployed team server or its database** from a development session.
 7. **Never log or commit secrets**: tokens, device keys, admin keys, credentials, master
    keys. Session content is as sensitive as the token: never paste it into a log or report.
 8. **Never weaken or delete an assertion to get a green suite.** Fix the code, or report the
@@ -67,7 +66,7 @@ cd sesync-team
 env HOME=/tmp CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" \
     CARGO_TARGET_DIR=/tmp/opencode/target-e2e cargo build --bin team-server
 
-# 2. Postgres for the tests (throwaway container, not the homelab database).
+# 2. Postgres for the tests (throwaway container, never a deployed database).
 podman start tsv-ses-pg   # 127.0.0.1:55437, user postgres, password test
 
 # 3. Run the acceptance suite.
@@ -80,7 +79,7 @@ env HOME="$SB" CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" \
 ```
 
 `TEAM_REQUIRE_PG=1` makes a skipped database test a failure. Each test creates its own
-schema and drops it; nothing touches the homelab `team` database.
+schema and drops it; nothing touches a deployed `team` database.
 
 Real-CLI tests (omp, OpenCode, Claude Code) never run by default. Only in an isolated
 machine or container, with no access to real session stores or credentials:

@@ -52,14 +52,14 @@ mod tests {
 
     #[test]
     fn plain_http_to_a_remote_host_is_refused_without_opt_in() {
-        let err = check_scheme_with("http://10.10.20.6:30500", false).unwrap_err();
-        assert!(err.contains("10.10.20.6"), "{err}");
+        let err = check_scheme_with("http://10.0.0.6:30500", false).unwrap_err();
+        assert!(err.contains("10.0.0.6"), "{err}");
         assert!(!err.contains("token="), "the message must not echo credentials: {err}");
     }
 
     #[test]
     fn plain_http_to_a_remote_host_is_accepted_with_opt_in() {
-        assert!(check_scheme_with("http://10.10.20.6:30500", true).is_ok());
+        assert!(check_scheme_with("http://10.0.0.6:30500", true).is_ok());
     }
 
     #[test]
@@ -71,7 +71,7 @@ mod tests {
 
     #[test]
     fn userinfo_cannot_make_a_remote_host_look_local() {
-        assert!(check_scheme_with("http://127.0.0.1@10.10.20.6:30500", false).is_err());
+        assert!(check_scheme_with("http://127.0.0.1@10.0.0.6:30500", false).is_err());
     }
 
     #[test]
@@ -84,6 +84,6 @@ mod tests {
     #[test]
     fn other_schemes_are_refused() {
         assert!(check_scheme_with("ftp://127.0.0.1", true).is_err());
-        assert!(check_scheme_with("10.10.20.6:30500", true).is_err());
+        assert!(check_scheme_with("10.0.0.6:30500", true).is_err());
     }
 }
