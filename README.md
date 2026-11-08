@@ -2,6 +2,8 @@
 
 Keep several AI coding harnesses working on the same conversation.
 
+Project page, with recordings of the TUI, the herdr popup and machine prompts: <https://y0c0ms.github.io/sesync/>.
+
 You can start a conversation in oh-my-pi (omp), continue it in Pi, pick it up in OpenCode, and then resume it in Claude Code. DoppelClanker keeps each harness's copy of the conversation in step with the others, and makes sure only one harness writes to a conversation at a time.
 
 ## How it works

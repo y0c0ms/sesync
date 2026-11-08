@@ -823,6 +823,8 @@ fn draw_palette(f: &mut Frame, app: &App, th: &Theme, area: Rect) {
         parts[0],
     );
     let cursor = rows.iter().position(|r| r.highlighted).unwrap_or(0);
+    // The title column fits the longest title, so a long one never runs into its key.
+    let title_w = rows.iter().map(|r| r.title.chars().count()).max().unwrap_or(0).max(22);
     let list_rows: Vec<Line<'static>> = rows.iter()
         .map(|r| {
             let state = if r.why.is_empty() { "enabled".to_string() } else { format!("off: {}", r.why) };
@@ -836,7 +838,7 @@ fn draw_palette(f: &mut Frame, app: &App, th: &Theme, area: Rect) {
             let key_style = if r.highlighted { on_accent(th, false) } else { Style::default().fg(th.dim) };
             let title_style = if r.highlighted { on_accent(th, true) } else { Style::default().fg(th.text) };
             Line::from(vec![
-                Span::styled(format!(" {:<22}", r.title), title_style),
+                Span::styled(format!(" {:<title_w$} ", r.title), title_style),
                 Span::styled(format!("{:<8}", r.key), key_style),
                 Span::styled(state, state_style),
             ])
