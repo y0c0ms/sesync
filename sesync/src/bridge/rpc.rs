@@ -293,6 +293,8 @@ fn worktree_row(c: &Conversation, panes: &[&Running], now: f64) -> Value {
     let agents: Vec<Value> = panes.iter().map(|r| terminals::agent_row(r, c, now)).collect();
     json!({
         "worktreeId": c.worktree_id(),
+        // The journal session id `nativeChat.readSession` reads by, also when no pane runs the conversation.
+        "sessionId": super::transcript::session_id(c),
         "conversationAgent": c.harness,
         "repoId": repo,
         "repo": name,

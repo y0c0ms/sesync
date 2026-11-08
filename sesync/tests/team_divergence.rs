@@ -280,3 +280,88 @@ fn the_dialog_scrolls_each_side_and_switches_focus_with_tab() {
     assert_eq!(a.resolve().unwrap().scroll, [2, 0]);
     let _ = fs::remove_dir_all(&sb);
 }
+
+/// The file this machine holds the behind conversation in (written by `five_states`): [q], the team [q, q2].
+fn behind_path(sb: &Path) -> PathBuf {
+    Roots::under(sb, sb.join("no-sesync-conv")).locations.sessions_dir("omp").join("-tmp")
+        .join(format!("2026-10-01T10-00-00-000Z_{BEHIND}.jsonl"))
+}
+
+#[test]
+fn taking_theirs_on_a_behind_copy_catches_up_without_a_fork() {
+    // The conversation went on and was closed on the other machine: this copy is a prefix of the team's.
+    // Taking the team copy loses nothing here, so no "(mine, forked)" session is made for the older copy.
+    for choice in ['1', '2'] {
+        let sb = sandbox(&format!("behind-catch-up-{choice}"));
+        let state_path = sb.join("state.json");
+        let mut a = five_states(&sb);
+        let before = fs::read(behind_path(&sb)).unwrap();
+        let listed = files_under(&sb.join("omp"));
+        select_team_row(&mut a, BEHIND);
+        a.handle(Ev::Enter, now());
+        assert_eq!(a.mode(), Mode::Resolve);
+        assert!(a.resolve().unwrap().behind);
+        a.set_archive_dir(sb.join("archive"));
+        a.handle(Ev::Char(choice), now());
+        a.handle(Ev::Char('y'), now());
+        a.run_pending_replace(&state_path);
+        let saved = State::load(&state_path).unwrap();
+
+        assert_eq!(
+            prompts(&fs::read(behind_path(&sb)).unwrap()),
+            vec!["q", "q2"],
+            "the copy is the team's, under the same id"
+        );
+        let added: Vec<PathBuf> = files_under(&sb.join("omp")).into_iter().filter(|p| !listed.contains(p)).collect();
+        assert!(added.is_empty(), "no fork for a copy with no turns of its own: {added:?}");
+        let kept = files_under(&sb.join("archive")).into_iter().filter_map(|p| read_session(&p).ok()).any(|b| b == before);
+        assert!(kept, "the replaced copy is still archived");
+        assert!(a.status().starts_with("took theirs"), "{}", a.status());
+        assert_eq!(saved.shares_of(BEHIND).len(), 1, "the conversation stays shared and nothing new is shared");
+        let _ = fs::remove_dir_all(&sb);
+    }
+}
+
+#[test]
+fn a_behind_copy_is_not_opened_until_it_is_caught_up() {
+    use sesync::app::View;
+    let sb = sandbox("behind-open");
+    let state_path = sb.join("state.json");
+    let mut a = five_states(&sb);
+    if a.view() != View::Sessions {
+        a.handle(Ev::Tab, now());
+    }
+    // The cursor goes onto the behind conversation's session row.
+    let index = a.visible_rows().iter().position(|g| g.title == "Behind").expect("the behind session is listed");
+    for _ in 0..a.visible_rows().len() {
+        a.handle(Ev::Up, now());
+    }
+    for _ in 0..index {
+        a.handle(Ev::Down, now());
+    }
+    a.handle(Ev::Char('o'), now());
+    assert!(!a.has_pending_open(), "a behind copy would resume without the other machine's turns");
+    assert!(a.status().contains("behind the team copy"), "{}", a.status());
+
+    // Caught up from the Team tab (no fork), it opens.
+    select_team_row(&mut a, BEHIND);
+    a.handle(Ev::Enter, now());
+    a.set_archive_dir(sb.join("archive"));
+    a.handle(Ev::Char('1'), now());
+    a.handle(Ev::Char('y'), now());
+    a.run_pending_replace(&state_path);
+    compare_all(&mut a, &sb);
+    while a.view() != View::Sessions {
+        a.handle(Ev::Tab, now());
+    }
+    let index = a.visible_rows().iter().position(|g| g.title == "Behind").expect("still listed");
+    for _ in 0..a.visible_rows().len() {
+        a.handle(Ev::Up, now());
+    }
+    for _ in 0..index {
+        a.handle(Ev::Down, now());
+    }
+    a.handle(Ev::Char('o'), now());
+    assert!(a.has_pending_open(), "{}", a.status());
+    let _ = fs::remove_dir_all(&sb);
+}

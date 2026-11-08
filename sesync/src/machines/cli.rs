@@ -14,7 +14,11 @@ const USAGE: &str = "usage: sesync machine add <name> <pairing link>   (from `se
        sesync machine remove <name>
        sesync machine endpoint <name> <ws://address> | --clear   (dial that machine here, kept over a new grant)
        sesync machine send <name> <file or folder>   (into that machine's inbox; a folder goes as a zip)
-       sesync machine get <name> <path on that machine> [<folder here>]   (a folder comes as a zip; default folder: here)";
+       sesync machine get <name> <path on that machine> [<folder here>]   (a folder comes as a zip; default folder: here)
+       sesync machine prompt <name> <conversation title or id> <text | -> [--open] [--wait[=<seconds>]]
+                                (a prompt turn for that conversation's agent; - reads the text from stdin;
+                                 --open resumes a closed conversation there; --wait prints the answer, default 600 s)
+       sesync machine read <name> <conversation title or id> [<count>]   (its last messages, default 10)";
 
 enum Fail {
     Usage(String),
@@ -36,7 +40,10 @@ pub fn run(args: &[String], path: &Path) -> i32 {
         ["send", name, source] => send(path, name, source),
         ["get", name, remote] => get(path, name, remote, "."),
         ["get", name, remote, into] => get(path, name, remote, into),
-        _ => Err(Fail::Usage("expected add, list, attach, remove, endpoint, send or get with their arguments".into())),
+        ["prompt", name, query, text, flags @ ..] => prompt(path, name, query, text, flags),
+        ["read", name, query] => read(path, name, query, "10"),
+        ["read", name, query, count] => read(path, name, query, count),
+        _ => Err(Fail::Usage("expected add, list, attach, remove, endpoint, send, get, prompt or read with their arguments".into())),
     };
     match result {
         Ok(()) => 0,
@@ -116,6 +123,69 @@ fn get(path: &Path, name: &str, remote: &str, into: &str) -> Result<(), Fail> {
     let machine = named(path, name)?;
     let done = runtime()?.block_on(super::send::get(&machine, remote, Path::new(into))).map_err(Fail::Failed)?;
     println!("{}", super::send::describe_got(&done));
+    Ok(())
+}
+
+/// The flags `prompt` takes after its text: `--open`, and `--wait` with an optional `=<seconds>` (600 by default).
+fn prompt_flags(flags: &[&str]) -> Result<(bool, Option<std::time::Duration>), Fail> {
+    let mut open = false;
+    let mut wait = None;
+    for flag in flags {
+        match *flag {
+            "--open" => open = true,
+            "--wait" => wait = Some(std::time::Duration::from_secs(600)),
+            other => match other.strip_prefix("--wait=").map(str::parse::<u64>) {
+                Some(Ok(seconds)) if seconds > 0 => wait = Some(std::time::Duration::from_secs(seconds)),
+                Some(_) => return Err(Fail::Usage(format!("{other}: --wait takes a number of seconds above 0"))),
+                None => return Err(Fail::Usage(format!("unknown flag {other}"))),
+            },
+        }
+    }
+    Ok((open, wait))
+}
+
+/// `prompt`: a prompt turn for a conversation's agent on that machine; with `--wait`, its answer printed.
+fn prompt(path: &Path, name: &str, query: &str, text: &str, flags: &[&str]) -> Result<(), Fail> {
+    use super::prompt::{self as p, Settled};
+    let (open, wait) = prompt_flags(flags)?;
+    let text = if text == "-" {
+        let mut read = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut read).map_err(|e| Fail::Failed(format!("cannot read the prompt from stdin: {e}")))?;
+        read
+    } else {
+        text.to_string()
+    };
+    let machine = named(path, name)?;
+    runtime()?.block_on(async {
+        let (sent, mut writer, mut reader) = p::send(&machine, query, &text, open).await.map_err(Fail::Failed)?;
+        let how = if sent.resumed { "resumed it and sent the prompt" } else { "sent the prompt" };
+        eprintln!("{how} to {} on {}", sent.title, machine.name);
+        let Some(limit) = wait else { return Ok(()) };
+        match p::settle(&mut writer, &mut reader, &sent, limit).await.map_err(Fail::Failed)? {
+            Settled::Answered(answer) => {
+                println!("{}", p::text_of(&answer));
+                Ok(())
+            }
+            Settled::Blocked => Err(Fail::Failed(format!("{} on {} is waiting on a question in its pane; answer it there (sesync machine attach)", sent.title, machine.name))),
+            Settled::TimedOut => Err(Fail::Failed(format!("no answer from {} on {} within {} s; read it later with `sesync machine read`", sent.title, machine.name, limit.as_secs()))),
+        }
+    })
+}
+
+/// `read`: a conversation's last messages on that machine, oldest first.
+fn read(path: &Path, name: &str, query: &str, count: &str) -> Result<(), Fail> {
+    use super::prompt as p;
+    let count: usize = count
+        .parse()
+        .ok()
+        .filter(|n| (1..=p::MOST_MESSAGES).contains(n))
+        .ok_or_else(|| Fail::Usage(format!("{count}: the count is a number from 1 to {}", p::MOST_MESSAGES)))?;
+    let machine = named(path, name)?;
+    let (title, messages) = runtime()?.block_on(p::read(&machine, query, count)).map_err(Fail::Failed)?;
+    eprintln!("{title} on {}: last {} message(s)", machine.name, messages.len());
+    for message in &messages {
+        println!("{}\n", p::render(message));
+    }
     Ok(())
 }
 

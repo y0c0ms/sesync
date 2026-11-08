@@ -1314,6 +1314,68 @@ async fn closing_a_conversations_tab_and_resuming_it_continues_the_same_conversa
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn another_machine_resumes_a_closed_conversation_prompts_its_agent_and_reads_the_answer_from_the_same_journal() {
+    use sesync::machines::prompt::{self, Settled};
+    // A resumed omp asks the model for a title first; the catch-all answers it briefly.
+    let scenario = "rules:\n  - name: machine\n    match: 'e2e from another machine\\s*$'\n    reply: {text: \"answer for the other machine\"}\n  - name: again\n    match: 'e2e second prompt\\s*$'\n    reply: {text: \"second answer\"}\n  - name: other\n    reply: {text: \"ok\"}\n";
+    let Some(mut w) = live_world("machine-prompt", scenario, None).await else {
+        return;
+    };
+    // The conversation was closed on that machine: its tab is gone.
+    let pane = herdr::list_panes(&w.herdr.api()).unwrap().into_iter().find(|p| p.terminal_id == w.terminal).expect("the conversation's pane");
+    w.herdr.cli(&["tab", "close", pane.tab_id.as_str()]);
+    let worktree = w.worktree.clone();
+    let deadline = std::time::Instant::now() + TURN;
+    loop {
+        let tabs = w.rpc("gone", "session.tabs.list", json!({ "worktree": worktree })).await;
+        if tabs["result"]["tabs"].as_array().is_some_and(|t| t.is_empty()) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "the closed tab is still listed: {tabs}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    // This machine holds a machine grant there, as the phone's "can see" switch makes one (machines.grant).
+    let (_, token) = devices::create(&w.bridge.dir, "other-machine", devices::Kind::Machine, 1_000).unwrap();
+    let machine = machine_for(&w.bridge, &token);
+
+    // Without --open a closed conversation takes no prompt, and nothing is opened.
+    let refused = prompt::send(&machine, &worktree, "e2e from another machine", false).await.err().expect("refused");
+    assert!(refused.contains("--open"), "{refused}");
+    assert_eq!(w.herdr.cli(&["pane", "list"]).matches("\"pane_id\"").count(), 0, "nothing was opened");
+
+    // With --open it is resumed there under its own session, the prompt is a turn, and the answer comes back.
+    let (sent, mut writer, mut reader) = prompt::send(&machine, &worktree, "e2e from another machine", true).await.expect("resumed and sent");
+    assert!(sent.resumed, "{sent:?}");
+    match prompt::settle(&mut writer, &mut reader, &sent, TURN).await.expect("settled") {
+        Settled::Answered(answer) => assert_eq!(prompt::text_of(&answer), "answer for the other machine"),
+        other => panic!("no answer: {other:?}; model requests: {:?}", w.fake.requests()),
+    }
+    let tab = w.tab_where("the resumed tab", |t| t["agentStatus"]["state"] != "working").await;
+    assert_eq!(tab["agentStatus"]["providerSession"]["id"], w.session.as_str(), "the same journal: {tab}");
+
+    // A second prompt with --open goes to the pane already running it: no second agent, no second tab.
+    let (again, mut writer, mut reader) = prompt::send(&machine, &worktree, "e2e second prompt", true).await.expect("sent again");
+    assert!(!again.resumed, "{again:?}");
+    assert!(again.terminal.ends_with(&sent.terminal), "the same pane: {again:?} after {sent:?}");
+    match prompt::settle(&mut writer, &mut reader, &again, TURN).await.expect("settled again") {
+        Settled::Answered(answer) => assert_eq!(prompt::text_of(&answer), "second answer"),
+        other => panic!("no second answer: {other:?}"),
+    }
+    assert_eq!(w.herdr.cli(&["pane", "list"]).matches("\"pane_id\"").count(), 1, "one pane runs the conversation");
+
+    // Every turn is in the conversation's own journal, and no other journal (no fork) was made.
+    let (_, messages) = prompt::read(&machine, &worktree, 20).await.expect("read");
+    let texts: Vec<String> = messages.iter().map(prompt::text_of).collect();
+    for wanted in ["e2e from another machine", "answer for the other machine", "e2e second prompt", "second answer"] {
+        assert!(texts.iter().any(|t| t.contains(wanted)), "{wanted} in {texts:?}");
+    }
+    let journals = journals_under(&w.herdr.home.join(".omp"));
+    assert_eq!(journals.len(), 1, "no second journal: {journals:?}");
+    assert_eq!(journals[0].display().to_string(), w.session, "the same session file");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_conversation_resume_is_refused_for_a_session_this_host_does_not_list() {
     let Some(mut w) = live_world("remote", "rules:\n  - match: 'never zzz'\n    reply: {text: x}\n", None).await else {
         return;

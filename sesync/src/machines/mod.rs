@@ -6,6 +6,7 @@
 pub mod attach;
 pub mod cli;
 pub mod client;
+pub mod prompt;
 pub mod send;
 pub mod store;
 pub mod tab;

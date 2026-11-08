@@ -2,7 +2,7 @@
 //! `<config>/transfer.json` (`bridge::transfer`); the bridge reads it on every upload, so a change here applies at
 //! once, without restarting the bridge.
 
-use super::{App, Mode, View};
+use super::{App, Mode};
 use crate::bridge::transfer;
 use std::path::PathBuf;
 

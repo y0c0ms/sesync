@@ -896,6 +896,11 @@ flowchart TD
      back first; `State::superseded` is written before the file changes); this machine's version is a
      fork titled "<title> (mine, forked)", not shared.
    - Take theirs, keep mine on team: as above, and that fork is shared with the team as its own conversation.
+   - On a **behind** copy (this machine's turns are a prefix of the team copy: the conversation went on and was
+     closed on another machine), both "take theirs" choices catch it up: the team copy replaces it (archived first,
+     as above) and no fork is written or shared, because this copy has no turns of its own to keep. The dialog says
+     so. "Open in herdr" refuses a copy the Team tab shows behind until it is caught up, so a resume never starts
+     from the older turns and the next turn never diverges.
    - Keep mine, keep theirs here: this machine's copy is pushed over the team copy (`State::team_force`,
      for the exact turns and team record reviewed); the team's version is a fork titled
      "<title> (<who>, forked)", not shared.

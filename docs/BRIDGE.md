@@ -20,15 +20,30 @@ Orca is MIT-licensed (stablyai/orca). Its protocol is read from the source at th
 | `sesync bridge devices` | Lists paired devices: id, kind (`phone` or `machine`), label, creation time. Never prints tokens. |
 | `sesync bridge revoke <device-id>` | Removes a device. Its token is refused on the next frame, with no restart. |
 
-`--endpoint` defaults to `ws://10.10.20.3:6768`, this machine's WireGuard mesh address. The phone
-must reach that address (WireGuard) or the LAN address the offer names. Change `--endpoint` for
-another route. Nothing here opens a firewall port: the host's firewalld zone decides what is reachable.
+`--endpoint` is the address the pairing offer tells the phone to dial (`ws://HOST:6768`): the machine's LAN or VPN
+address that the phone reaches. With no flag, `endpoint` from the settings file is used; with neither, `pair` stops
+and asks for it. Nothing here opens a firewall port: the host's firewall decides what is reachable.
+
+### Settings file
+
+`~/.config/sesync/bridge/settings.json` (the bridge state directory, `$SESYNC_CONFIG_DIR/bridge`) holds this
+machine's values, all optional: `endpoint`, `allow`, `ntfyUrl`, `ntfyTopic`, `ntfyTokenCommand`, `whisperUrl`,
+`whisperModel`, `whisperLanguage`. A flag wins over the file, and for dictation the `SESYNC_WHISPER_*` variables do
+too. An unknown field or broken JSON stops the bridge with the file's name, so a typo never falls back silently.
+With no file the defaults are generic: no endpoint, the allowlist `127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10`
+(loopback, the private ranges, the shared VPN range), no ntfy push and no dictation.
+
+```json
+{ "endpoint": "ws://10.10.20.3:6768", "allow": "10.10.20.0/24,192.168.1.0/24,127.0.0.0/8",
+  "ntfyUrl": "http://ntfy.lan:30181", "ntfyTopic": "agents", "ntfyTokenCommand": "cat ~/.config/ntfy-token",
+  "whisperUrl": "http://10.10.20.3:11435/v1/audio/transcriptions" }
+```
 
 `serve` takes the sesync-lock binary and its claim directory from the same environment the daemon uses
 (`SESYNC_LOCK`, else the binary beside `sesync`; `SESYNC_LOCK_DIR`, else the stored locks directory). If
 the lock binary is not installed, prompts are sent without a claim, as the daemon's own writes are.
 
-`serve` also runs the phase-2 background work. The ntfy token command runs once at startup (default `sudo -n systemd-creds decrypt --name=agenthub-ntfy-token /opt/homelab-creds/agenthub-ntfy-token.cred -`, 20 s limit). Its output is the publish token and is never logged; a failure leaves push off and says why. `--no-ntfy` turns push off. Plan usage runs `<omp> usage --json` every `--usage-every` seconds (no model call); `--no-usage` turns it off. `SESYNC_USAGE_FIXTURE=<file>` makes the refresh read that file instead of running omp; the e2e backend uses it. The notification watcher follows herdr's agent-status events (see Notifications).
+`serve` also runs the phase-2 background work. Push needs an ntfy server (`--ntfy-url` or `ntfyUrl`) and a token command (`--ntfy-token-command` or `ntfyTokenCommand`); without both it is off and the log says which is missing. The token command runs once at startup (20 s limit). Its output is the publish token and is never logged; a failure leaves push off and says why. `--no-ntfy` turns push off. Plan usage runs `<omp> usage --json` every `--usage-every` seconds (no model call); `--no-usage` turns it off. `SESYNC_USAGE_FIXTURE=<file>` makes the refresh read that file instead of running omp; the e2e backend uses it. The notification watcher follows herdr's agent-status events (see Notifications).
 
 Exit codes: 0 success, 2 usage, 1 failure (as in `sesync team`).
 
@@ -47,6 +62,8 @@ conversations of the others. Plan for the TUI tab and for the phone deciding whi
 | `sesync machine endpoint <name> <ws://address>` / `--clear` | Dials that machine at this address from here instead of the endpoint its pairing or grant names (a tunnel such as wireproxy's `ws://127.0.0.1:16768`). Kept when a phone grant replaces the entry, since the phone only knows the address it dials; `--clear` goes back to the paired endpoint. `list` shows both. |
 | `sesync machine send <name> <file or folder>` | Uploads a file (a folder as a zip) into that machine's inbox folder and prints the path it landed at. A name that is taken gets a number; nothing is overwritten. See File transfer. |
 | `sesync machine get <name> <path there> [<folder here>]` | Downloads a file, or a folder as a zip, from that machine into a folder here (default: the current directory). Nothing is overwritten. See File transfer. |
+| `sesync machine prompt <name> <conversation> <text \| -> [--open] [--wait[=<seconds>]]` | Sends a prompt turn to that conversation's agent: `terminal.send` with `enter`, the phone composer's call, so the other bridge claims the conversation in sesync-lock for the turn, prompts a detected agent through herdr's agent API, and refuses a pane waiting on a question (`agent_waiting_on_prompt`) or a conversation whose pane no longer runs its agent. `-` reads the text from stdin. A closed conversation is refused unless `--open` is given, which resumes it there first (`session.tabs.createTerminal`, as attach `--open`): under its own session, never a fresh one, and refused when its agent already runs there. `--wait` polls `worktree.ps` every 2 s until the agent is no longer `working` and its transcript has an assistant answer newer than the one before the prompt, then prints that answer (`Settled::Answered`); a `blocked` agent or the time limit (default 600 s) exits 1 with what to do. This is how an agent on one machine hands work to an agent on another: `skills/prompt-agent-over-bridge`. |
+| `sesync machine read <name> <conversation> [<count>]` | Prints the conversation's last messages (default 10, at most 200), oldest first: role, text, and each tool call by name; tool output is left out. Reads `nativeChat.readSession` by the conversation's journal session id: `worktree.ps` rows carry it as `sessionId` (also for a closed conversation); a bridge too old to list it answers only for an open pane, through `session.tabs.list`. |
 
 `machines.json` sits in `$SESYNC_CONFIG_DIR` (default `~/.config/sesync/`), `0600`, written atomically: it holds
 each machine's endpoint, public key and device token, and for a granted link the id of its grant (`grantDeviceId`; null for a pairing made by hand) and the local override (`localEndpoint`, absent when none). Attach reads the JSON terminal stream (full repaints), draws
@@ -396,7 +413,7 @@ Any file or folder moves in both directions over the same link, for a phone or a
 
 The mic in the native chat composer (Dictate, to the right of the attachment "+") records 16 kHz mono PCM and streams it as `speech.dictation.chunk` calls. `speech.dictation.finish` wraps the recording as a WAV and posts it to the whisper server that `~/.local/bin/dictate-toggle.sh` uses: llama-swap's OpenAI-compatible `/v1/audio/transcriptions`, with the multipart fields `file`, `temperature=0.0`, `model`, `language` and `response_format=json`. The transcript comes back as `[TRANSCRIBED] <text>`; the app inserts it into the composer and never sends it.
 
-Configuration, read from the environment of `sesync bridge serve`: `SESYNC_WHISPER_URL` (default `http://10.10.20.3:11435/v1/audio/transcriptions`), `SESYNC_WHISPER_MODEL` (default `whisper-gpu`) and `SESYNC_WHISPER_LANGUAGE` (default `auto`). A transcription may take 60 s, as the script's `curl -m 60` allows.
+Configuration, read from the environment of `sesync bridge serve`: `SESYNC_WHISPER_URL` (else `whisperUrl` in the settings file; with neither, dictation is off: `speech.models.list` answers `enabled: false` and a start is refused with `dictation_unavailable`), `SESYNC_WHISPER_MODEL` (default `whisper-gpu`) and `SESYNC_WHISPER_LANGUAGE` (default `auto`). A transcription may take 60 s, as the script's `curl -m 60` allows.
 
 Limits and lifetime: one dictation per phone connection; a second `start` on that connection is `dictation_already_active`, and a `start` from another connection replaces the one held. A chunk is at most 5 s, and a recording at most 5 minutes: the chunk that would pass 5 minutes is refused and the app cancels. Audio stays in memory only. `finish`, `cancel` and the connection's close drop it, and nothing is written to disk.
 

@@ -1921,6 +1921,19 @@ impl App {
             self.fail(format!("'{}' is no longer on disk, so there is nothing to open", g.title));
             return;
         }
+        // A copy the team has gone past (it went on and was closed on another machine) would resume without the
+        // newer turns, and the next turn here would diverge: it is caught up first, which makes no fork.
+        let conversation = crate::harness::get(&g.fmt).and_then(|h| h.id_in(&g.key));
+        let behind = conversation.is_some_and(|c| {
+            self.team_rows().iter().any(|r| r.conversation == c && r.here && r.state == team_tab::RowState::Behind)
+        });
+        if behind {
+            self.fail(format!(
+                "'{}' is behind the team copy: another machine went on with it. Catch it up first (Team tab, Enter, 1: no fork is made), then open it",
+                g.title
+            ));
+            return;
+        }
         match herdr_open::plan(&self.roots.locations, &self.roots.home, &g.fmt, &g.key, &g.title) {
             Ok(plan) => {
                 self.say(format!("opening '{}' in herdr…", plan.label));

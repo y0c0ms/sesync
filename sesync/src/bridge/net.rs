@@ -73,14 +73,13 @@ mod tests {
     }
 
     #[test]
-    fn the_default_list_admits_the_mesh_lan_and_loopback_only() {
+    fn the_default_list_admits_loopback_private_and_shared_vpn_addresses_only() {
         let list = parse_list(super::super::DEFAULT_ALLOW).unwrap();
-        assert!(allowed(&list, "10.10.20.7".parse().unwrap()));
-        assert!(allowed(&list, "192.168.1.188".parse().unwrap()));
-        assert!(allowed(&list, "127.0.0.1".parse().unwrap()));
-        assert!(!allowed(&list, "203.0.113.9".parse().unwrap()));
-        assert!(!allowed(&list, "10.10.21.9".parse().unwrap()));
-        assert!(!allowed(&list, "2001:db8::1".parse().unwrap()));
-        assert!(allowed(&list, "::ffff:10.10.20.7".parse().unwrap()));
+        for inside in ["127.0.0.1", "10.10.20.7", "172.20.1.2", "192.168.1.188", "100.101.102.103", "::ffff:10.10.20.7"] {
+            assert!(allowed(&list, inside.parse().unwrap()), "{inside}");
+        }
+        for outside in ["203.0.113.9", "8.8.8.8", "172.32.0.1", "100.128.0.1", "2001:db8::1"] {
+            assert!(!allowed(&list, outside.parse().unwrap()), "{outside}");
+        }
     }
 }

@@ -25,6 +25,7 @@ pub mod net;
 pub mod offer;
 pub mod rpc;
 pub mod server;
+pub mod settings;
 pub mod stream;
 pub mod terminals;
 pub mod turns;
@@ -38,12 +39,10 @@ pub mod usage;
 
 /// The port Orca's desktop listens on, and so the port the app dials.
 pub const DEFAULT_PORT: u16 = 6768;
-/// The endpoint a pairing offer advertises unless `--endpoint` says otherwise: this machine's
-/// WireGuard mesh address.
-pub const DEFAULT_ENDPOINT: &str = "ws://10.10.20.3:6768";
-/// The networks allowed to connect. A connection from anywhere else is closed before any frame
-/// is read.
-pub const DEFAULT_ALLOW: &str = "10.10.20.0/24,192.168.1.0/24,127.0.0.0/8";
+/// The networks allowed to connect unless `--allow` or the settings file say otherwise: loopback, the private
+/// ranges (RFC 1918) and the shared address space VPNs such as Tailscale use (RFC 6598). A connection from
+/// anywhere else is closed before any frame is read; a connection from inside still needs a paired device.
+pub const DEFAULT_ALLOW: &str = "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10";
 /// The WebSocket close code Orca reads as "unauthorized" (`rpc-client-socket-session.ts`). Also
 /// the answer to a v2 hello, which this bridge does not speak: the app then falls back to legacy.
 pub const UNAUTHORIZED_CLOSE: u16 = 4001;

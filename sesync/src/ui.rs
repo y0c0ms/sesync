@@ -718,7 +718,7 @@ fn draw_resolve(f: &mut Frame, app: &App, th: &Theme, area: Rect) {
             (Style::default().fg(th.text).add_modifier(Modifier::BOLD), Style::default().fg(th.dim))
         };
         lines.push(Line::from(Span::styled(format!("{} {}", i + 1, c.label()), label_style)));
-        lines.push(Line::from(Span::styled(format!("   {}", c.describe()), text_style)));
+        lines.push(Line::from(Span::styled(format!("   {}", c.describe_for(r.behind)), text_style)));
     }
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), parts[2]);
 }

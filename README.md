@@ -42,6 +42,7 @@ docs/          architecture, status, research notes
   module map, invariants.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — design, trust model, wire formats, routes,
   persistence.
+- [docs/BRIDGE.md](docs/BRIDGE.md) — the phone and machine bridge: commands, settings, protocol, security.
 - [docs/STATUS.md](docs/STATUS.md) — last known state, deployment, open decisions.
 
 ## Requirements
@@ -178,6 +179,29 @@ listed device and `m` removes a member. Every change takes two presses on the sa
 cursor or pressing another key cancels it. Approval sends the fingerprint the member read, so the
 server refuses a request that changed. The admin's own key cannot be revoked or removed from the
 dialog. `t` switches between teams when more than one is configured.
+
+### Phone and other machines (the bridge)
+
+`sesync bridge serve` lets a phone app (Agent Hub, built on Orca's mobile protocol) and your other machines reach
+this machine's conversations: list them, read each transcript, watch and type into its herdr pane, answer
+approvals, send files, and start or resume sessions. Pair a device with `sesync bridge pair --endpoint
+ws://THIS-MACHINE:6768 --label phone`; the bridge only accepts paired devices from loopback and private networks by
+default, over an end-to-end encrypted channel (hybrid X25519 + ML-KEM-768 for machines). Defaults and per-machine
+values (endpoint, allowlist, push notifications, dictation) live in `~/.config/sesync/bridge/settings.json`.
+
+From a machine that another has granted (the phone's "can see" switch, or a pairing made by hand), `sesync machine`
+works with that machine's conversations:
+
+```sh
+sesync machine list [<machine>]                         # its conversations and their state
+sesync machine attach <machine> <conversation> [--open] # its pane, live in this terminal
+sesync machine prompt <machine> <conversation> "<text>" [--open] [--wait]   # a prompt turn; --wait prints the answer
+sesync machine read <machine> <conversation> [<count>]  # its last messages
+sesync machine send <machine> <file>  /  get <machine> <path>               # files, folders as zip
+```
+
+`prompt` is how an agent on one machine hands work to an agent on another; `skills/prompt-agent-over-bridge` tells
+an agent how to use it. Details: [docs/BRIDGE.md](docs/BRIDGE.md).
 
 Inspect the lock and converter directly:
 

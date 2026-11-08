@@ -6,7 +6,7 @@ use super::herdr::{self, Herdr};
 use super::offer::{self, Offer};
 use super::rpc::{self, Ctx};
 use super::turns::{LockTools, Turns};
-use super::{dictation, devices, keys, net, notify, ntfy, server, start, transfer, uploads, usage, DEFAULT_ALLOW, DEFAULT_ENDPOINT, DEFAULT_PORT};
+use super::{dictation, devices, keys, net, notify, ntfy, server, start, transfer, uploads, usage, settings, DEFAULT_ALLOW, DEFAULT_PORT};
 use crate::qr;
 use qrcodegen::QrCode;
 use std::collections::HashMap;
@@ -17,12 +17,8 @@ use std::time::Duration;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 
-/// The homelab ntfy server and topic that finished and needs-input events are pushed to, and the command
-/// that prints the topic's publish token. The token is read once at startup and never logged.
-const DEFAULT_NTFY_URL: &str = "http://192.168.100.178:30181";
+/// The ntfy topic finished and needs-input events go to when a server is set but no topic.
 const DEFAULT_NTFY_TOPIC: &str = "agents";
-const DEFAULT_NTFY_TOKEN_COMMAND: &str =
-    "sudo -n systemd-creds decrypt --name=agenthub-ntfy-token /opt/homelab-creds/agenthub-ntfy-token.cred -";
 /// How often plan usage is refreshed with `omp usage --json`, unless `--usage-every` says otherwise.
 const DEFAULT_USAGE_EVERY_SECS: u64 = 600;
 /// How often the pane list is re-read to follow panes that open or close. Agent statuses arrive as herdr
@@ -76,7 +72,13 @@ pub fn run(args: &[String], dir: &Path, machines: &Path, locks: LockTools, sessi
 
 fn pair(args: &[String], dir: &Path) -> Result<(), Fail> {
     let opts = options(args, &["endpoint", "label"], &[])?;
-    let endpoint = opts.get("endpoint").cloned().unwrap_or_else(|| DEFAULT_ENDPOINT.to_string());
+    let saved = settings::load(dir).map_err(Fail::Failed)?;
+    let endpoint = opts.get("endpoint").cloned().or(saved.endpoint).ok_or_else(|| {
+        Fail::Usage(format!(
+            "no endpoint: pass --endpoint ws://THIS-MACHINE:{DEFAULT_PORT} (the address the phone dials), or set \"endpoint\" in {}",
+            settings::path(dir).display()
+        ))
+    })?;
     offer::check_endpoint(&endpoint).map_err(Fail::Usage)?;
     let label = opts.get("label").cloned().unwrap_or_else(|| "phone".to_string());
 
@@ -153,16 +155,21 @@ fn serve(args: &[String], dir: &Path, machines: &Path, sessions: Sessions, locks
     let listen_text = opts.get("listen").cloned().unwrap_or_else(|| format!("0.0.0.0:{DEFAULT_PORT}"));
     let listen: SocketAddr = listen_text.parse()
         .map_err(|_| Fail::Usage(format!("{listen_text}: not an address:port")))?;
-    let allow_text = opts.get("allow").cloned().unwrap_or_else(|| DEFAULT_ALLOW.to_string());
+    let saved = settings::load(dir).map_err(Fail::Failed)?;
+    let allow_text = opts.get("allow").cloned().or_else(|| saved.allow.clone()).unwrap_or_else(|| DEFAULT_ALLOW.to_string());
     let allow = net::parse_list(&allow_text).map_err(Fail::Usage)?;
     let herdr_socket = opts.get("herdr-socket").map_or_else(herdr::default_socket, Into::into);
 
     let keys = keys::load_or_create(&dir.join("server.key")).map_err(Fail::Failed)?;
     let paired = devices::list(dir).map_err(Fail::Failed)?.len();
-    let push = push_config(&opts);
+    let push = push_config(&opts, &saved);
     let Sessions { catalog, locations, home } = sessions;
-    let whisper = dictation::Whisper::from_env();
-    eprintln!("bridge: phone dictation through {} ({})", whisper.url, whisper.model);
+    let whisper = dictation::Whisper::configured(&saved);
+    if whisper.url.is_empty() {
+        eprintln!("bridge: phone dictation off (no SESYNC_WHISPER_URL or whisperUrl in {})", settings::path(dir).display());
+    } else {
+        eprintln!("bridge: phone dictation through {} ({})", whisper.url, whisper.model);
+    }
     let ctx = Ctx {
         catalog,
         herdr: Arc::new(herdr::Socket::new(herdr_socket.clone())) as Arc<dyn Herdr>,
@@ -228,13 +235,21 @@ fn options(args: &[String], known: &[&str], flags: &[&str]) -> Result<HashMap<St
 
 /// The ntfy push this serve run makes, or none. The token command runs once, here at startup. When it
 /// fails the push stays off and the reason is said, never the token.
-fn push_config(opts: &HashMap<String, String>) -> Option<ntfy::Config> {
+fn push_config(opts: &HashMap<String, String>, saved: &settings::Settings) -> Option<ntfy::Config> {
     if opts.contains_key("no-ntfy") {
         return None;
     }
-    let url = opts.get("ntfy-url").map_or(DEFAULT_NTFY_URL, String::as_str);
-    let topic = opts.get("ntfy-topic").map_or(DEFAULT_NTFY_TOPIC, String::as_str);
-    let command = opts.get("ntfy-token-command").map_or(DEFAULT_NTFY_TOKEN_COMMAND, String::as_str);
+    let pick = |flag: &str, saved: &Option<String>| opts.get(flag).cloned().or_else(|| saved.clone());
+    let Some(url) = pick("ntfy-url", &saved.ntfy_url) else {
+        eprintln!("bridge: ntfy push off (no --ntfy-url or ntfyUrl setting)");
+        return None;
+    };
+    let topic = pick("ntfy-topic", &saved.ntfy_topic).unwrap_or_else(|| DEFAULT_NTFY_TOPIC.to_string());
+    let Some(command) = pick("ntfy-token-command", &saved.ntfy_token_command) else {
+        eprintln!("bridge: ntfy push off: {url} is set but no --ntfy-token-command or ntfyTokenCommand setting prints its token");
+        return None;
+    };
+    let (url, topic, command) = (url.as_str(), topic.as_str(), command.as_str());
     match ntfy::load(url, topic, command) {
         Ok(config) => {
             eprintln!("bridge: ntfy push to {url}, topic {topic}");

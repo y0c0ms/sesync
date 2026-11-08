@@ -143,6 +143,17 @@ impl Choice {
         }
     }
 
+    /// What happens to each copy of a conversation in the dialog, in one line. A behind copy has no turns the team
+    /// copy lacks, so taking theirs catches it up with no fork.
+    pub fn describe_for(self, behind: bool) -> &'static str {
+        match self {
+            Choice::TakeTheirsForkMine | Choice::TakeTheirsShareMine if behind => {
+                "the team copy replaces this session here (the old copy is archived); this copy has no turns of its own, so nothing is forked or shared"
+            }
+            other => other.describe(),
+        }
+    }
+
     /// What happens to each copy, in one line. Forks install into omp, the first native journal harness.
     pub fn describe(self) -> &'static str {
         match self {
@@ -608,12 +619,18 @@ impl App {
                     self.fail("take theirs: this machine's copy cannot be read as a journal; nothing changed");
                     return;
                 };
-                let fork = match self.write_fork(&r.conversation, "mine", &mine, &format!("{} (mine, forked)", r.title)) {
-                    Ok(id) => id,
-                    Err(e) => return self.fail(e),
+                // A copy with no turns the team copy lacks (behind: it went on and was closed on another machine)
+                // loses nothing to the team copy, and the archive keeps its bytes: it is caught up, not forked.
+                let fork = if r.local_new.is_empty() {
+                    None
+                } else {
+                    match self.write_fork(&r.conversation, "mine", &mine, &format!("{} (mine, forked)", r.title)) {
+                        Ok(id) => Some(id),
+                        Err(e) => return self.fail(e),
+                    }
                 };
-                if choice == Choice::TakeTheirsShareMine {
-                    share(self, &fork);
+                if let (Choice::TakeTheirsShareMine, Some(fork)) = (choice, &fork) {
+                    share(self, fork);
                 }
                 // The state records the replacement before the file changes (run_pending_replace).
                 self.state.supersede(&r.conversation, now_secs());
@@ -623,7 +640,10 @@ impl App {
                     path: PathBuf::from(key),
                     bytes: r.team_bytes.clone(),
                 });
-                self.say(format!("taking theirs for '{}'; this machine's version is kept as fork {fork}", r.title));
+                match fork {
+                    Some(fork) => self.say(format!("taking theirs for '{}'; this machine's version is kept as fork {fork}", r.title)),
+                    None => self.say(format!("taking theirs for '{}'; this copy had no turns of its own, so it is caught up with no fork", r.title)),
+                }
             }
             Choice::KeepMineForkTheirs | Choice::KeepMineShareTheirs => {
                 let title = format!("{} ({}, forked)", r.title, r.team_who);

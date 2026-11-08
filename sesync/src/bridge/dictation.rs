@@ -30,8 +30,7 @@ const MAX_CHUNK_BASE64_CHARS: usize = MAX_CHUNK_BYTES.div_ceil(3) * 4;
 const MAX_AUDIO_BYTES: usize = 5 * 60 * SAMPLE_RATE as usize * BYTES_PER_SAMPLE;
 /// How long the whisper server may take, as the desktop script's `curl -m 60`.
 const TRANSCRIBE_TIMEOUT: Duration = Duration::from_secs(60);
-/// The defaults `dictate-toggle.sh` uses.
-const DEFAULT_URL: &str = "http://10.10.20.3:11435/v1/audio/transcriptions";
+/// The model and language asked for unless set otherwise. There is no default server: dictation is off until one is set.
 const DEFAULT_MODEL: &str = "whisper-gpu";
 const DEFAULT_LANGUAGE: &str = "auto";
 /// The marker the desktop script puts before every transcript, so the agent knows it was dictated.
@@ -47,20 +46,25 @@ pub struct Whisper {
 }
 
 impl Whisper {
-    /// `SESYNC_WHISPER_URL`, `SESYNC_WHISPER_MODEL` and `SESYNC_WHISPER_LANGUAGE`, each defaulting to the
-    /// value the desktop script uses.
+    /// `SESYNC_WHISPER_URL`, `SESYNC_WHISPER_MODEL` and `SESYNC_WHISPER_LANGUAGE`. No URL means dictation is off.
     pub fn from_env() -> Whisper {
-        let var = |name: &str, default: &str| {
+        Whisper::configured(&super::settings::Settings::default())
+    }
+
+    /// The environment first, then the bridge settings file, then the defaults. An empty URL means dictation is off.
+    pub fn configured(saved: &super::settings::Settings) -> Whisper {
+        let var = |name: &str, saved: &Option<String>, default: &str| {
             std::env::var(name)
                 .ok()
                 .map(|v| v.trim().to_string())
                 .filter(|v| !v.is_empty())
+                .or_else(|| saved.clone())
                 .unwrap_or_else(|| default.to_string())
         };
         Whisper {
-            url: var("SESYNC_WHISPER_URL", DEFAULT_URL),
-            model: var("SESYNC_WHISPER_MODEL", DEFAULT_MODEL),
-            language: var("SESYNC_WHISPER_LANGUAGE", DEFAULT_LANGUAGE),
+            url: var("SESYNC_WHISPER_URL", &saved.whisper_url, ""),
+            model: var("SESYNC_WHISPER_MODEL", &saved.whisper_model, DEFAULT_MODEL),
+            language: var("SESYNC_WHISPER_LANGUAGE", &saved.whisper_language, DEFAULT_LANGUAGE),
             timeout: TRANSCRIBE_TIMEOUT,
         }
     }
@@ -87,6 +91,9 @@ impl Dictation {
 
     /// `speech.models.list`: the one model, always ready. An unreachable server surfaces at `finish`.
     pub fn models(&self) -> Value {
+        if self.whisper.url.is_empty() {
+            return json!({ "enabled": false, "selectedModelId": null, "dictationMode": "toggle", "models": [] });
+        }
         json!({
             "enabled": true,
             "selectedModelId": self.whisper.model,
@@ -107,6 +114,9 @@ impl Dictation {
     /// the operator is using, and the other's connection may be half-open.
     pub fn start(&self, params: &Value, conn: u64) -> Result<Value, Failure> {
         let id = dictation_id(params)?;
+        if self.whisper.url.is_empty() {
+            return Err(("dictation_unavailable", "dictation is off on this computer: set SESYNC_WHISPER_URL or whisperUrl in the bridge settings".into()));
+        }
         if let Some(model) = params["modelId"].as_str() {
             if model != self.whisper.model {
                 return Err(bad(&format!("Dictation model {model} is not available on this computer")));
@@ -422,6 +432,25 @@ mod tests {
         assert_eq!(&out[36..40], b"data");
         assert_eq!(u32::from_le_bytes(out[40..44].try_into().unwrap()), 4);
         assert_eq!(&out[44..], &[1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn with_no_server_set_dictation_is_off_and_a_start_is_refused() {
+        let d = Dictation::new(whisper_at("", Duration::from_secs(1)));
+        let m = d.models();
+        assert_eq!(m["enabled"], false);
+        assert_eq!(m["models"], json!([]));
+        let err = d.start(&json!({ "dictationId": "d1" }), 1).unwrap_err();
+        assert_eq!(err.0, "dictation_unavailable", "{err:?}");
+    }
+
+    #[test]
+    fn the_settings_file_names_the_server_when_the_environment_does_not() {
+        let saved = super::super::settings::Settings { whisper_url: Some("http://w.example/v1".into()), ..Default::default() };
+        if std::env::var_os("SESYNC_WHISPER_URL").is_none() {
+            assert_eq!(Whisper::configured(&saved).url, "http://w.example/v1");
+        }
+        assert_eq!(Whisper::configured(&saved).model, "whisper-gpu");
     }
 
     #[test]
