@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   build:
-    # GitHub Pages only: a Forgejo mirror running this file skips it.
+    # GitHub Pages only: another forge running this file skips it.
     if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     steps:
