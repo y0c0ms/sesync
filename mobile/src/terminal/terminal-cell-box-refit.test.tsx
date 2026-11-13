@@ -122,3 +122,27 @@ describe('a new cell box for the open terminal', () => {
     expect(harness.viewportRef.current).toEqual({ cols: 54, rows: 47 })
   })
 })
+
+describe('the refit heartbeat', () => {
+  it('pulls a stale grid back to the frame within a second, with no event at all', async () => {
+    const harness = refitHarness(7.8) // frame 427 wide fits 54 columns
+    // The reported state: the PTY sat at a keyboard-sized grid while the frame was full height.
+    harness.viewportRef.current = { cols: 30, rows: 20 }
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1300) // the 1 s beat plus its 150 ms debounce
+    })
+    expect(harness.terminal.fitDimensions).toHaveBeenCalledWith({ width: 427, height: 710 })
+    expect(harness.viewportRef.current).toEqual({ cols: 54, rows: 47 })
+    expect(harness.subscribeToTerminal).toHaveBeenCalledWith(HANDLE)
+  })
+
+  it('does nothing while the grid already matches the frame', async () => {
+    const harness = refitHarness(7.8)
+    harness.viewportRef.current = { cols: 54, rows: 47 }
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000)
+    })
+    expect(harness.subscribeToTerminal).not.toHaveBeenCalled()
+    expect(harness.terminal.resize).not.toHaveBeenCalled()
+  })
+})
