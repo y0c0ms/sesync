@@ -46,9 +46,10 @@ for (let i = 0; i < arms; i++) {
   const t0 = (i + 0.5) / arms;
   let x: number, y: number, theta: number;
   if (from === "right") {
-    // Bases sit just inside the edge, so the thick part of each arm stays visible.
-    x = 1332 + rand() * 60;
-    y = 14 + t0 * 660 + (rand() - 0.5) * 40;
+    // Bases start a little past the wall so each arm is cropped flush against it, as in the
+    // reference art: the thick end is never a visible rounded cap.
+    x = 1404 + rand() * 46;
+    y = 10 + t0 * 700 + (rand() - 0.5) * 46;
     theta = Math.PI + (rand() - 0.5) * 0.7; // heading left
   } else {
     x = 60 + t0 * 1300 + (rand() - 0.5) * 60;
@@ -56,12 +57,12 @@ for (let i = 0; i < arms; i++) {
     theta = -Math.PI / 2 + (rand() - 0.5) * 0.8; // heading up
   }
   // Length, wave and curl: the tip hooks harder, which is what makes it read as a tentacle.
-  const length = 340 + rand() * 480;
+  const length = 520 + rand() * 620;
   const waveAmp = 0.16 + rand() * 0.22;
   const waveFreq = 0.7 + rand() * 0.9;
   const phase = rand() * Math.PI * 2;
   const curl = 2.2 + rand() * 2.6;
-  const baseWidth = 24 + rand() * 22;
+  const baseWidth = 26 + rand() * 24;
 
   const centre: { x: number; y: number; w: number; a: number }[] = [];
   const ds = length / STEPS;
@@ -117,7 +118,7 @@ for (let i = 0; i < arms; i++) {
 ---
 
 <svg
-  class:list={["tentacle-field", cls, `palette-${palette}`]}
+  class:list={["tentacle-field", cls]}
   viewBox="0 0 1400 700"
   preserveAspectRatio={from === "right" ? "xMaxYMid slice" : "xMidYMax slice"}
   aria-hidden="true"
@@ -134,8 +135,9 @@ for (let i = 0; i < arms; i++) {
     ))}
   </defs>
 
-  {field.map((a) => (
-    <g class="arm" style={`--f:${a.f}`}>
+  {field.map((a, i) => (
+    <g class="arm-outer" style={`--f:${a.f};--i:${i};--dur:${(6.2 + (i % 3) * 1.7).toFixed(1)}s`}>
+      <g class="arm">
       <path d={a.out} fill={`url(#${a.id})`} stroke="var(--arm-outline)" stroke-width="2.6" stroke-linejoin="round" />
       <path d={a.rim} fill="none" stroke="var(--arm-rim)" stroke-width="3.4" stroke-linecap="round" opacity="0.55" />
       {a.suckers.map((s) => (
@@ -151,21 +153,23 @@ for (let i = 0; i < arms; i++) {
           opacity="0.85"
         />
       ))}
+      </g>
     </g>
   ))}
 </svg>
 
 <script>
+  // Continuous sway lives in CSS; this only steers it: the pointer turns the arms a little, and
+  // pointing at the right of the page (where they are) excites them.
   const fields = document.querySelectorAll<SVGSVGElement>("[data-tentacle-field]");
-  if (fields.length && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    let tx = 0, ty = 0, x = 0, y = 0, raf = 0, sy = 0;
+  if (fields.length && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    let tx = 0, ty = 0, x = 0, y = 0, raf = 0;
     const step = () => {
-      x += (tx - x) * 0.055;
-      y += (ty - y) * 0.055;
+      x += (tx - x) * 0.05;
+      y += (ty - y) * 0.05;
       for (const svg of fields) {
         svg.style.setProperty("--turn", x.toFixed(3));
         svg.style.setProperty("--rise", y.toFixed(3));
-        svg.style.setProperty("--scroll", sy.toFixed(1));
       }
       raf = Math.abs(tx - x) + Math.abs(ty - y) > 0.0015 ? requestAnimationFrame(step) : 0;
     };
@@ -173,14 +177,31 @@ for (let i = 0; i < arms; i++) {
     addEventListener("pointermove", (e) => {
       tx = (e.clientX / innerWidth - 0.5) * 2;
       ty = (e.clientY / innerHeight - 0.5) * 2;
+      // Past 55% of the width the pointer is over the arms: they sway harder.
+      document.documentElement.classList.toggle("arms-awake", e.clientX > innerWidth * 0.55);
       kick();
     }, { passive: true });
-    addEventListener("pointerleave", () => { tx = 0; ty = 0; kick(); });
-    addEventListener("scroll", () => { sy = Math.min(60, scrollY * 0.06); kick(); }, { passive: true });
+    addEventListener("pointerleave", () => {
+      tx = 0; ty = 0;
+      document.documentElement.classList.remove("arms-awake");
+      kick();
+    });
   }
 </script>
 
 <style>
+  /* Registered so the amplitude can ease between idle and awake instead of snapping. */
+  @property --amp {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 1;
+  }
+  @property --sway {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 1;
+  }
+
   .tentacle-field {
     position: absolute;
     inset: 0;
@@ -190,12 +211,13 @@ for (let i = 0; i < arms; i++) {
     z-index: 0;
     --turn: 0;
     --rise: 0;
-    --scroll: 0;
-    filter: drop-shadow(0 -10px 40px rgb(0 0 0 / 35%));
+    --amp: 1;
+    overflow: visible;
+    filter: drop-shadow(0 -8px 34px rgb(0 0 0 / 32%));
   }
 
-  /* Brand: silver to sea-green, as the mark is. */
-  .palette-silver {
+  .palette-silver,
+  .tentacle-field {
     --arm-base: #1d2429;
     --arm-mid: #8b989d;
     --arm-tip: #cfeee6;
@@ -204,24 +226,39 @@ for (let i = 0; i < arms; i++) {
     --arm-sucker: #c9d6d4;
   }
 
-  /* The reference art's warmth, for comparison. */
-  .palette-coral {
-    --arm-base: #3a0f0b;
-    --arm-mid: #bf4127;
-    --arm-tip: #f2915f;
-    --arm-outline: #16050a;
-    --arm-rim: #ffd2bb;
-    --arm-sucker: #ffd9c8;
+  /* Outer: the pointer's small turn. Inner: the arm's own slow sway, always running. */
+  .tentacle-field .arm-outer {
+    transform-box: fill-box;
+    transform-origin: 100% 50%;
+    transform: translateY(calc(var(--rise) * 7px))
+      rotate(calc(var(--f) * var(--turn) * 2.2deg));
   }
 
   .tentacle-field .arm {
     transform-box: fill-box;
     transform-origin: 100% 50%;
-    transform: translateY(calc(var(--rise) * 10px - var(--scroll) * 1px))
-      rotate(calc(var(--f) * var(--turn) * 2.4deg));
+    animation:
+      arm-sway var(--dur, 7s) ease-in-out infinite alternate,
+      arm-drift calc(var(--dur, 7s) * 1.7) ease-in-out infinite alternate;
+    animation-delay: calc(var(--i, 0) * -1.15s), calc(var(--i, 0) * -2.1s);
+    transition: --amp 420ms ease;
+    will-change: transform;
+  }
+
+  html.arms-awake .tentacle-field .arm { --amp: 2.6; }
+
+  @keyframes arm-sway {
+    from { transform: rotate(calc(var(--amp) * -0.9deg)) translateY(calc(var(--amp) * -3px)); }
+    to   { transform: rotate(calc(var(--amp) * 0.9deg)) translateY(calc(var(--amp) * 2px)); }
+  }
+
+  @keyframes arm-drift {
+    from { scale: calc(1 - var(--amp) * 0.004); }
+    to   { scale: calc(1 + var(--amp) * 0.006); }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .tentacle-field .arm { transform: none; }
+    .tentacle-field .arm,
+    .tentacle-field .arm-outer { animation: none; transform: none; }
   }
 </style>

@@ -25,8 +25,11 @@ const sections = [
     {sections.map(([id, label]) => <a href={`#${id}`} data-rail={id}>{label}</a>)}
   </nav>
 
+  <div class="tentacle-bg" aria-hidden="true">
+    <TentacleField seed={5} arms={6} />
+  </div>
+
   <section class="hero hero-live">
-    <TentacleField seed={5} arms={7} palette="silver" />
     <div class="hero-copy">
       <span class="kicker"><b>sesync</b> v0.1.0 · MIT · Linux and Windows builds</span>
       <h1>One conversation, every harness.</h1>
@@ -36,10 +39,6 @@ const sections = [
         <a class="button primary" href={`${repo}/releases`}>Download v0.1.0</a>
         <a class="button" href={repo}>Source on GitHub</a>
         <a class="button" href="#herdr">See the herdr popup</a>
-        <span class="arm-switch" role="group" aria-label="Tentacle colour">
-          <button type="button" data-arms="silver" aria-pressed="true">silver</button>
-          <button type="button" data-arms="coral" aria-pressed="false">coral</button>
-        </span>
       </div>
     </div>
     <figure class="recording hero-rec">
@@ -54,23 +53,7 @@ const sections = [
 
   <Story />
 
-  <div class="deep-field" aria-hidden="true">
-    <TentacleField seed={17} arms={5} from="bottom" palette="silver" opacity={0.5} />
-  </div>
-
   <script>
-    // Tentacle colour: the mark's silver, or the reference art's coral.
-    const switchRoot = document.documentElement;
-    for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-arms]")) {
-      button.addEventListener("click", () => {
-        const choice = button.dataset.arms!;
-        switchRoot.dataset.arms = choice;
-        for (const other of document.querySelectorAll<HTMLButtonElement>("button[data-arms]")) {
-          other.setAttribute("aria-pressed", String(other === button));
-        }
-      });
-    }
-
     // Scrollspy for the rail: the link of the section crossing the middle of the viewport lights up.
     const links = new Map<string, HTMLElement>();
     for (const a of document.querySelectorAll<HTMLElement>("[data-rail]")) links.set(a.dataset.rail!, a);

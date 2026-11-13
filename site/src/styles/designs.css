@@ -407,15 +407,22 @@ body.v-c {
 
 .v-c .hero { isolation: isolate; }
 
-/* Keep the words legible: the copy's column fades into the page, the arms own the right third. */
-.hero-live::after {
-  content: "";
-  position: absolute;
+/* The arms are the page's background: anchored to the right wall of the viewport, they stay put
+   while the words scroll over them, and they grow out of the edge rather than sit in a panel. */
+.tentacle-bg {
+  position: fixed;
   inset: 0;
   z-index: 0;
+  overflow: hidden;
   pointer-events: none;
-  background: linear-gradient(90deg, #050d0d 34%, rgb(6 16 15 / 82%) 52%, rgb(6 16 15 / 30%) 66%, transparent 76%);
+  opacity: 0.92;
+  mask-image: linear-gradient(90deg, transparent 40%, rgb(0 0 0 / 40%) 55%, #000 72%);
 }
+
+.tentacle-bg .tentacle-field { position: absolute; inset: 0; }
+
+body.v-c main,
+body.v-c .foot { position: relative; z-index: 1; }
 
 .hero-live { display: block; }
 
@@ -425,51 +432,4 @@ body.v-c {
 
 .v-c .hero > .tentacle-field { z-index: 0; }
 
-.deep-field {
-  position: relative;
-  height: clamp(240px, 34vw, 420px);
-  margin-top: 1rem;
-  overflow: hidden;
-  pointer-events: none;
-  mask-image: linear-gradient(180deg, transparent, #000 35%);
-}
 
-.deep-field .tentacle-field { position: absolute; inset: 0; }
-
-/* The palette switch: silver (the mark) or the reference art's coral. */
-.arm-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  margin-left: 0.4rem;
-  padding: 0.22rem;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: rgb(6 16 15 / 60%);
-}
-
-.arm-switch button {
-  appearance: none;
-  border: 0;
-  border-radius: 999px;
-  padding: 0.3rem 0.66rem;
-  background: transparent;
-  color: var(--muted);
-  font: 500 0.74rem/1 var(--mono);
-  letter-spacing: 0.04em;
-  cursor: pointer;
-}
-
-.arm-switch button[aria-pressed="true"] {
-  background: var(--accent);
-  color: #04120f;
-}
-
-html[data-arms="coral"] .tentacle-field.palette-silver {
-  --arm-base: #3a0f0b;
-  --arm-mid: #bf4127;
-  --arm-tip: #f2915f;
-  --arm-outline: #16050a;
-  --arm-rim: #ffd2bb;
-  --arm-sucker: #ffd9c8;
-}
