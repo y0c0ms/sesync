@@ -15,13 +15,14 @@ export {
   type AccountsSnapshot,
   type ClaudeAccountSummary,
   type CodexAccountSummary,
+  type OpencodeAccountSummary,
   type InactiveAccountUsage,
   type ProviderRateLimits,
   type RateLimitRuntimeTarget,
   type RateLimitWindow
 } from './accounts-snapshot'
 
-export type ProviderKey = 'claude' | 'codex'
+export type ProviderKey = 'claude' | 'codex' | 'opencode'
 
 export type UsageBarState = {
   usedPercent: number | null
@@ -33,7 +34,10 @@ export function getActiveProviderRateLimits(
   snapshot: AccountsSnapshot,
   provider: ProviderKey
 ): ProviderRateLimits | null {
-  return provider === 'claude' ? snapshot.rateLimits.claude : snapshot.rateLimits.codex
+  if (provider === 'claude') {
+    return snapshot.rateLimits.claude
+  }
+  return provider === 'codex' ? snapshot.rateLimits.codex : (snapshot.rateLimits.opencode ?? null)
 }
 
 export function getInactiveProviderUsage(
@@ -44,7 +48,9 @@ export function getInactiveProviderUsage(
   const list =
     provider === 'claude'
       ? snapshot.rateLimits.inactiveClaudeAccounts
-      : snapshot.rateLimits.inactiveCodexAccounts
+      : provider === 'codex'
+        ? snapshot.rateLimits.inactiveCodexAccounts
+        : (snapshot.rateLimits.inactiveOpencodeAccounts ?? [])
   return list.find((u) => u.accountId === accountId) ?? null
 }
 
@@ -67,7 +73,7 @@ export function hasActiveProviderUsage(limits: ProviderRateLimits | null): boole
 // Determine availability per window because transient provider errors retain successful window data.
 export function getUsageBarState(
   limits: ProviderRateLimits | null,
-  windowKey: 'session' | 'weekly',
+  windowKey: 'session' | 'weekly' | 'monthly',
   isFetchingOverride?: boolean
 ): UsageBarState {
   const window = limits?.[windowKey] ?? null
@@ -83,7 +89,7 @@ export function getUsageBarState(
 // Use desktop formatResetCountdown copy with injectable now; return null without reset timestamp to retain bars-only UI.
 export function getWindowResetLabel(
   limits: ProviderRateLimits | null,
-  windowKey: 'session' | 'weekly',
+  windowKey: 'session' | 'weekly' | 'monthly',
   now: number
 ): string | null {
   const resetsAt = limits?.[windowKey]?.resetsAt
@@ -95,7 +101,12 @@ export function getWindowResetLabel(
 
 // Show provider with managed accounts or active system-default quota; management is not required for usage UI.
 export function hasRenderableUsage(snapshot: AccountsSnapshot, provider: ProviderKey): boolean {
-  const accounts = provider === 'claude' ? snapshot.claude.accounts : snapshot.codex.accounts
+  const accounts =
+    provider === 'claude'
+      ? snapshot.claude.accounts
+      : provider === 'codex'
+        ? snapshot.codex.accounts
+        : (snapshot.opencode?.accounts ?? [])
   if (accounts.length > 0) {
     return true
   }

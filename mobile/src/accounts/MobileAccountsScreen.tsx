@@ -8,7 +8,7 @@ import { useHostClient } from '../transport/host-client-hooks'
 import { colors, spacing } from '../theme/mobile-theme'
 import { styles } from './mobile-accounts-screen-styles'
 import { useNow } from '../hooks/use-now'
-import { ClaudeIcon, OpenAIIcon } from '../components/AgentIcons'
+import { ClaudeIcon, OpenAIIcon, OpenCodeIcon } from '../components/AgentIcons'
 import {
   type AccountsSnapshot,
   type ProviderKey,
@@ -18,6 +18,7 @@ import {
   getUsageBarState,
   getWindowResetLabel,
   hasActiveProviderUsage,
+  hasRenderableUsage,
   UsageBar
 } from '../components/AccountUsage'
 import {
@@ -227,7 +228,12 @@ export function MobileAccountsScreen({ readOnly = false }: { readOnly?: boolean 
     if (!snapshot) {
       return null
     }
-    const state = provider === 'claude' ? snapshot.claude : snapshot.codex
+    const state =
+      provider === 'claude'
+        ? snapshot.claude
+        : provider === 'codex'
+          ? snapshot.codex
+          : (snapshot.opencode ?? { accounts: [], activeAccountId: null })
     const activeAccountId =
       provider === 'codex' && snapshot.codex.activeAccountIdsByRuntime
         ? getActiveCodexAccountIdForRateLimitTarget(snapshot)
@@ -235,8 +241,12 @@ export function MobileAccountsScreen({ readOnly = false }: { readOnly?: boolean 
     const activeUsage = getActiveProviderRateLimits(snapshot, provider)
     const activeSessionBar = getUsageBarState(activeUsage, 'session')
     const activeWeeklyBar = getUsageBarState(activeUsage, 'weekly')
+    const activeMonthlyBar = getUsageBarState(activeUsage, 'monthly')
     const resetCredit = provider === 'codex' ? getCodexResetCreditSummary(activeUsage, now) : null
-    const Icon = provider === 'claude' ? ClaudeIcon : OpenAIIcon
+    const Icon =
+      provider === 'claude' ? ClaudeIcon : provider === 'codex' ? OpenAIIcon : OpenCodeIcon
+    // The bridge reads OpenCode Go's plan usage; it cannot switch that login, so the rows are informational.
+    const canSelect = selectable && provider !== 'opencode'
     return (
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
@@ -247,9 +257,9 @@ export function MobileAccountsScreen({ readOnly = false }: { readOnly?: boolean 
           {/* System default row */}
           <Pressable
             style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-            onPress={selectable ? () => selectAccount(provider, null) : undefined}
+            onPress={canSelect ? () => selectAccount(provider, null) : undefined}
             disabled={
-              !selectable ||
+              !canSelect ||
               busyAccountId !== null ||
               resettingCodex ||
               connState !== 'connected'
@@ -277,6 +287,16 @@ export function MobileAccountsScreen({ readOnly = false }: { readOnly?: boolean 
                     loading={activeWeeklyBar.loading}
                     resetText={getWindowResetLabel(activeUsage, 'weekly', now)}
                   />
+                  {activeUsage?.monthly != null ? (
+                    <UsageBar
+                      testID={`usage-bar-${provider}-monthly`}
+                      label="mo"
+                      usedPercent={activeMonthlyBar.usedPercent}
+                      unavailable={activeMonthlyBar.unavailable}
+                      loading={activeMonthlyBar.loading}
+                      resetText={getWindowResetLabel(activeUsage, 'monthly', now)}
+                    />
+                  ) : null}
                 </View>
               ) : null}
             </View>
@@ -300,14 +320,15 @@ export function MobileAccountsScreen({ readOnly = false }: { readOnly?: boolean 
               (!isActive && inactiveEntry?.isFetching === true)
             const sessionBar = getUsageBarState(usage, 'session', isFetching)
             const weeklyBar = getUsageBarState(usage, 'weekly', isFetching)
+            const monthlyBar = getUsageBarState(usage, 'monthly', isFetching)
             return (
               <View key={account.id}>
                 <View style={styles.separator} />
                 <Pressable
                   style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-                  onPress={selectable ? () => selectAccount(provider, account.id) : undefined}
+                  onPress={canSelect ? () => selectAccount(provider, account.id) : undefined}
                   disabled={
-                    !selectable ||
+                    !canSelect ||
                     busyAccountId !== null ||
                     resettingCodex ||
                     connState !== 'connected' ||
@@ -335,6 +356,16 @@ export function MobileAccountsScreen({ readOnly = false }: { readOnly?: boolean 
                         loading={weeklyBar.loading}
                         resetText={getWindowResetLabel(usage, 'weekly', now)}
                       />
+                      {usage?.monthly != null ? (
+                        <UsageBar
+                          testID={`usage-bar-${provider}-monthly`}
+                          label="mo"
+                          usedPercent={monthlyBar.usedPercent}
+                          unavailable={monthlyBar.unavailable}
+                          loading={monthlyBar.loading}
+                          resetText={getWindowResetLabel(usage, 'monthly', now)}
+                        />
+                      ) : null}
                     </View>
                     {usage?.error ? (
                       <Text style={styles.errorText} numberOfLines={1}>
@@ -427,6 +458,9 @@ export function MobileAccountsScreen({ readOnly = false }: { readOnly?: boolean 
           <>
             {renderProviderSection('claude', 'Claude')}
             {renderProviderSection('codex', 'Codex')}
+            {hasRenderableUsage(snapshot, 'opencode')
+              ? renderProviderSection('opencode', 'OpenCode Go')
+              : null}
             <View style={styles.footerHint}>
               <User size={14} color={colors.textMuted} />
               <Text style={styles.footerHintText}>

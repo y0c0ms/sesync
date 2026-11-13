@@ -26,3 +26,14 @@ export function OpenAIIcon({ size = 16, color }: { size?: number; color?: string
     </Svg>
   )
 }
+
+/** OpenCode Go: the CLI's own `>_` mark, drawn rather than shipped as a raster. */
+export function OpenCodeIcon({ size = 16, color }: { size?: number; color?: string }) {
+  const stroke = color ?? colors.textSecondary
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M5 6.5 11 12 5 17.5" stroke={stroke} strokeWidth={2.1} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <Path d="M13.5 18 H19" stroke={stroke} strokeWidth={2.1} strokeLinecap="round" fill="none" />
+    </Svg>
+  )
+}

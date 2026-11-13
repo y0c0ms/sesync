@@ -155,6 +155,14 @@ const CodexAccountSummarySchema = z
     }
   })
 
+const OpencodeAccountSummarySchema = z
+  .object({
+    id: AccountIdSchema,
+    email: z.string().min(1),
+    updatedAt: TimestampSchema.optional()
+  })
+  .passthrough()
+
 export const AccountsSnapshotSchema = z
   .object({
     claude: z
@@ -171,15 +179,27 @@ export const AccountsSnapshotSchema = z
         activeAccountIdsByRuntime: RuntimeSelectionSchema.optional()
       })
       .passthrough(),
+    // OpenCode Go's plan usage. Optional: older bridges do not send it, and the screens treat an
+    // absent section as "nothing to show" rather than empty rows.
+    opencode: z
+      .object({
+        accounts: z.array(OpencodeAccountSummarySchema),
+        activeAccountId: AccountIdSchema.nullable()
+      })
+      .passthrough()
+      .optional(),
     rateLimits: z
       .object({
         claude: ProviderRateLimitsSchema.nullable(),
         codex: ProviderRateLimitsSchema.nullable(),
         // Older compatible hosts omit runtime target fields and retain host-only selection semantics.
+        opencode: ProviderRateLimitsSchema.nullable().optional(),
         claudeTarget: RateLimitRuntimeTargetSchema.default(HostRateLimitRuntimeTarget),
         codexTarget: RateLimitRuntimeTargetSchema.default(HostRateLimitRuntimeTarget),
+        opencodeTarget: RateLimitRuntimeTargetSchema.optional(),
         inactiveClaudeAccounts: z.array(InactiveAccountUsageSchema),
-        inactiveCodexAccounts: z.array(InactiveAccountUsageSchema)
+        inactiveCodexAccounts: z.array(InactiveAccountUsageSchema),
+        inactiveOpencodeAccounts: z.array(InactiveAccountUsageSchema).optional()
       })
       .passthrough()
   })
@@ -190,6 +210,13 @@ export const AccountsSnapshotSchema = z
         code: 'custom',
         message: 'Claude limits use the wrong provider identity',
         path: ['rateLimits', 'claude', 'provider']
+      })
+    }
+    if (snapshot.rateLimits.opencode && snapshot.rateLimits.opencode.provider !== 'opencode-go') {
+      context.addIssue({
+        code: 'custom',
+        message: 'The opencode rate limits must belong to opencode-go',
+        path: ['rateLimits', 'opencode']
       })
     }
     if (snapshot.rateLimits.codex && snapshot.rateLimits.codex.provider !== 'codex') {
@@ -225,6 +252,7 @@ export type InactiveAccountUsage = z.infer<typeof InactiveAccountUsageSchema>
 export type RateLimitRuntimeTarget = z.infer<typeof RateLimitRuntimeTargetSchema>
 export type ClaudeAccountSummary = z.infer<typeof ClaudeAccountSummarySchema>
 export type CodexAccountSummary = z.infer<typeof CodexAccountSummarySchema>
+export type OpencodeAccountSummary = z.infer<typeof OpencodeAccountSummarySchema>
 export type AccountsSnapshot = z.infer<typeof AccountsSnapshotSchema>
 
 export function decodeAccountsSnapshot(value: unknown): AccountsSnapshot {

@@ -58,13 +58,17 @@ function makeSnapshot(
         wsl: options.activeWslIds ?? {}
       }
     },
+    opencode: { accounts: [], activeAccountId: null },
     rateLimits: {
       claude: null,
       codex: makeLimits(options.availableCount ?? 1, null),
+      opencode: null,
       claudeTarget: { runtime: 'host', wslDistro: null },
       codexTarget: options.target ?? { runtime: 'host', wslDistro: null },
+      opencodeTarget: { runtime: 'host', wslDistro: null },
       inactiveClaudeAccounts: [],
-      inactiveCodexAccounts: []
+      inactiveCodexAccounts: [],
+      inactiveOpencodeAccounts: []
     }
   }
 }
