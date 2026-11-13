@@ -91,6 +91,7 @@
       "expo-router",
       "expo-notifications",
       "./plugins/android-respect-rotation-lock.js",
+    "./plugins/android-soft-input.js",
       "./plugins/detox-android.js",
       [
         "expo-splash-screen",
