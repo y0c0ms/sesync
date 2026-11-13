@@ -45,6 +45,10 @@ const STDERR_CHARS: usize = 200;
 const MINUTE_MS: u64 = 60_000;
 const FIVE_HOURS_MS: u64 = 5 * 60 * MINUTE_MS;
 const SEVEN_DAYS_MS: u64 = 7 * 24 * 60 * MINUTE_MS;
+/// A billing month, in minutes, for windows that name it without a duration (OpenCode Go).
+const MONTH_MINUTES: u64 = 30 * 24 * 60;
+const MONTH_MS_FLOOR: u64 = 27 * 24 * 60 * MINUTE_MS;
+const MONTH_MS_CEIL: u64 = 32 * 24 * 60 * MINUTE_MS;
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
 /// The host-runtime target the app reads for Claude and Codex usage.
@@ -313,8 +317,8 @@ fn run_usage(omp: &Path, timeout: Duration) -> Result<Value, String> {
 
 /// Map omp's `usage --json` output to the app's `AccountsSnapshot`.
 ///
-/// Only Claude (`anthropic`) and Codex (`openai-codex`) reports are mapped; other providers have no
-/// section in the app's snapshot and are dropped. Each credential becomes one account row. omp does
+/// Claude (`anthropic`), Codex (`openai-codex`) and OpenCode Go (`opencode-go`) reports are mapped;
+/// other providers have no section in the app's snapshot and are dropped. Each credential becomes one account row. omp does
 /// not say which account is active, so `activeAccountId` is null. With exactly one login for a provider that
 /// login is the system default, so its usage also fills the `claude`/`codex` `rateLimits` (the bars the app
 /// draws for the system default); with several, those stay null. Every account's usage is also an inactive
@@ -327,16 +331,23 @@ fn map_usage(usage: &Value, now: u64) -> Result<Value, String> {
     let orphans = usage.get("accountsWithoutUsage").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let claude = lane(reports, orphans, "anthropic", "claude", now);
     let codex = lane(reports, orphans, "openai-codex", "codex", now);
+    let opencode = lane(reports, orphans, "opencode-go", "opencode-go", now);
     Ok(json!({
         "claude": { "accounts": claude.accounts, "activeAccountId": null },
         "codex": { "accounts": codex.accounts, "activeAccountId": null },
+        // One login is the system default, and the bridge cannot switch it, so the app shows that
+        // login (its name) rather than an anonymous "System default" row.
+        "opencode": { "accounts": opencode.accounts, "activeAccountId": opencode.accounts.first().and_then(|a| a["id"].as_str()) },
         "rateLimits": {
             "claude": single_default(&claude.inactive),
             "codex": single_default(&codex.inactive),
+            "opencode": single_default(&opencode.inactive),
             "claudeTarget": host_target(),
             "codexTarget": host_target(),
+            "opencodeTarget": host_target(),
             "inactiveClaudeAccounts": claude.inactive,
             "inactiveCodexAccounts": codex.inactive,
+            "inactiveOpencodeAccounts": opencode.inactive,
         },
     }))
 }
@@ -379,11 +390,17 @@ fn lane(reports: &[Value], orphans: &[Value], omp_provider: &str, provider: &str
             continue;
         }
         let metadata = report.get("metadata");
+        let fallback = format!("{omp_provider}#{index}");
         let (id, label) = identity(
             text(metadata, "accountId"),
             text(metadata, "email"),
-            format!("{omp_provider}#{index}"),
+            fallback,
         );
+        let label = if label == id && text(metadata, "email").is_none() {
+            provider_label(omp_provider).to_string()
+        } else {
+            label
+        };
         let updated = non_negative_int(report.get("fetchedAt")).unwrap_or(now);
         let limits = provider_limits(report, provider, updated);
         lane.add(id, label, updated, limits);
@@ -411,20 +428,50 @@ fn provider_limits(report: &Value, provider: &str, updated: u64) -> Value {
     let mut session = None;
     let mut weekly = None;
     let mut fable_weekly = None;
+    let mut monthly = None;
     let mut buckets = Vec::new();
     for limit in report.get("limits").and_then(Value::as_array).into_iter().flatten() {
         let Some(used) = used_percent(limit) else { continue };
         let duration = non_negative_int(limit.pointer("/window/durationMs"));
-        let Some(minutes) = duration.map(|ms| ms / MINUTE_MS).filter(|m| *m > 0) else { continue };
+        let named = window_name(limit);
+        let Some(minutes) = duration
+            .map(|ms| ms / MINUTE_MS)
+            .filter(|m| *m > 0)
+            .or_else(|| named_month(&named).then_some(MONTH_MINUTES))
+            .or_else(|| named.as_deref().and_then(named_minutes))
+        else { continue };
         let resets_at = non_negative_int(limit.pointer("/window/resetsAt"));
         let tier = limit.pointer("/scope/tier").and_then(Value::as_str).map(str::to_ascii_lowercase);
-        match (tier.as_deref(), duration) {
-            (None, Some(FIVE_HOURS_MS)) => first_of(&mut session, window(used, minutes, resets_at)),
-            (None, Some(SEVEN_DAYS_MS)) => first_of(&mut weekly, window(used, minutes, resets_at)),
-            (Some("fable"), Some(SEVEN_DAYS_MS)) => {
-                first_of(&mut fable_weekly, window(used, minutes, resets_at))
+        // A tiered window other than Fable's 7d is its own bar (as before): tiers are extra plans,
+        // not the system default. Untiered windows go to the named slots, Name first because
+        // OpenCode Go's monthly limit carries no duration, then by duration.
+        let kind = if tier.as_deref() == Some("fable") {
+            if duration == Some(SEVEN_DAYS_MS) || named.as_deref() == Some("7d") {
+                Slot::FableWeekly
+            } else {
+                Slot::Bucket
             }
-            _ => {
+        } else if tier.is_some() {
+            Slot::Bucket
+        } else {
+            match named.as_deref() {
+                Some("5h") => Slot::Session,
+                Some("7d") => Slot::Weekly,
+                Some("monthly") => Slot::Monthly,
+                _ => match duration {
+                    Some(FIVE_HOURS_MS) => Slot::Session,
+                    Some(SEVEN_DAYS_MS) => Slot::Weekly,
+                    Some(ms) if (MONTH_MS_FLOOR..=MONTH_MS_CEIL).contains(&ms) => Slot::Monthly,
+                    _ => Slot::Bucket,
+                },
+            }
+        };
+        match kind {
+            Slot::Session => first_of(&mut session, window(used, minutes, resets_at)),
+            Slot::Weekly => first_of(&mut weekly, window(used, minutes, resets_at)),
+            Slot::FableWeekly => first_of(&mut fable_weekly, window(used, minutes, resets_at)),
+            Slot::Monthly => first_of(&mut monthly, window(used, minutes, resets_at)),
+            Slot::Bucket => {
                 if let Some(name) = text(Some(limit), "label").or_else(|| text(Some(limit), "id")) {
                     let mut bucket = window(used, minutes, resets_at);
                     bucket["name"] = json!(name);
@@ -433,7 +480,12 @@ fn provider_limits(report: &Value, provider: &str, updated: u64) -> Value {
             }
         }
     }
-    let status = if session.is_some() || weekly.is_some() || fable_weekly.is_some() || !buckets.is_empty() {
+    let status = if session.is_some()
+        || weekly.is_some()
+        || fable_weekly.is_some()
+        || monthly.is_some()
+        || !buckets.is_empty()
+    {
         "ok"
     } else {
         "unavailable"
@@ -443,6 +495,7 @@ fn provider_limits(report: &Value, provider: &str, updated: u64) -> Value {
         "session": session,
         "weekly": weekly,
         "fableWeekly": fable_weekly,
+        "monthly": monthly,
         "buckets": buckets,
         "updatedAt": updated,
         "error": null,
@@ -467,6 +520,41 @@ fn first_of(slot: &mut Option<Value>, value: Value) {
 }
 
 /// A limit's used percent from its amount: `usedFraction`, else `used / limit`, clamped to 0 to 100.
+/// Where one window's bar goes in the app's ProviderRateLimits.
+enum Slot {
+    Session,
+    Weekly,
+    FableWeekly,
+    Monthly,
+    Bucket,
+}
+
+/// The window's own name, lowercased: `scope.windowId` first, then `id`, then a word in the label.
+fn window_name(limit: &Value) -> Option<String> {
+    let raw = limit
+        .pointer("/scope/windowId")
+        .and_then(Value::as_str)
+        .or_else(|| limit.get("id").and_then(Value::as_str))?;
+    Some(raw.to_ascii_lowercase())
+}
+
+fn named_month(name: &Option<String>) -> bool {
+    name.as_deref().is_some_and(|n| n.contains("month"))
+}
+
+/// Minutes for the names providers use when they give no duration.
+fn named_minutes(name: &str) -> Option<u64> {
+    if name.ends_with("5h") || name == "5h" || name == "rolling-5h" {
+        Some(5 * 60)
+    } else if name.ends_with("7d") || name == "7d" || name == "weekly" {
+        Some(7 * 24 * 60)
+    } else if name.contains("month") {
+        Some(MONTH_MINUTES)
+    } else {
+        None
+    }
+}
+
 fn used_percent(limit: &Value) -> Option<f64> {
     let amount = limit.get("amount")?;
     let fraction = amount.get("usedFraction").and_then(Value::as_f64).or_else(|| {
@@ -488,7 +576,18 @@ fn text<'a>(value: Option<&'a Value>, key: &str) -> Option<&'a str> {
     value?.get(key)?.as_str().filter(|s| !s.is_empty())
 }
 
-/// An account's id (account id, else email, else a positional fallback) and its label (email, else id).
+/// The name to show when omp knows no email for a provider (OpenCode Go reports none).
+fn provider_label(omp_provider: &str) -> &'static str {
+    match omp_provider {
+        "anthropic" => "Claude",
+        "openai-codex" => "Codex",
+        "opencode-go" => "OpenCode Go",
+        _ => "Plan",
+    }
+}
+
+/// An account's id (account id, else email, else a positional fallback) and its label (email, else
+/// the provider's name: "OpenCode Go", not a positional id).
 fn identity(account_id: Option<&str>, email: Option<&str>, fallback: String) -> (String, String) {
     let id = account_id.or(email).map_or(fallback, |s| s.to_string());
     let label = email.map_or_else(|| id.clone(), |s| s.to_string());
@@ -661,6 +760,51 @@ mod tests {
         // A credential without a report is a row with unavailable bars, not a fetch.
         assert_eq!(claude[1]["accountId"], "acct-claude-2");
         assert!(claude[1]["rateLimits"].is_null());
+    }
+
+    #[test]
+    fn maps_opencode_go_with_its_monthly_limit() {
+        // As `omp usage --json` reports it: 5h and weekly carry a duration, the monthly limit
+        // carries only its window name.
+        let usage = json!({
+          "generatedAt": NOW,
+          "reports": [{
+            "provider": "opencode-go",
+            "fetchedAt": NOW,
+            "limits": [
+              { "id": "rolling-5h", "label": "5 Hour limit",
+                "scope": { "provider": "opencode-go", "windowId": "5h", "shared": true },
+                "window": { "id": "5h", "label": "5 Hour limit", "durationMs": 18000000, "resetsAt": 1790001000000u64 },
+                "amount": { "used": 2, "usedFraction": 0.02, "unit": "percent" } },
+              { "id": "weekly", "label": "Weekly limit",
+                "scope": { "provider": "opencode-go", "windowId": "7d", "shared": true },
+                "window": { "id": "7d", "label": "Weekly limit", "durationMs": 604800000, "resetsAt": 1790500000000u64 },
+                "amount": { "used": 62, "usedFraction": 0.62, "unit": "percent" } },
+              { "id": "monthly", "label": "Monthly limit",
+                "scope": { "provider": "opencode-go", "windowId": "monthly", "shared": true },
+                "window": { "resetsAt": 1792600000000u64 },
+                "amount": { "used": 82, "usedFraction": 0.82, "unit": "percent" } }
+            ]
+          }],
+          "accountsWithoutUsage": []
+        });
+        let snap = map_usage(&usage, NOW).unwrap();
+        let accounts = snap["opencode"]["accounts"].as_array().unwrap();
+        assert_eq!(accounts.len(), 1, "one row for the one opencode-go login");
+        assert_eq!(accounts[0]["email"], "OpenCode Go", "no email from omp: the provider's name");
+        let limits = &snap["rateLimits"]["opencode"];
+        assert_eq!(limits["provider"], "opencode-go");
+        assert_eq!(limits["status"], "ok");
+        assert_eq!(limits["session"]["usedPercent"], 2.0);
+        assert_eq!(limits["session"]["windowMinutes"], 300);
+        assert_eq!(limits["weekly"]["usedPercent"], 62.0);
+        assert_eq!(limits["weekly"]["windowMinutes"], 10080);
+        assert_eq!(limits["monthly"]["usedPercent"], 82.0);
+        assert_eq!(limits["monthly"]["windowMinutes"], 43200, "a named month without a duration");
+        assert_eq!(limits["monthly"]["resetsAt"], 1792600000000u64);
+        assert_eq!(limits["buckets"].as_array().unwrap().len(), 0);
+        assert_eq!(snap["rateLimits"]["opencodeTarget"], json!({ "runtime": "host", "wslDistro": null }));
+        assert_eq!(snap["rateLimits"]["inactiveOpencodeAccounts"].as_array().unwrap().len(), 1);
     }
 
     #[test]
