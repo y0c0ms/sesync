@@ -91,3 +91,14 @@ export function isTerminalViewportRefitTargetCurrent(
     state.currentRef === state.expectedRef
   )
 }
+
+/** Whether the pane's grid disagrees with the frame's own fit (the heartbeat's test). */
+export function gridNeedsRefit(
+  fit: { cols: number; rows: number } | null,
+  grid: { cols: number; rows: number } | null
+): boolean {
+  if (!fit || !grid || fit.cols <= 0 || fit.rows <= 0) {
+    return false
+  }
+  return fit.cols !== grid.cols || fit.rows !== grid.rows
+}

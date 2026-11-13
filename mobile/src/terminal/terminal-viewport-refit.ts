@@ -7,6 +7,7 @@ import type { TerminalFrame } from './terminal-webview-messages'
 import { shouldRecoverTerminalOnAppStateChange } from './terminal-foreground-recovery'
 import { terminalViewportUpdate } from './mobile-terminal-operations'
 import {
+  gridNeedsRefit,
   isTerminalViewportRefitTargetCurrent,
   reduceTerminalFrameHeightRefit,
   resolveTerminalUpdateViewportCapability,
@@ -63,6 +64,7 @@ export function useTerminalViewportRefit(options: TerminalViewportRefitOptions) 
     pending: false
   })
   const heightOriginatedRefitRef = useRef(false)
+  const mismatchAttemptsRef = useRef(0)
   const scheduleViewportRefit = useCallback(
     (options?: { heightOriginated?: boolean; delayMs?: number }) => {
       if (refitTimerRef.current) {
@@ -202,6 +204,49 @@ export function useTerminalViewportRefit(options: TerminalViewportRefitOptions) 
     viewportMeasuredRef.current = false
     scheduleViewportRefit()
   }, [windowWidth, windowHeight, viewportMeasuredRef, scheduleViewportRefit])
+
+  // Heartbeat: the frame's own measurement is the truth. Whatever event was missed (a keyboard
+  // close, a resize race, a chat that covered the pane), a grid that does not match the frame is
+  // corrected within a second. Costs one comparison per second and nothing when they agree.
+  useEffect(() => {
+    if (connState !== 'connected') {
+      return
+    }
+    const timer = setInterval(() => {
+      if (nativeChatCoveredRef.current || disposedRef.current) {
+        return
+      }
+      const handle = activeHandleRef.current
+      const frame = terminalFrameRef.current
+      const ref = handle ? terminalRefs.current.get(handle) : null
+      const grid = viewportRef.current
+      if (!handle || !frame || !ref || !grid || frame.width <= 0 || frame.height <= 0) {
+        return
+      }
+      const fit = ref.fitDimensions(frame)
+      if (!gridNeedsRefit(fit, grid)) {
+        mismatchAttemptsRef.current = 0
+        return
+      }
+      // A host that refuses resizes must not be asked once a second forever.
+      if (mismatchAttemptsRef.current >= 5) {
+        return
+      }
+      mismatchAttemptsRef.current += 1
+      viewportMeasuredRef.current = false
+      scheduleViewportRefit()
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [
+    connState,
+    activeHandleRef,
+    terminalFrameRef,
+    terminalRefs,
+    viewportRef,
+    viewportMeasuredRef,
+    nativeChatCoveredRef,
+    scheduleViewportRefit
+  ])
 
   // Debounce font changes so the WebView applies fontSize before native measures new cells.
   const prevTextScaleRef = useRef(textScale)

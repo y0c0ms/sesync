@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { RpcResponse } from '../transport/types'
 import { terminalViewportUpdate } from './mobile-terminal-operations'
 import {
+  gridNeedsRefit,
   isTerminalViewportRefitTargetCurrent,
   reduceTerminalFrameHeightRefit,
   resolveTerminalUpdateViewportCapability,
@@ -10,6 +11,15 @@ import {
 } from './terminal-viewport-refit-state'
 
 describe('terminal viewport refit', () => {
+  it('asks for a refit exactly when the grid disagrees with the frame fit', () => {
+    expect(gridNeedsRefit({ cols: 55, rows: 44 }, { cols: 55, rows: 44 })).toBe(false)
+    expect(gridNeedsRefit({ cols: 100, rows: 86 }, { cols: 55, rows: 40 })).toBe(true)
+    expect(gridNeedsRefit({ cols: 55, rows: 45 }, { cols: 55, rows: 44 })).toBe(true)
+    expect(gridNeedsRefit(null, { cols: 55, rows: 44 })).toBe(false)
+    expect(gridNeedsRefit({ cols: 55, rows: 44 }, null)).toBe(false)
+    expect(gridNeedsRefit({ cols: 0, rows: 44 }, { cols: 55, rows: 44 })).toBe(false)
+  })
+
   it('coalesces keyboard-visible frame-height churn into one refit after close', () => {
     let state: TerminalFrameHeightRefitState = {
       frameHeight: 600,
