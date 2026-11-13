@@ -56,9 +56,12 @@ export function reduceTerminalFrameHeightRefit(
     if (event.visible) {
       return { state: { ...state, keyboardVisible: true }, shouldRefit: false }
     }
+    // Always refit on close, not only when a frame height arrived while the keyboard was up: a
+    // hide that comes without one (the pane translated instead of resized, a frame missed during
+    // a resize race) would otherwise leave the grid at keyboard size for good.
     return {
       state: { ...state, keyboardVisible: false, pending: false },
-      shouldRefit: state.pending
+      shouldRefit: true
     }
   }
 

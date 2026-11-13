@@ -64,7 +64,7 @@ export function useTerminalViewportRefit(options: TerminalViewportRefitOptions) 
   })
   const heightOriginatedRefitRef = useRef(false)
   const scheduleViewportRefit = useCallback(
-    (options?: { heightOriginated?: boolean }) => {
+    (options?: { heightOriginated?: boolean; delayMs?: number }) => {
       if (refitTimerRef.current) {
         clearTimeout(refitTimerRef.current)
       }
@@ -156,7 +156,7 @@ export function useTerminalViewportRefit(options: TerminalViewportRefitOptions) 
           unsubscribeTerminal(handle)
           subscribeToTerminal(handle)
         })()
-      }, 150)
+      }, options?.delayMs ?? 150)
     },
     [
       activeHandleRef,
@@ -235,14 +235,14 @@ export function useTerminalViewportRefit(options: TerminalViewportRefitOptions) 
   ])
 
   const notifyFrameHeightRefitEvent = useCallback(
-    (event: TerminalFrameHeightRefitEvent) => {
+    (event: TerminalFrameHeightRefitEvent, delayMs?: number) => {
       const transition = reduceTerminalFrameHeightRefit(frameHeightRefitStateRef.current, event)
       frameHeightRefitStateRef.current = transition.state
       if (!transition.shouldRefit) {
         return
       }
       viewportMeasuredRef.current = false
-      scheduleViewportRefit({ heightOriginated: true })
+      scheduleViewportRefit({ heightOriginated: true, delayMs })
     },
     [viewportMeasuredRef, scheduleViewportRefit]
   )
@@ -252,7 +252,10 @@ export function useTerminalViewportRefit(options: TerminalViewportRefitOptions) 
     [notifyFrameHeightRefitEvent]
   )
   const notifyKeyboardVisibility = useCallback(
-    (visible: boolean) => notifyFrameHeightRefitEvent({ type: 'keyboard-visibility', visible }),
+    // A close measures the frame only once the OS keyboard animation has finished, or the grid
+    // would be fitted to a half-open keyboard.
+    (visible: boolean) =>
+      notifyFrameHeightRefitEvent({ type: 'keyboard-visibility', visible }, visible ? undefined : 320),
     [notifyFrameHeightRefitEvent]
   )
 

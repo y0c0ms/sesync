@@ -40,6 +40,19 @@ describe('terminal viewport refit', () => {
     expect(refitCount).toBe(2)
   })
 
+  it('refits on keyboard close even when no frame height arrived while it was up', () => {
+    // The pane translated instead of resizing, or the frame event was lost in a resize race:
+    // without this the grid keeps the keyboard's height for good and the terminal shows only
+    // its top rows over an empty band.
+    const hidden = reduceTerminalFrameHeightRefit(
+      { frameHeight: 600, keyboardVisible: true, pending: false },
+      { type: 'keyboard-visibility', visible: false }
+    )
+    expect(hidden.shouldRefit).toBe(true)
+    expect(hidden.state.keyboardVisible).toBe(false)
+    expect(hidden.state.pending).toBe(false)
+  })
+
   it('re-defers a height refit if the keyboard reopens before the debounce fires', () => {
     let r = reduceTerminalFrameHeightRefit(
       { frameHeight: 600, keyboardVisible: true, pending: false },

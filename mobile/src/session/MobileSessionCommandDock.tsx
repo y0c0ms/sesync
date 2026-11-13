@@ -23,6 +23,7 @@ import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 import { colors } from '../theme/mobile-theme'
 import { styles } from './mobile-session-styles'
 import { useKeyboardPersistingTaps } from '../platform/keyboard-persisting-taps'
+import { keyboardLiftTransform, useAnimatedKeyboardLift } from './use-animated-keyboard-lift'
 import type { MobileSessionController } from './use-mobile-session-controller'
 
 export function MobileSessionCommandDock({ controller }: { controller: MobileSessionController }) {
@@ -71,6 +72,8 @@ export function MobileSessionCommandDock({ controller }: { controller: MobileSes
     keyboardLift
   } = controller
   const accessoryBarKeepsKeyboard = useKeyboardPersistingTaps('always')
+  // Glide with the keyboard and back to full height, instead of jumping a whole keyboard's height.
+  const animatedLift = useAnimatedKeyboardLift(keyboardLift)
   return (
     !activeMarkdownTab &&
     !activeFileTab &&
@@ -79,7 +82,8 @@ export function MobileSessionCommandDock({ controller }: { controller: MobileSes
       <View
         style={[
           styles.commandDock,
-          { paddingBottom: insets.bottom, transform: [{ translateY: -keyboardLift }] }
+          { paddingBottom: insets.bottom },
+          keyboardLiftTransform(animatedLift)
         ]}
       >
         {}

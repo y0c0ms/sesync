@@ -1,5 +1,6 @@
 import { useCallback } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { keyboardLiftTransform, useAnimatedKeyboardLift } from './use-animated-keyboard-lift'
 import { TerminalWebView } from '../terminal/TerminalWebView'
 import type {
   MobileTerminalTheme,
@@ -56,6 +57,7 @@ export function TerminalPaneView({
   onTextScaleChange,
   onCellBoxChange
 }: TerminalPaneViewProps) {
+  const animatedLift = useAnimatedKeyboardLift(keyboardLift)
   const setRef = useCallback(
     (ref: TerminalWebViewHandle | null) => {
       onRef(handle, ref)
@@ -70,7 +72,7 @@ export function TerminalPaneView({
       pointerEvents={active ? 'auto' : 'none'}
       style={[
         styles.terminalPane,
-        keyboardLift > 0 && { transform: [{ translateY: -keyboardLift }] },
+        keyboardLiftTransform(animatedLift),
         !active && styles.terminalPaneHidden
       ]}
     >
