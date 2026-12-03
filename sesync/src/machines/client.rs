@@ -16,15 +16,20 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
+/// The sending half of the socket, shared with the keep-alive task.
+type Sink = Arc<tokio::sync::Mutex<SplitSink<Ws, Message>>>;
 
 /// How long the connection and each handshake step may take.
 const STEP: Duration = Duration::from_secs(10);
 /// How long a plain request waits for its reply.
 const REPLY: Duration = Duration::from_secs(20);
+/// How often an open connection is pinged. A bridge published behind Cloudflare (`wss://sesync.yocoms.dev`) is cut
+/// after 100 s without traffic, and `machine prompt --wait` or an idle attach can stay silent longer than that.
+const KEEPALIVE: Duration = Duration::from_secs(30);
 
 /// The sending half: requests, sealed, each with the device token.
 pub struct Writer {
-    tx: SplitSink<Ws, Message>,
+    tx: Sink,
     channel: Arc<Channel>,
     token: String,
     next: u64,
@@ -36,6 +41,23 @@ pub struct Reader {
     channel: Arc<Channel>,
 }
 
+/// Pings the connection every [`KEEPALIVE`] while its [`Writer`] lives. The task holds only a weak reference, so
+/// dropping the writer still closes the socket; a failed send (the connection is gone) ends it too.
+fn keep_alive(tx: &Sink) {
+    let weak = Arc::downgrade(tx);
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(KEEPALIVE);
+        tick.tick().await; // the first tick is immediate
+        loop {
+            tick.tick().await;
+            let Some(tx) = weak.upgrade() else { return };
+            if tx.lock().await.send(Message::Ping(Default::default())).await.is_err() {
+                return;
+            }
+        }
+    });
+}
+
 /// Connect to `machine` and authenticate.
 pub async fn connect(machine: &Machine) -> Result<(Writer, Reader), String> {
     let server = e2ee::parse_client_key(&machine.public_key_b64)
@@ -45,10 +67,11 @@ pub async fn connect(machine: &Machine) -> Result<(Writer, Reader), String> {
         .await
         .map_err(|_| format!("{} did not answer at {address}", machine.name))?
         .map_err(|e| format!("cannot reach {} at {address}: {e}", machine.name))?;
-    let (mut tx, mut rx) = ws.split();
+    let (tx, mut rx) = ws.split();
+    let tx: Sink = Arc::new(tokio::sync::Mutex::new(tx));
 
     let (hello, pending) = hybrid::begin()?;
-    tx.send(Message::Text(hello.to_string().into())).await.map_err(|e| e.to_string())?;
+    tx.lock().await.send(Message::Text(hello.to_string().into())).await.map_err(|e| e.to_string())?;
     let ready = next_text(&mut rx, Some(STEP))
         .await?
         .ok_or_else(|| format!("{} closed the connection during the hello", machine.name))?;
@@ -60,7 +83,10 @@ pub async fn connect(machine: &Machine) -> Result<(Writer, Reader), String> {
     let mut reader = Reader { rx, channel };
     writer.sealed(&json!({ "type": "e2ee_auth", "deviceToken": writer.token })).await?;
     match tokio::time::timeout(STEP, reader.next()).await {
-        Ok(Ok(Some(reply))) if reply["type"] == "e2ee_authenticated" => Ok((writer, reader)),
+        Ok(Ok(Some(reply))) if reply["type"] == "e2ee_authenticated" => {
+            keep_alive(&writer.tx);
+            Ok((writer, reader))
+        }
         Ok(Ok(Some(_))) | Ok(Ok(None)) => Err(format!(
             "{} refused this machine's pairing (revoked there?); pair it again there with `sesync bridge pair`, or grant it from the phone",
             machine.name
@@ -73,7 +99,7 @@ pub async fn connect(machine: &Machine) -> Result<(Writer, Reader), String> {
 impl Writer {
     async fn sealed(&mut self, value: &Value) -> Result<(), String> {
         let frame = self.channel.seal(&value.to_string())?;
-        self.tx.send(Message::Text(frame.into())).await.map_err(|e| format!("the connection broke: {e}"))
+        self.tx.lock().await.send(Message::Text(frame.into())).await.map_err(|e| format!("the connection broke: {e}"))
     }
 
     /// Send a request; returns its id, which its reply (or its stream's frames) carries.

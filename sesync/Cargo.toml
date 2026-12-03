@@ -20,11 +20,17 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 crossterm = "0.29"
 sha2 = "0.10"
 zstd = "0.14"
-ureq = { version = "2", features = ["json"] }
+# `native-certs`: trust the operating system's certificate store, not only the bundled roots. Behind a TLS-inspecting
+# proxy (Zscaler re-signs every HTTPS connection with a corporate CA that only the Windows store holds) the bundled
+# roots reject every server.
+ureq = { version = "2", features = ["json", "native-certs"] }
 qrcodegen = "1"
 # The phone bridge (`sesync bridge`): a WebSocket server on tokio. Only the bridge subcommand runs it.
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "io-util", "signal", "sync"] }
-tokio-tungstenite = "0.28"
+# `rustls-tls-native-roots`: `sesync machine` can dial a bridge at a `wss://` address (one published over HTTPS, e.g.
+# behind Cloudflare), with the operating system's certificate store for the same reason as `ureq` above. rustls takes
+# its crypto provider (ring) from the feature `ureq` already enables.
+tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"] }
 futures-util = "0.3"
 base64 = "0.22"
 # The gitignore-aware walk behind the phone's file search (files.rs). Only that module uses it.
