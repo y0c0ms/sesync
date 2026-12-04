@@ -107,9 +107,9 @@ the advisory excludes, and its AVX-512 backend is nightly-only, while these crat
 
 ### Next action
 
-Open the pull request from `sesync/machine-registry` into `main` (the branch now carries the v0.1.0
-release line), merge it with a merge commit once CI is green, and push the branch to the private
-remote too. Still to be confirmed on a real Windows machine: copy the build carrying the
+`sesync/machine-registry` is merged into `main` (pull request #67, merge commit `5fe53fdd`, all
+five CI jobs green, the branch also pushed to the private remote), and `main` carries the v0.1.0
+release line. Still to be confirmed on a real Windows machine: copy the build carrying the
 pasted-block fallback (sha256
 `2920274e288f4f02364005b7b07115c829cf7dc48c1bcc6071cba3f39214c568`), start it once, and check that
 the handoff-only session is listed by its heading instead of "untitled".
