@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 use sesync_team::backup::BackupPolicy;
+use sesync_team::registry::MachineRecord;
 use sesync_team::service::{JoinRequest, MemoryStore, Store};
 use sesync_team::spaces::Space;
 use sesync_team::totp::JoinGate;
@@ -142,6 +143,24 @@ impl Store for TestStore {
     }
     fn remove_tombstone(&mut self, space: &str, entry: &[u8]) {
         if !self.down() { self.inner.remove_tombstone(space, entry) }
+    }
+    fn load_machine(&self, space: &str, machine: &str) -> Option<MachineRecord> {
+        if self.down() { None } else { self.inner.load_machine(space, machine) }
+    }
+    fn save_machine(&mut self, machine: &MachineRecord) {
+        if !self.down() { self.inner.save_machine(machine) }
+    }
+    fn machines(&self, space: &str) -> Vec<MachineRecord> {
+        if self.down() { Vec::new() } else { self.inner.machines(space) }
+    }
+    fn remove_machine(&mut self, space: &str, machine: &str) {
+        if !self.down() { self.inner.remove_machine(space, machine) }
+    }
+    fn put_summary(&mut self, space: &str, machine: &str, version: u64, sealed: &[u8], updated: u64) {
+        if !self.down() { self.inner.put_summary(space, machine, version, sealed, updated) }
+    }
+    fn summary(&self, space: &str, machine: &str) -> Option<(u64, Vec<u8>)> {
+        if self.down() { None } else { self.inner.summary(space, machine) }
     }
 }
 

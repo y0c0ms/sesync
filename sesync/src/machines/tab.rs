@@ -36,6 +36,8 @@ pub enum Status {
     Unreachable(String),
     /// The last refresh listed the machine's conversations.
     Listed,
+    /// A machine the team registry knows, with the summary version it last pushed (`None`: not yet).
+    Registered { reach: String, last_seen: u64, summary: Option<u64> },
 }
 
 /// A conversation on a machine, as its `worktree.ps` row describes it.
@@ -91,6 +93,33 @@ fn conversation(machine: &str, row: &Value) -> Conversation {
     }
 }
 
+/// The machines the team registry knows that are not saved here, as headers. A registry row is the
+/// only way an `outbound-only` machine appears: this machine never dialled it, so it has no saved
+/// pairing. The summary version says whether it has pushed one; the tab never opens the sealed
+/// record, so a missing summary is "no summary yet", not an error.
+pub fn registry_rows(
+    registry: &[sesync_protocol::registry::MachineRow],
+    summaries: &BTreeMap<String, Option<u64>>,
+    saved: &[Machine],
+) -> Vec<Row> {
+    let mut out = Vec::new();
+    for row in registry {
+        if saved.iter().any(|m| m.name == row.machine) {
+            continue;
+        }
+        out.push(Row::Machine {
+            name: row.machine.clone(),
+            endpoint: row.direct_endpoint.clone(),
+            status: Status::Registered {
+                reach: row.reach.map(|r| r.to_string()).unwrap_or_else(|| "unknown".into()),
+                last_seen: row.last_seen,
+                summary: summaries.get(&row.machine).copied().flatten(),
+            },
+        });
+    }
+    out
+}
+
 /// The conversation rows in order: the rows the tab's cursor moves over.
 pub fn conversations(rows: &[Row]) -> Vec<&Conversation> {
     rows.iter()
@@ -121,10 +150,13 @@ pub fn tab_label(machine: &str, title: &str) -> String {
     format!("{cut}…")
 }
 
-/// What the worker reports, in order: the saved machines it read, one answer per machine, then `Done`.
+/// What the worker reports, in order: the saved machines it read, one answer per machine, the team
+/// registry, one summary answer per registered machine, then `Done`.
 pub enum Update {
     Saved(Result<Vec<Machine>, String>),
     Answer { name: String, result: Result<Value, String> },
+    Registry(Result<Vec<sesync_protocol::registry::MachineRow>, String>),
+    Summary { machine: String, version: Result<Option<u64>, String> },
     Done,
 }
 
@@ -136,8 +168,9 @@ pub struct Worker {
 }
 
 impl Worker {
-    /// Start the thread. `machines_file` is `<config>/machines.json`.
-    pub fn start(machines_file: PathBuf) -> Worker {
+    /// Start the thread. `machines_file` is `<config>/machines.json`; `config_dir`, when given, is
+    /// where the team credential lives, so the registry and the summaries can be read too.
+    pub fn start(machines_file: PathBuf, config_dir: Option<PathBuf>) -> Worker {
         let (asked, requests) = mpsc::channel::<()>();
         let (answer, answers) = mpsc::channel::<Update>();
         std::thread::spawn(move || {
@@ -161,6 +194,9 @@ impl Worker {
                         let _ = answer.send(Update::Saved(Err(format!("cannot start the network: {why}"))));
                     }
                 }
+                if let Some(dir) = &config_dir {
+                    report_registry(dir, &answer);
+                }
                 let _ = answer.send(Update::Done);
             }
         });
@@ -175,6 +211,35 @@ impl Worker {
     /// Everything the worker reported since the last call, without waiting.
     pub fn take(&self) -> Vec<Update> {
         self.answers.try_iter().collect()
+    }
+}
+
+/// Read the team registry and each machine's summary version, on the worker's thread (the registry
+/// client is blocking). No team configured is an empty registry, not an error: a machine that only
+/// serves local clients has nothing there. The summary is only its version here; opening it needs
+/// the team's trust root and this device's key and belongs to the client library, not the list.
+fn report_registry(dir: &Path, answer: &Sender<Update>) {
+    let settings = match crate::bridge::settings::load(&dir.join("bridge")) {
+        Ok(s) => s,
+        Err(e) => { let _ = answer.send(Update::Registry(Err(e))); return; }
+    };
+    let registry = match crate::machines::registry::TeamConfig::from_settings(dir, &settings) {
+        Ok(Some(cfg)) => match crate::machines::registry::Registry::new(&cfg) {
+            Ok(r) => r,
+            Err(e) => { let _ = answer.send(Update::Registry(Err(e.describe()))); return; }
+        },
+        Ok(None) => { let _ = answer.send(Update::Registry(Ok(Vec::new()))); return; }
+        Err(e) => { let _ = answer.send(Update::Registry(Err(e))); return; }
+    };
+    let rows = match registry.list() {
+        Ok(rows) => rows,
+        Err(e) => { let _ = answer.send(Update::Registry(Err(e.describe()))); return; }
+    };
+    let _ = answer.send(Update::Registry(Ok(rows.clone())));
+    for row in rows {
+        let version = registry.summary(&row.machine).map(|found| found.map(|(v, _)| v))
+            .map_err(|e| e.describe());
+        let _ = answer.send(Update::Summary { machine: row.machine, version });
     }
 }
 
@@ -195,7 +260,7 @@ mod tests {
     use crate::herdr_open::{shell_line, PaneShell};
 
     fn machine(name: &str) -> Machine {
-        Machine { name: name.into(), endpoint: format!("ws://{name}:6768"), device_token: "t".into(), public_key_b64: "k".into(), grant_device_id: None, local_endpoint: None }
+        Machine { name: name.into(), endpoint: format!("ws://{name}:6768"), device_token: "t".into(), public_key_b64: "k".into(), grant_device_id: None, local_endpoint: None, reach: None }
     }
 
     #[test]
@@ -230,6 +295,33 @@ mod tests {
         assert!(matches!(&rows[1], Row::Machine { name, status: Status::Listed, .. } if name == "local"));
         assert!(matches!(&rows[2], Row::Conversation(c) if c.worktree_id == "omp::a"));
         assert!(matches!(rows[3], Row::Machine { ref name, status: Status::Loading, .. } if name == "late"));
+    }
+
+    #[test]
+    fn tui_rows_come_from_the_registry_and_the_summary() {
+        use sesync_protocol::registry::{MachineRow, Reach};
+        let row = |machine: &str, reach: Reach| MachineRow {
+            machine: machine.into(), name: machine.into(), reach: Some(reach), last_seen: 1_767_225_601,
+            direct_endpoint: String::new(), ..Default::default()
+        };
+        let registry = vec![row("laptop-b", Reach::OutboundOnly), row("desktop-a", Reach::TwoWay)];
+        let summaries = BTreeMap::from([("laptop-b".to_string(), Some(41u64))]);
+        let saved: Vec<Machine> = Vec::new();
+        let rows = registry_rows(&registry, &summaries, &saved);
+        assert_eq!(rows.len(), 2, "both machines render: {rows:?}");
+        match (&rows[0], &rows[1]) {
+            (Row::Machine { name: a, status: Status::Registered { reach, summary, .. }, .. },
+             Row::Machine { name: b, status: Status::Registered { summary: none, .. }, .. }) => {
+                assert_eq!((a.as_str(), reach.as_str(), *summary), ("laptop-b", "outbound-only", Some(41)));
+                assert_eq!((b.as_str(), *none), ("desktop-a", None), "the second says it has no summary yet");
+            }
+            other => panic!("two registry headers expected: {other:?}"),
+        }
+        // A machine saved here keeps its dialable row, not a second header.
+        let saved = vec![machine("desktop-a")];
+        let rows = registry_rows(&registry, &summaries, &saved);
+        assert_eq!(rows.len(), 1);
+        assert!(matches!(&rows[0], Row::Machine { name, .. } if name == "laptop-b"));
     }
 
     #[test]

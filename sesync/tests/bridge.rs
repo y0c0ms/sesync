@@ -70,6 +70,7 @@ async fn start_with(dir: PathBuf, catalog: Arc<dyn Catalog>, herdr: Arc<dyn herd
         dir: dir.clone(),
         keys,
         allow: net::parse_list(allow).unwrap(),
+        reach: Default::default(),
         ctx: Ctx {
             catalog,
             herdr,
@@ -209,6 +210,7 @@ fn machine_for(b: &Bridge, token: &str) -> sesync::machines::store::Machine {
         public_key_b64: STANDARD.encode(b.server_public.as_bytes()),
         grant_device_id: None,
         local_endpoint: None,
+        reach: None,
     }
 }
 
@@ -862,7 +864,7 @@ async fn start_ctx(dir: PathBuf, ctx: Ctx) -> Bridge {
     let server_public = PublicKey::from_slice(&STANDARD.decode(keys.public_key_b64()).unwrap()).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let shared = Arc::new(Shared { dir: dir.clone(), keys, allow: net::parse_list(LOOPBACK).unwrap(), ctx });
+    let shared = Arc::new(Shared { dir: dir.clone(), keys, allow: net::parse_list(LOOPBACK).unwrap(), ctx, reach: Default::default() });
     tokio::spawn(server::serve(listener, shared));
     Bridge { addr, dir, server_public }
 }

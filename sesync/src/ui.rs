@@ -611,6 +611,11 @@ fn draw_settings(f: &mut Frame, app: &App, th: &Theme, area: Rect) {
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), area);
 }
 
+/// Seconds since the epoch, for the Machines tab's "last seen" line.
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
 /// The Machines tab: each saved machine with its address and status, then the conversations its last refresh listed,
 /// with their state, title, harness and project. Enter attaches the conversation under the cursor.
 fn draw_machines(f: &mut Frame, app: &App, th: &Theme, area: Rect) {
@@ -618,9 +623,12 @@ fn draw_machines(f: &mut Frame, app: &App, th: &Theme, area: Rect) {
     use crate::session_cols::{display_safe, fit};
     let rows = app.machine_rows();
     if rows.is_empty() {
-        let (msg, color) = match app.machines_error() {
+        let (msg, color) = match app.registry_error() {
             Some(why) => (display_safe(why), th.error),
-            None => ("No machines saved; add one with `sesync machine add <name> <pairing link>`.".to_string(), th.dim),
+            None => match app.machines_error() {
+                Some(why) => (display_safe(why), th.error),
+                None => ("No machines saved; add one with `sesync machine add <name> <pairing link>`.".to_string(), th.dim),
+            },
         };
         f.render_widget(Paragraph::new(msg).style(Style::default().fg(color)).wrap(Wrap { trim: true }), area);
         return;
@@ -642,6 +650,16 @@ fn draw_machines(f: &mut Frame, app: &App, th: &Theme, area: Rect) {
                 Status::Loading => ("loading…".to_string(), th.dim),
                 Status::Unreachable(why) => (format!("unreachable: {}", display_safe(why)), th.error),
                 Status::Listed => (String::new(), th.dim),
+                Status::Registered { reach, last_seen, summary } => {
+                    let seen = if *last_seen == 0 { "never seen".to_string() } else {
+                        format!("seen {}", crate::team_cli::age(now_secs().saturating_sub(*last_seen)))
+                    };
+                    let summary = match summary {
+                        Some(version) => format!("summary v{version}"),
+                        None => "no summary yet".to_string(),
+                    };
+                    (format!("{reach} · {seen} · {summary}"), th.dim)
+                }
             };
             ListItem::new(Line::from(vec![
                 Span::styled(format!("{}  ", display_safe(name)), Style::default().fg(th.text).add_modifier(Modifier::BOLD)),

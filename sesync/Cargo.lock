@@ -2637,6 +2637,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sesync-protocol",
  "sesync-team",
  "sha2 0.10.9",
  "tokio",
@@ -2647,6 +2648,14 @@ dependencies = [
  "windows-sys 0.61.2",
  "zip",
  "zstd",
+]
+
+[[package]]
+name = "sesync-protocol"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "serde",
 ]
 
 [[package]]
@@ -2662,6 +2671,7 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
+ "sesync-protocol",
  "sha1",
  "sha2 0.10.9",
  "tokio",

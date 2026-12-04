@@ -678,7 +678,7 @@ fn main() {
     }
     // Pairings with other machines' bridges; no session state is read.
     if args.first().map(String::as_str) == Some("machine") {
-        std::process::exit(sesync::machines::cli::run(&args[1..], &team_config_dir().join("machines.json")));
+        std::process::exit(sesync::machines::cli::run(&args[1..], &team_config_dir().join("machines.json"), &team_config_dir()));
     }
     // The phone bridge reads sessions but never saves state, so it too runs before the state is loaded.
     if args.first().map(String::as_str) == Some("bridge") {
@@ -1239,7 +1239,7 @@ fn run_tui(
     let titles_file = state_file.with_file_name("titles.json");
     let title_worker = sesync::title_worker::Worker::start();
     // The Machines tab lists each saved machine's conversations on a worker: the TUI never waits on a machine.
-    let machines_worker = sesync::machines::tab::Worker::start(config_dir.join("machines.json"));
+    let machines_worker = sesync::machines::tab::Worker::start(config_dir.join("machines.json"), Some(config_dir.clone()));
     let mut app = App::new_deferred(roots, state, lock_dir, sesync_lock,
         sesync::manage::TitleCache::load(&titles_file));
     tr("app built", &mut trace);

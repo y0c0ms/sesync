@@ -23,7 +23,7 @@ type Sink = Arc<tokio::sync::Mutex<SplitSink<Ws, Message>>>;
 const STEP: Duration = Duration::from_secs(10);
 /// How long a plain request waits for its reply.
 const REPLY: Duration = Duration::from_secs(20);
-/// How often an open connection is pinged. A bridge published behind Cloudflare (`wss://sesync.yocoms.dev`) is cut
+/// How often an open connection is pinged. A bridge published behind a CDN or reverse proxy (Cloudflare, for one) is cut
 /// after 100 s without traffic, and `machine prompt --wait` or an idle attach can stay silent longer than that.
 const KEEPALIVE: Duration = Duration::from_secs(30);
 

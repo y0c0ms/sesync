@@ -6,7 +6,8 @@ use super::herdr::{self, Herdr};
 use super::offer::{self, Offer};
 use super::rpc::{self, Ctx};
 use super::turns::{LockTools, Turns};
-use super::{dictation, devices, keys, net, notify, ntfy, server, start, transfer, uploads, usage, settings, DEFAULT_ALLOW, DEFAULT_PORT};
+use super::{dictation, devices, keys, net, notify, ntfy, push, reach, server, start, transfer, uploads, usage, settings, DEFAULT_ALLOW, DEFAULT_PORT};
+use crate::machines::registry::{Registry, TeamConfig};
 use crate::qr;
 use qrcodegen::QrCode;
 use std::collections::HashMap;
@@ -29,11 +30,15 @@ const SERVE_FLAGS: &[&str] = &["no-ntfy", "no-usage"];
 const USAGE: &str = "usage: sesync bridge pair [--endpoint ws://HOST:PORT] [--label NAME]
        sesync bridge devices
        sesync bridge revoke <device-id>
+       sesync bridge reach <two-way|outbound-only> [--direct-endpoint ws://HOST:PORT]
        sesync bridge serve [--listen ADDR:PORT] [--allow CIDR,CIDR,...] [--herdr-socket PATH]
                            [--ntfy-url URL] [--ntfy-topic NAME] [--ntfy-token-command CMD] [--no-ntfy]
                            [--usage-every SECONDS] [--omp PATH] [--no-usage]";
 
-enum Fail {
+/// A command's failure: a usage mistake (exit 2) or a failure (exit 1). Public so a test can call a
+/// command function directly.
+#[derive(Debug)]
+pub enum Fail {
     Usage(String),
     Failed(String),
 }
@@ -54,6 +59,7 @@ pub fn run(args: &[String], dir: &Path, machines: &Path, locks: LockTools, sessi
         Some("pair") => pair(&args[1..], dir),
         Some("devices") => list_devices(&args[1..], dir),
         Some("revoke") => revoke(&args[1..], dir),
+        Some("reach") => reach(&args[1..], dir),
         Some("serve") => serve(&args[1..], dir, machines, sessions(), locks),
         _ => Err(Fail::Usage("expected a command".into())),
     };
@@ -192,7 +198,17 @@ fn serve(args: &[String], dir: &Path, machines: &Path, sessions: Sessions, locks
         usage::spawn_poller(ctx.usage.clone(), omp, every);
     }
     notify::spawn_watcher(ctx.clone(), NOTIFY_EVERY);
-    let shared = Arc::new(server::Shared { dir: dir.to_path_buf(), keys, allow, ctx });
+    let reach_tracker = Arc::new(reach::ReachTracker::default());
+    // A team that cannot be read or reached must not stop the bridge: local clients are the reason
+    // the process runs. The reason is one line, and the machine still serves.
+    let team_cancel = match spawn_team(&ctx, dir, &saved, Arc::clone(&reach_tracker)) {
+        Ok(cancel) => cancel.unwrap_or_default(),
+        Err(e) => {
+            eprintln!("bridge: team off: {e}");
+            push::Cancel::default()
+        }
+    };
+    let shared = Arc::new(server::Shared { dir: dir.to_path_buf(), keys, allow, ctx, reach: reach_tracker });
 
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
         .map_err(|e| Fail::Failed(format!("cannot start the runtime: {e}")))?;
@@ -207,7 +223,10 @@ fn serve(args: &[String], dir: &Path, machines: &Path, sessions: Sessions, locks
         }
         tokio::select! {
             () = server::serve(listener, shared) => {}
-            _ = tokio::signal::ctrl_c() => eprintln!("bridge: stopped"),
+            _ = tokio::signal::ctrl_c() => {
+                team_cancel.cancel();
+                eprintln!("bridge: stopped");
+            }
         }
         Ok(())
     })
@@ -301,5 +320,180 @@ fn platform() -> &'static str {
         "macos" => "darwin",
         "windows" => "win32",
         _ => "unknown",
+    }
+}
+
+/// `sesync bridge reach <value> [--direct-endpoint URL]`: set this machine's reach in the settings
+/// file and, when a team is configured, report it with `reach_source: "operator"`, so the machine's
+/// own inbound reports no longer move it. The registry is the authority; this is the one action
+/// that pins a value from this machine.
+pub fn reach(args: &[String], dir: &Path) -> Result<(), Fail> {
+    let Some(value) = args.first().filter(|a| !a.starts_with("--")) else {
+        return Err(Fail::Usage("reach takes \"two-way\" or \"outbound-only\"".into()));
+    };
+    let reach = sesync_protocol::registry::Reach::parse(value)
+        .ok_or_else(|| Fail::Usage(format!("{value:?} is not \"two-way\" or \"outbound-only\"")))?;
+    let opts = options(&args[1..], &["direct-endpoint"], &[])?;
+    let mut settings = settings::load(dir).map_err(Fail::Failed)?;
+    let machine = settings.machine.get_or_insert_with(settings::MachineSettings::default);
+    machine.reach = Some(reach.to_string());
+    let direct_endpoint = match opts.get("direct-endpoint") {
+        Some(endpoint) => {
+            offer::check_endpoint(endpoint).map_err(Fail::Usage)?;
+            machine.direct_endpoint = Some(endpoint.clone());
+            endpoint.clone()
+        }
+        None => machine.direct_endpoint.clone().unwrap_or_default(),
+    };
+    if reach == sesync_protocol::registry::Reach::TwoWay && direct_endpoint.trim().is_empty() {
+        return Err(Fail::Usage(
+            "reach two-way needs --direct-endpoint ws://HOST:PORT (the address a viewer dials)".into()));
+    }
+    settings::save(dir, &settings).map_err(Fail::Failed)?;
+
+    let team_dir = dir.parent().unwrap_or(dir);
+    let cfg = settings::load(dir).map_err(Fail::Failed)?;
+    let target = match crate::machines::registry::TeamConfig::from_settings(team_dir, &cfg) {
+        Ok(Some(target)) => target,
+        Ok(None) => {
+            println!("reach set to {reach} in {}; no team is configured, so nothing was reported",
+                settings::path(dir).display());
+            return Ok(());
+        }
+        Err(e) => return Err(Fail::Failed(e)),
+    };
+    let registry = crate::machines::registry::Registry::new(&target)
+        .map_err(|e| Fail::Failed(e.describe()))?;
+    let request = sesync_protocol::registry::ReachRequest {
+        space: registry.space().to_string(),
+        machine: registry.machine().to_string(),
+        reach,
+        direct_endpoint,
+        reach_source: sesync_protocol::registry::ReachSource::Operator,
+    };
+    match registry.set_reach(&request) {
+        Ok(row) => {
+            println!("{0} reports reach {1} (source: operator)", row.machine, row.reach.map(|r| r.to_string()).unwrap_or_default());
+            Ok(())
+        }
+        Err(e) => Err(Fail::Failed(e.describe())),
+    }
+}
+
+/// The team tasks of `serve`: register this machine, push its summary when it changes, and report a
+/// first inbound connection once. All of them are off when no team is configured, and a machine
+/// with no team still serves its local clients. Returns the cancel the shutdown sets.
+fn spawn_team(ctx: &Ctx, dir: &Path, settings: &settings::Settings, tracker: Arc<reach::ReachTracker>)
+    -> Result<Option<push::Cancel>, String>
+{
+    let team_dir = dir.parent().unwrap_or(dir);
+    let Some(target) = TeamConfig::from_settings(team_dir, settings)? else { return Ok(None) };
+    let credential = crate::team_join::load(&target.credential)
+        .map_err(|e| format!("cannot read {}: {e}", target.credential.display()))?;
+    let Some(trust) = crate::team_join::trust_of(&credential) else {
+        eprintln!("bridge: summary push off: this machine's join is waiting for the admin, so it has no trust root");
+        return Ok(None);
+    };
+    let device = crate::device_keys::DeviceFile::read(&team_dir.join("device.key"))
+        .map_err(|e| format!("cannot read this machine's device key: {e}"))?;
+    let registry = Registry::new(&target).map_err(|e| e.describe())?;
+    let machine = settings.machine_name();
+    let inbound_at = tracker.inbound_at();
+    let reach_now = if inbound_at != 0 { sesync_protocol::registry::Reach::TwoWay } else { settings.reach() };
+    let direct_endpoint = settings.direct_endpoint().unwrap_or("").to_string();
+    let register = sesync_protocol::registry::RegisterRequest {
+        space: registry.space().to_string(),
+        machine: machine.clone(),
+        name: machine.clone(),
+        reach: reach_now,
+        reach_source: if inbound_at != 0 {
+            sesync_protocol::registry::ReachSource::Inbound
+        } else {
+            sesync_protocol::registry::ReachSource::Default
+        },
+        platform: platform().to_string(),
+        capabilities: vec!["sesync.bridge.v1".into(), "sesync.summary.v1".into()],
+        direct_endpoint: direct_endpoint.clone(),
+        box_pub: device.public_box().to_vec(),
+        inbound_at,
+    };
+    match registry.register(&register) {
+        Ok(row) => eprintln!(
+            "bridge: registered {machine} in team {} ({}; {} summary)",
+            registry.space(),
+            row.reach.map(|r| r.to_string()).unwrap_or_default(),
+            if row.last_seen > 0 { "pushing a" } else { "no" }),
+        Err(e) => {
+            eprintln!("bridge: cannot register {machine} in team {}: {}; local clients continue",
+                registry.space(), e.describe());
+            return Ok(None);
+        }
+    }
+
+    let cancel = push::Cancel::default();
+    let source = Arc::new(push::MachineSource {
+        catalog: ctx.catalog.clone(),
+        herdr: ctx.herdr.clone(),
+        machine: machine.clone(),
+        reach: reach_now,
+    });
+    let sealer = Arc::new(push::TeamSealer {
+        device: Arc::new(device),
+        trust,
+        space: registry.space().to_string(),
+        machine: machine.clone(),
+    });
+    // Continue from the summary the service already holds, so a restart neither rewrites version 1
+    // nor pushes an unchanged state.
+    let (held_version, held_fingerprint) =
+        push::held_state(&registry, &sealer.device, registry.space(), &machine);
+    let pusher = Arc::new(push::Pusher::new(source, sealer, Arc::new(registry.clone()))
+        .with_spacing(settings.push_spacing())
+        .with_check_every(settings.catalog_refresh())
+        .resume_from(held_version, held_fingerprint));
+    let worker_cancel = cancel.clone();
+    std::thread::spawn(move || pusher.run(worker_cancel));
+
+    // The first non-loopback inbound connection moves the machine to `two-way`. Reported once, so
+    // a service that keeps an operator's value answers with the unchanged row and the machine
+    // learns it lost the argument without retrying every two seconds.
+    let reporter = registry.clone();
+    let reporter_cancel = cancel.clone();
+    let mut request = sesync_protocol::registry::ReachRequest {
+        space: registry.space().to_string(),
+        machine: machine.clone(),
+        reach: sesync_protocol::registry::Reach::TwoWay,
+        direct_endpoint,
+        reach_source: sesync_protocol::registry::ReachSource::Inbound,
+    };
+    std::thread::spawn(move || {
+        let mut reported = tracker.inbound_at();
+        while !reporter_cancel.cancelled() {
+            let at = tracker.inbound_at();
+            if at != 0 && at != reported {
+                match reporter.set_reach(&request) {
+                    Ok(row) => {
+                        reported = at;
+                        eprintln!("bridge: reach: reported two-way (inbound connection accepted)");
+                        if let Some(reach) = row.reach {
+                            request.reach = reach;
+                        }
+                    }
+                    Err(e) => eprintln!("bridge: reach: cannot report the inbound connection: {}", e.describe()),
+                }
+            }
+            walk_while(&reporter_cancel, Duration::from_secs(2));
+        }
+    });
+    Ok(Some(cancel))
+}
+
+/// Wait up to `total`, watching the cancel flag.
+fn walk_while(cancel: &push::Cancel, total: Duration) {
+    let mut waited = Duration::ZERO;
+    while waited < total && !cancel.cancelled() {
+        let step = Duration::from_millis(250).min(total - waited);
+        std::thread::sleep(step);
+        waited += step;
     }
 }

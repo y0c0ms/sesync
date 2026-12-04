@@ -12,6 +12,8 @@ pub mod wrap;
 
 // Server rules: leases, tokens, join, backup policy, metrics.
 pub mod auth;
+// The machine registry: which machines offer sessions, and how a viewer reaches each.
+pub mod registry;
 pub mod backup;
 pub mod lease;
 pub mod metrics;

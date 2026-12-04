@@ -932,6 +932,46 @@ sequenceDiagram
     T->>U: On the team: the copy, from this machine
 ```
 
+## The machine registry (Phase 1)
+
+A machine's own bridge protocol lets a viewer that can *dial* it list and drive its sessions. The
+registry is the other half of that story: a machine that cannot accept an inbound connection (a
+laptop behind a corporate proxy, a machine on a network whose owner opens no port) still registers
+itself with the team service and publishes a sealed list of its sessions, so a viewer can see it and
+say so. This is the whole of Phase 1: read-only listing, no prompts, no terminal, no socket.
+
+The components and their boundaries:
+
+| Piece | Where | Role |
+|---|---|---|
+| wire types | `sesync-protocol/` (new crate, serde only) | protocol version, request/reply structs, error codes, limits. Shared by the service and the client so they cannot drift |
+| service rules | `sesync-team/src/registry.rs`, `Service::{register_machine, machines, machine, set_reach, put_summary, summary}` | the reach state machine, the device-key check, the summary version guard |
+| service HTTP | `sesync-team/src/http.rs`, `server.rs` | the `/v1/…` routes, thin calls into `Service`, coded refusals |
+| service schema | `sesync-team/src/pg.rs` | a versioned migration runner (`schema_migrations`) and the `machines` and `summaries` tables |
+| client | `sesync/src/machines/registry.rs` (`Registry`, `TeamConfig`, `TransportError`) | the registry client; one place for the retry rule, the scheme check and the protocol header |
+| summary | `sesync/src/bridge/summary.rs`, `push.rs` | build the session list, fingerprint it, seal and sign it, push when it changed |
+| reach | `sesync/src/bridge/reach.rs`, `server.rs`, `cli.rs` | record the first non-loopback inbound connection; `sesync bridge reach` writes the settings and reports `operator` |
+| viewer | TUI Machines tab, `sesync machine list` | read `GET /v1/machines/list` and each machine's summary version |
+
+`reach` is one field with three sources. A machine registers `outbound-only` by default; its first
+accepted non-loopback inbound connection flips it to `two-way` (`reach_source: "inbound"`); the
+operator can pin either value (`sesync bridge reach`, or `/v1/admin/machines`), and a pinned value
+is sticky. Loopback never counts: a bridge listening on `127.0.0.1` for debugging must not relabel
+a machine nothing can dial. **Nothing about correctness depends on `reach`**: it selects a preferred
+transport and the machine's timing, and a mislabelled machine still works.
+
+The summary is one sealed, signed `SR2` record per machine (conversation `machine:<id>`, sequence =
+version). The machine builds JSON — the sessions' ids, titles, harnesses, pane states and update
+times — seals it for every device in the admin-signed list, signs it with its own device key, and
+posts it. The service stores bytes it cannot open and enforces one rule: the version must move
+forward. A viewer opens it with its own device key against the trust root it pinned at join, so the
+service can neither read nor forge it. The machine remembers the version and fingerprint the service
+already holds across a restart (`Pusher::resume_from`), so a restart neither rewrites version 1 nor
+re-pushes an unchanged list.
+
+The directory rules and the JSON shapes are in [PROTOCOL.md](PROTOCOL.md); the design, including the
+mailbox and socket that are *not* in this phase, is `sesync-machines.md` §4 and §12.
+
 ## Trust model
 
 What the server can do: refuse writes, withhold records, return an old record, or lie about
@@ -1069,6 +1109,9 @@ Server store (`sesync-team/src/pg.rs`), one schema per deployment:
 | `gates` | per-machine authenticator code state (used codes, lockout) |
 | `owners` | the member each bound machine belongs to |
 | `backups` | per-space backup policy |
+| `machines` | the registry: `(space, machine) → name, reach, reach_source, platform, capabilities, direct_endpoint, box_pub, inbound_at, last_seen, revision, created, updated` |
+| `summaries` | one sealed summary per machine: `(space, machine) → version, sealed, updated` |
+| `schema_migrations` | `version, applied_at, name`. `PgStore::migrate` applies the pending steps in order, each in its own transaction, and **refuses a schema newer than the binary** |
 
 ## HTTP routes (`sesync-team/src/server.rs`)
 
@@ -1088,6 +1131,15 @@ Server store (`sesync-team/src/pg.rs`), one schema per deployment:
 | `POST /admin/decline` | admin token | `{space, member, machine}`: drop the request and tombstone its key |
 | `POST /record/sealed`, `/record/sealed/read` | member token | the live sealed push/pull |
 | `POST /record`, `/record/read` | member token | legacy plaintext routes, still used by old tests only |
+| `GET /v1/protocol` | none | the machine protocol version and the features this service speaks |
+| `POST /v1/machines/register` | the machine's token | upsert a registry row (reach, endpoint, `box_pub`); `bad_key` if `box_pub` is not the device's box key |
+| `POST /v1/machines/list` | any member token | every machine of the space, sorted, with the keys a viewer seals to |
+| `POST /v1/machines/reach` | the machine's token | report `inbound`, or pin a value as `operator`; an operator value is sticky |
+| `POST /v1/machines/summary/put`, `/get` | machine token / any member token | the sealed session summary; put refuses a version that did not move (`stale_summary`) |
+| `POST /v1/admin/machines` | admin token | `action: "reach"`: the operator's override. `revoke` is a later phase (`feature_disabled`) |
+
+The `/v1/…` routes answer with a stable `code` beside the prose. The full shapes, error codes and
+limits are in [PROTOCOL.md](PROTOCOL.md).
 
 ## Environment variables
 
@@ -1114,6 +1166,10 @@ Server store (`sesync-team/src/pg.rs`), one schema per deployment:
 | `SESYNC_TEAM_TOKEN`, `SESYNC_TEAM_MACHINE`, `SESYNC_TEAM_SPACE` | from credential | optional overrides |
 | `SESYNC_TEAM_ALLOW_HTTP` | unset | `1` allows a token to travel over plain `http://` to a non-loopback team server (a deliberately private network such as a WireGuard mesh); otherwise only `https://` or loopback is accepted (`team_url.rs`) |
 | `SESYNC_TEAM_QUIET` | `120` | team quiet seconds before a push is due |
+| `SESYNC_TEAM_URL` (bridge) | unset | the machine's team service (`machine.team.url`); an override between the settings file and a command-line flag |
+| `SESYNC_TEAM_SPACE` (bridge) | the credential's space | `machine.team.space` |
+| `SESYNC_CA_FILE` | unset | **refused** when set: this release trusts the operating system's certificate store only. The refusal names the variable; it is never silently ignored |
+| `HTTPS_PROXY`, `NO_PROXY` | from the environment | the registry client's proxy; loopback is never proxied, and `NO_PROXY` matches hosts and domains |
 | `SESYNC_TEAM_POLL_MAX` | `60` | cap for the team poll backoff |
 | `SESYNC_ADMIN_TOKEN_FILE` | unset | admin token for `sesync team` commands |
 | `SESYNC_CONTEXT_WINDOW` | per target, see "Context fit" | context window in tokens for every message-based target |

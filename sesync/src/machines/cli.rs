@@ -25,13 +25,14 @@ enum Fail {
     Failed(String),
 }
 
-/// Run one `sesync machine` command. `path` is the machines file.
-pub fn run(args: &[String], path: &Path) -> i32 {
+/// Run one `sesync machine` command. `path` is the machines file; `config_dir` is where the team
+/// credential lives, so `list` can show the team registry too.
+pub fn run(args: &[String], path: &Path, config_dir: &Path) -> i32 {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match words.as_slice() {
         ["add", name, link] => add(path, name, link),
-        ["list"] => list(path, None),
-        ["list", name] => list(path, Some(name)),
+        ["list"] => list(path, config_dir, None),
+        ["list", name] => list(path, config_dir, Some(name)),
         ["attach", name, query] => attach(path, name, query, false),
         ["attach", name, query, "--open"] => attach(path, name, query, true),
         ["remove", name] => remove(path, name),
@@ -190,13 +191,14 @@ fn read(path: &Path, name: &str, query: &str, count: &str) -> Result<(), Fail> {
 }
 
 /// Each machine (or only `only`), then its conversations: state, title, harness, project, id.
-fn list(path: &Path, only: Option<&str>) -> Result<(), Fail> {
+fn list(path: &Path, config_dir: &Path, only: Option<&str>) -> Result<(), Fail> {
     let machines: Vec<Machine> = match only {
         Some(name) => vec![named(path, name)?],
         None => store::load(path).map_err(Fail::Failed)?,
     };
     if machines.is_empty() {
-        println!("no machines; add one with `sesync machine add <name> <pairing link>`");
+        println!("no machines saved; add one with `sesync machine add <name> <pairing link>`");
+        list_registry(path, config_dir, only)?;
         return Ok(());
     }
     let rt = runtime()?;
@@ -217,6 +219,51 @@ fn list(path: &Path, only: Option<&str>) -> Result<(), Fail> {
             }
             Err(e) => println!("  unreachable: {e}"),
         }
+    }
+    list_registry(path, config_dir, only)?;
+    Ok(())
+}
+
+/// The team registry's machines: the only way an `outbound-only` machine shows up, since this
+/// machine never dialled it. Their reach and last-seen are printed, and the reach is cached in
+/// `machines.json` for a saved machine (read-only: no dial reads it).
+fn list_registry(path: &Path, config_dir: &Path, only: Option<&str>) -> Result<(), Fail> {
+    let settings = match crate::bridge::settings::load(&config_dir.join("bridge")) {
+        Ok(s) => s,
+        Err(e) => { eprintln!("sesync machine: no team registry: {e}"); return Ok(()); }
+    };
+    let cfg = match crate::machines::registry::TeamConfig::from_settings(config_dir, &settings) {
+        Ok(Some(cfg)) => cfg,
+        Ok(None) => return Ok(()),
+        Err(e) => { eprintln!("sesync machine: no team registry: {e}"); return Ok(()); }
+    };
+    let registry = match crate::machines::registry::Registry::new(&cfg) {
+        Ok(r) => r,
+        Err(e) => { eprintln!("sesync machine: no team registry: {}", e.describe()); return Ok(()); }
+    };
+    let rows = match registry.list() {
+        Ok(rows) => rows,
+        Err(e) => { eprintln!("sesync machine: cannot read the team registry: {}", e.describe()); return Ok(()); }
+    };
+    let rows: Vec<_> = rows.into_iter().filter(|r| only.is_none_or(|n| r.machine == n)).collect();
+    if rows.is_empty() {
+        return Ok(());
+    }
+    println!("\nteam registry (machines that registered themselves):");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    for row in &rows {
+        let reach = row.reach.map(|r| r.to_string()).unwrap_or_else(|| "unknown".into());
+        let seen = if row.last_seen == 0 { "never seen".to_string() }
+            else { format!("seen {} ago", crate::team_cli::age(now.saturating_sub(row.last_seen))) };
+        let summary = match registry.summary(&row.machine) {
+            Ok(Some((version, _))) => format!("summary v{version}"),
+            Ok(None) => "no summary yet".to_string(),
+            Err(e) => e.describe(),
+        };
+        println!("{}  {reach}  {seen}  {summary}", row.machine);
+        // Cache the reach for a saved machine. The list is the only reader; `Machine::address`
+        // never consults it, so a stale cache cannot change a dial.
+        let _ = store::set_cached_reach(path, &row.machine, Some(&reach));
     }
     Ok(())
 }

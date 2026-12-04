@@ -43,6 +43,8 @@ pub struct Shared {
     pub keys: ServerKeys,
     pub allow: Vec<Cidr>,
     pub ctx: Ctx,
+    /// The first inbound connection that proves this machine is dialable (`reach`).
+    pub reach: Arc<super::reach::ReachTracker>,
 }
 
 /// Accept connections until the listener fails repeatedly. Never returns on its own; the caller
@@ -56,6 +58,9 @@ pub async fn serve(listener: TcpListener, shared: Arc<Shared>) {
                     eprintln!("bridge: refused {} (outside the allowed networks)", peer.ip());
                     continue;
                 }
+                // Reached here, the peer passed the allowlist: a non-loopback one proves a viewer
+                // somewhere can dial this machine. Recorded before any protocol byte, once.
+                shared.reach.note_inbound(peer.ip(), now_secs());
                 let shared = Arc::clone(&shared);
                 tokio::spawn(async move {
                     if let Err(e) = connection(stream, peer, shared).await {
@@ -69,6 +74,11 @@ pub async fn serve(listener: TcpListener, shared: Arc<Shared>) {
             }
         }
     }
+}
+
+/// Seconds since the epoch, for the reach record.
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 type Tx = SplitSink<WebSocketStream<TcpStream>, Message>;

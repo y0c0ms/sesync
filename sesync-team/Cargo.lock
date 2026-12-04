@@ -1220,10 +1220,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sesync-protocol"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "serde",
+]
+
+[[package]]
 name = "sesync-team"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64",
  "chacha20poly1305",
  "crypto_box",
  "hmac 0.12.1",
@@ -1234,6 +1243,7 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
+ "sesync-protocol",
  "sha1",
  "sha2 0.10.9",
  "tokio",
