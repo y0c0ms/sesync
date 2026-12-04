@@ -104,13 +104,66 @@ pub(super) fn user_text(msg: &Value) -> Option<String> {
     })
 }
 
+/// The first line of a stretch of user text that someone typed, cut to 80 characters: blank lines
+/// and markup are skipped, and so is everything inside a markup block. omp writes a pasted block
+/// as `<attachment>`, the text, `</attachment>` (its own interface shows it collapsed to a
+/// marker), so a title taken from the top of that turn would read `<attachment>`.
+fn typed_line(text: &str) -> Option<String> {
+    let mut in_block = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if in_block {
+            if line.starts_with("</") {
+                in_block = false;
+            }
+            continue;
+        }
+        if line.starts_with('<') {
+            in_block = opens_a_block(line);
+            continue;
+        }
+        return Some(line.chars().take(80).collect());
+    }
+    None
+}
+
+/// Whether a line is one opening tag and nothing else (`<attachment>`), which omp writes around a
+/// pasted block. A tag with text on the same line (`<command-name>/rename</command-name>`) is
+/// markup too, but it closes on that line, so it opens nothing.
+fn opens_a_block(line: &str) -> bool {
+    line.starts_with('<')
+        && line.ends_with('>')
+        && !line.starts_with("</")
+        && !line.ends_with("/>")
+        && !line[1..].contains('<')
+}
+
+/// `typed_line` over a user message's content: a string's text, or every text block in order.
+fn typed_line_of(content: &Value) -> Option<String> {
+    match content {
+        Value::String(s) => typed_line(s),
+        Value::Array(blocks) => blocks.iter().filter_map(|b| {
+            let is_text = b.get("type").and_then(Value::as_str).map_or(true, |t| t == "text");
+            if !is_text {
+                return None;
+            }
+            b.get("text").and_then(Value::as_str).and_then(typed_line)
+        }).next(),
+        _ => None,
+    }
+}
+
 /// (title, _) for an omp/Pi journal. The newest name record wins: omp's slot (`title`, stamped
 /// `updatedAt`), a rename made inside omp (`title_change`; omp overlays it over the slot on read,
 /// and the slot lags until omp saves again) or Pi's `session_info`. An old rename near the head
 /// never overrides a slot rewritten since: the head window holds the first renames, and the last
 /// one can lie beyond what the tail walk reads, so file order alone would revive a stale name.
 /// Records without a time keep file order. Then the header, which can hold an older name, then
-/// the first user message. Never the filename.
+/// the first user message, skipping markup: omp wraps a pasted block in `<attachment>` tags, so a
+/// session whose first turn is one is never named `<attachment>`. Never the filename.
 pub fn omp_title_from_lines(lines: &[&str]) -> (String, bool) {
     let (mut header, mut slot, mut fallback) = (String::new(), String::new(), String::new());
     let mut slot_at = 0.0;
@@ -145,8 +198,8 @@ pub fn omp_title_from_lines(lines: &[&str]) -> (String, bool) {
             "message" if fallback.is_empty() => {
                 if let Some(m) = rec.get("message") {
                     if m.get("role").and_then(Value::as_str) == Some("user") {
-                        if let Some(text) = user_text(m) {
-                            fallback = text.trim().split('\n').next().unwrap_or("").chars().take(80).collect();
+                        if let Some(content) = m.get("content") {
+                            fallback = typed_line_of(content).unwrap_or_default();
                         }
                     }
                 }
@@ -154,7 +207,11 @@ pub fn omp_title_from_lines(lines: &[&str]) -> (String, bool) {
             _ => {}
         }
     }
-    let title = [slot, header, fallback].into_iter().find(|t| !t.is_empty()).unwrap_or_default();
+    // A markup-only candidate is no name: omp's own generated title, a header an older binary wrote
+    // and the first turn are all tried, and the first one someone typed wins.
+    let title = [slot, header, fallback].into_iter()
+        .find(|t| crate::prompts::is_typed_text(t))
+        .unwrap_or_default();
     (title, true)
 }
 

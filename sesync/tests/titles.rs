@@ -86,6 +86,56 @@ fn omp_title_change_beats_the_initial_slot() {
     assert_eq!(omp_title_from_lines(&lines).0, "Renamed inside omp");
 }
 
+// ---- a pasted block is never the title -------------------------------------------------------
+//
+// omp's large-paste menu offers "Attach as a wrapped block": the turn's text becomes
+// `<attachment>`, the pasted text, `</attachment>` (omp's own input controller wraps it as
+// `` `<attachment>\n${text}\n</attachment>` ``, and shows it collapsed to a marker). A title
+// taken from the first line of that turn named every such session `<attachment>`, which is what
+// a Windows run of the TUI showed.
+
+/// A first turn shaped like omp's: the wrapped block, then what the operator typed under it.
+const OMP_WRAPPED_PASTE: &[&str] = &[
+    r#"{"type":"title","v":1,"title":"","source":"auto","updatedAt":"2026-10-10T08:49:29.000Z","pad":""}"#,
+    r#"{"type":"session","version":3,"id":"01a12500-b917-7385-870d-761ab57512c0","timestamp":"2026-10-10T08:49:26.807Z","cwd":"C:\\Users\\u\\proj"}"#,
+    r#"{"type":"message","id":"m1","parentId":"h1","timestamp":"2026-10-10T08:49:30.000Z","message":{"role":"user","content":[{"type":"text","text":"<attachment>\nGate passed? NO - decisive fail on all three: median RTT 12.8 ms (gate 5)\n41.2 ms (gate 15)\n</attachment>\nWhy did the RTT gate fail?"}]}}"#,
+];
+
+#[test]
+fn a_wrapped_paste_block_is_never_the_title() {
+    assert_eq!(omp_title_from_lines(OMP_WRAPPED_PASTE).0, "Why did the RTT gate fail?");
+}
+
+#[test]
+fn a_turn_that_is_only_a_wrapped_block_leaves_the_session_unnamed() {
+    let lines = [
+        r#"{"type":"session","version":3,"id":"s","timestamp":"2026-10-10T08:49:26.807Z","cwd":"/home/u/proj"}"#,
+        r#"{"type":"message","id":"m1","timestamp":"2026-10-10T08:49:30.000Z","message":{"role":"user","content":[{"type":"text","text":"<attachment>\nthe pasted log\n</attachment>"}]}}"#,
+    ];
+    assert_eq!(omp_title_from_lines(&lines).0, "", "the list shows its own 'untitled', not a marker");
+}
+
+#[test]
+fn the_title_falls_through_to_the_next_turn_that_holds_typed_text() {
+    let lines = [
+        r#"{"type":"message","id":"m1","timestamp":"2026-10-10T08:49:30.000Z","message":{"role":"user","content":[{"type":"text","text":"<attachment>\nthe pasted log\n</attachment>"}]}}"#,
+        r#"{"type":"message","id":"m2","timestamp":"2026-10-10T08:50:00.000Z","message":{"role":"user","content":[{"type":"image"},{"type":"text","text":"Now fix the RTT gate"}]}}"#,
+    ];
+    assert_eq!(omp_title_from_lines(&lines).0, "Now fix the RTT gate");
+}
+
+#[test]
+fn a_name_record_holding_markup_falls_through_to_the_first_typed_line() {
+    // A name record can hold the marker itself (the first line of the pasted turn written down as
+    // a name). It is no name, and the turn that follows is.
+    let lines = [
+        r#"{"type":"title","v":1,"title":"<attachment>","source":"auto","updatedAt":"2026-10-10T08:49:29.000Z"}"#,
+        r#"{"type":"session","version":3,"id":"s","cwd":"/home/u/proj","title":"<attachment>"}"#,
+        r#"{"type":"message","id":"m1","timestamp":"2026-10-10T08:49:30.000Z","message":{"role":"user","content":"Diagnose Sims 4 crashes"}}"#,
+    ];
+    assert_eq!(omp_title_from_lines(&lines).0, "Diagnose Sims 4 crashes");
+}
+
 // ---- the title reader must find a rename wherever it sits -----------------------------------
 //
 // A rename made inside the harness appends only a `title_change`; the 256-byte slot keeps the old
