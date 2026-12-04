@@ -4,7 +4,7 @@ Snapshot, not truth. When this file disagrees with the code or the tests, the co
 tests win, and you fix this file. Update it at the end of every work session. The history of
 earlier sessions is in `git log`.
 
-## State on 2026-12-04 (machine registry, Phase 1; branch `sesync/machine-registry`)
+## State on 2026-12-04 (machine registry, Phase 1; branch `sesync/machine-registry`, merged with the v0.1.0 release line)
 
 ### What works
 
@@ -52,6 +52,20 @@ earlier sessions is in `git log`.
   `sha256 be117f4f4d6849e203294fbb36f6e25c052a7c0576999b6e521dacbe80d2f27e` (the markup and path
   fixes) and `sha256 2920274e288f4f02364005b7b07115c829cf7dc48c1bcc6071cba3f39214c568` (the
   pasted-block title fallback), both copied to `/home/yocoms/build/sesync-win-ui/sesync.exe`.
+- CI (`.github/workflows/ci.yml`) builds and tests Linux and macOS on pushes to `main` and on pull
+  requests, runs the team server against a real Postgres, and builds plus smoke tests Windows;
+  `audit.yml` runs `cargo audit`.
+
+### Published
+
+- GitHub release `v0.1.0`: Linux x64 (built in a Debian 12 container, glibc 2.36 or newer,
+  smoke-tested on Ubuntu 24.04) and Windows x64 (cargo-xwin, smoke-tested under Wine) archives with
+  `SHA256SUMS`, packaged the way `release.yml` does. No macOS archive: at the time of the release
+  GitHub Actions was not running for this repository, so `release.yml`, `ci.yml` and `pages.yml`
+  were driven by hand.
+- Project page `https://y0c0ms.github.io/sesync/`: served from the `gh-pages` branch (a build of
+  `site/`) until Actions runs; then switch Pages to "GitHub Actions" and `pages.yml` deploys it.
+- The GIFs are recorded by `site/demo` (see `make-demo.sh`'s header).
 
 ### Not verified
 
@@ -105,3 +119,4 @@ summary is the only thing a machine publishes, and it is sealed with the existin
 - Whether the permanent `link` should exist; whether a per-machine viewer deny list is wanted.
 - The summary's classical data-key wrap as the package's stated posture.
 - Publishing `sesync-protocol` to crates.io, and a config `version` bump for every new key.
+- An agy lock hook, once agy exposes turn events.
