@@ -38,7 +38,7 @@ impl Env {
                 .unwrap_or_else(|| home.join(".local/bin").join(name))
         };
         Env {
-            state_dir: get("SESYNC_DIR", home.join(".local/share/sesync")),
+            state_dir: get("SESYNC_DIR", home.join(".local").join("share").join("sesync")),
             home: home.clone(),
             locations: Locations::from_env(&home),
             sesync_conv: get("SESYNC_CONV", beside_me("sesync-conv")),

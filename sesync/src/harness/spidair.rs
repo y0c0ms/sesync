@@ -16,7 +16,7 @@ impl Harness for Spidair {
         "ж"
     }
     fn locate(&self, home: &Path) -> Location {
-        Location { root: super::env_path("SPIDAIR_AGENT_DIR", home.join(".config/spidair/agent")), cli: None }
+        Location { root: super::env_path("SPIDAIR_AGENT_DIR", home.join(".config").join("spidair").join("agent")), cli: None }
     }
     fn present(&self, loc: &Location) -> bool {
         loc.root.is_dir()
@@ -76,7 +76,7 @@ mod tests {
         let home = Path::new("/home/u");
         let loc = Spidair.locate(home);
         if std::env::var_os("SPIDAIR_AGENT_DIR").is_none() {
-            assert_eq!(loc.root, home.join(".config/spidair/agent"));
+            assert_eq!(loc.root, home.join(".config").join("spidair").join("agent"));
         }
         assert_eq!(Spidair.resume_argv(&loc, "/s/a.jsonl").unwrap(), vec!["spidair", "--session", "/s/a.jsonl"]);
         assert!(Spidair.native_journal());

@@ -16,7 +16,7 @@ impl Harness for Omp {
         "Ω"
     }
     fn locate(&self, home: &Path) -> Location {
-        Location { root: super::env_path("OMP_AGENT_DIR", home.join(".omp/agent")), cli: None }
+        Location { root: super::env_path("OMP_AGENT_DIR", home.join(".omp").join("agent")), cli: None }
     }
     fn present(&self, loc: &Location) -> bool {
         loc.root.is_dir()
