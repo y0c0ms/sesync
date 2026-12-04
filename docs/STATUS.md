@@ -24,7 +24,13 @@ earlier sessions is in `git log`.
 ### Tests (2026-12-04, Linux, sandboxed HOME, `TMPDIR=/tmp`)
 
 - `sh build-test.sh`: 1610 passed, 0 failed, 2 ignored.
-- Live team suite (`TEAM_REQUIRE_PG=1`, real Postgres and a real `team-server` binary): 1222 passed, 0 failed, 2 ignored.
+- Live team suite (`TEAM_REQUIRE_PG=1`, real Postgres and a real `team-server` binary): 1231 passed, 0 failed, 2 ignored.
+- Windows cross-build after the merge: `cargo build --release --target x86_64-pc-windows-gnu --bins`
+  succeeds (`sha256 b4697f85fe598d80f8501a5d47520e88eb9b4967e90799c1e11a9bb5b6363f6c`).
+- The merge with the v0.1.0 release line kept the release line's security bumps (rusqlite 0.43,
+  zip 9, `url`, `rustix`) and its macOS `SO_RCVTIMEO` fix, and the branch's `sesync-protocol`
+  crate; the tree was reviewed for a public release (no homelab addresses, hostnames, tokens or
+  operator paths: grep plus gitleaks, whose only hits are test fixtures and lock checksums).
 - Since the last snapshot (the pasted-block title fallback): `sesync/tests/titles.rs` gains
   `a_turn_that_is_only_a_wrapped_block_is_named_by_the_blocks_first_line` (the session seen on
   Windows: an `<attachment>` block holding a `# Handoff: …` heading, nothing typed outside it),
@@ -89,9 +95,12 @@ earlier sessions is in `git log`.
 
 ### Next action
 
-Copy the build carrying the pasted-block fallback (sha256
-`2920274e288f4f02364005b7b07115c829cf7dc48c1bcc6071cba3f39214c568`) to the Windows machine, start
-it once, and confirm the handoff-only session is listed by its heading instead of "untitled".
+Open the pull request from `sesync/machine-registry` into `main` (the branch now carries the v0.1.0
+release line), merge it with a merge commit once CI is green, and push the branch to the private
+remote too. Still to be confirmed on a real Windows machine: copy the build carrying the
+pasted-block fallback (sha256
+`2920274e288f4f02364005b7b07115c829cf7dc48c1bcc6071cba3f39214c568`), start it once, and check that
+the handoff-only session is listed by its heading instead of "untitled".
 
 ### Not in this phase (design phases 2–5)
 
