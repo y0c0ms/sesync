@@ -118,8 +118,8 @@ fn a_turn_that_is_only_a_wrapped_block_is_named_by_the_blocks_first_line() {
     ];
     assert_eq!(
         omp_title_from_lines(&lines).0,
-        "Handoff: can this Windows gaming PC join the home box's local LLM as a remote \"RPC",
-        "the heading's own text, without the marker, cut at 80 characters like every other title",
+        "Handoff: can this Windows gaming PC join the home box's local LLM as a remote \"R",
+        "the heading's own text, without the marker, cut to 80 characters like every other title",
     );
 }
 
