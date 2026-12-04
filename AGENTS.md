@@ -49,6 +49,7 @@ sh build-test.sh                 # every crate, the safe default
 Per crate (all tests sandbox their own paths; a sandboxed HOME is still recommended):
 
 ```sh
+cd sesync-protocol && env HOME="$(mktemp -d)" CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" cargo test
 cd sesync-lock  && env HOME="$(mktemp -d)" CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" cargo test
 cd sesync-conv  && env HOME="$(mktemp -d)" CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" cargo test --release
 cd sesync       && env HOME="$(mktemp -d)" CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" cargo test
@@ -95,7 +96,8 @@ HS_E2E=1 sh build-test.sh
 | `sesync-lock/` | Lock binary: claim/release/check/resolve/sweep/list. State is one file per conversation under `~/.local/share/harness-sync/locks` (default) or `SESYNC_LOCK_DIR`. |
 | `sesync-conv/` | Converter binary: omp/Pi journal ⇄ OpenCode/Claude Code/Antigravity. One shared event model, calls and results linked by id. |
 | `sesync/` | The daemon, sync pass, and manage TUI. |
-| `sesync-team/` | Shared team core (device keys, signed list, sealed records, leases, service) **and** the `team-server` binary. `sesync` depends on it by path, so both sides use one implementation. |
+| `sesync-team/` | Shared team core (device keys, signed list, sealed records, leases, service, the machine registry) **and** the `team-server` binary. `sesync` depends on it by path, so both sides use one implementation. |
+| `sesync-protocol/` | The machine wire protocol, version 1: request/reply types, error codes and limits, `serde` only. `sesync` and `sesync-team` both depend on it, so the registry routes cannot drift from their client. The shapes are in `docs/PROTOCOL.md`. |
 | `hooks/`, `packaging/`, `install.sh`, `install.ps1` | Harness hooks, packaging, installers. |
 | `docs/` | Architecture, status, research notes. |
 
@@ -117,6 +119,8 @@ HS_E2E=1 sh build-test.sh
 - **Team client**: `team_cli` (admin commands), `team_join`, `device_keys`, `sealed`,
   `team_pull_verified` (the live pull), `team_watch`, `team_push`, `team_sync` (trigger),
   `team_pass` (daemon pass), `team_backoff`, `team_import`, `state`, `turns` (completed turns and the comparison).
+- **HTTP**: `http_agent` — the one TLS configuration every `ureq` call uses (the platform's
+  certificate store, read once on first use). No module builds its own agent without it.
 - **Phone bridge** (`bridge/`, only `sesync bridge …` runs it; protocol, pairing and security in
   `docs/BRIDGE.md`, flows in `docs/PROCESSES.md`): `server` (WebSocket, allowlist, E2EE handshake),
   `e2ee` (the channel: Orca's NaCl framing, or AES-256-GCM after the hybrid handshake), `hybrid` (X25519 +
@@ -175,6 +179,7 @@ Each one has a test; if you change the area, keep the test and add one for the n
 | 27 | A team copy is never overwritten by a machine that lacks its completed turns: the push reads the stored copy under the lease, and writes only when this machine is the same or ahead of it (or the user chose "keep mine" for the exact copy they reviewed). Behind, diverged and unverifiable copies are held, and the hold is recorded. Change is judged on completed turns, never bytes or file times. | `team_sync::push_due`, `team_sync::check_stored`, `turns::compare`, `State::team_conflict`, `State::team_force`, `tests/team_sync.rs` (`a_behind_machine_never_replaces_newer_turns`, `a_diverged_copy_is_never_written_over`), `tests/turns.rs` |
 | 28 | A copy written to a message-based harness (Claude Code, OpenCode, Antigravity) fits that harness's window: the compaction note and the newest whole turns, cut at a user turn so no tool call is split from its result, or the write is refused and the existing copy stays. The fit applies to the live window only; omp and Pi copies are whole files and are not fitted. | `Journal::fit`, `cut_points` (`sesync-conv/src/fit.rs`), `window::flags` (`sesync/src/harness/window.rs`), `sesync/tests/context_fit.rs` |
 | 29 | A divergence choice never loses a copy: every choice except "decide later" keeps both turn histories reachable. Take theirs archives and reads back the replaced bytes before the file changes, keeps this machine's version as a fork, and records the replacement (`State::superseded`) before the change, so a turn-taking mirror answered at or before it is dropped, never promoted over the team copy. Keep mine pushes only the exact turns and team record reviewed. Forks install into omp. | `App::confirm_resolve`, `App::write_fork`, `App::run_pending_replace`, `team_import::replace_confirmed`, `State::supersede`, `turn::promote_changed`, `tests/team_divergence.rs` (`take_theirs_keep_mine_here_...`, `a_claude_mirror_answered_before_take_theirs_is_not_promoted_back_over_the_team_copy`) |
+| 30 | The machine registry stores no session text, and a summary's version only moves forward: a stale, replayed or clock-skewed push is refused. A machine registers only under its own device box key, and an operator's `reach` is never moved by the machine's own report. | `sesync-team/src/registry.rs`, `Service::register_machine`/`put_summary`/`set_reach`, `sesync-team/tests/registry.rs`, `sesync/src/bridge/push.rs` |
 
 ## Change recipes
 

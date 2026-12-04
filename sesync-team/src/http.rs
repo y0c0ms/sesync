@@ -5,9 +5,16 @@
 //! Every route except `POST /enrol` requires `Authorization: Bearer <token>`. The token must
 //! have been issued to the same machine named in the request, and it must not be expired.
 
+use crate::registry::{MachineRegistration};
 use crate::service::{Admission, Service, ServiceError, Store};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sesync_protocol::error::{ErrorBody, ErrorCode};
+use sesync_protocol::registry::{
+    AdminMachineRequest, ListRequest, ReachRequest, RegisterRequest, ReachSource,
+};
+use sesync_protocol::summary::{GetReply, GetRequest, PutReply, PutRequest};
+use sesync_protocol::{ProtocolInfo, FEATURES, PROTOCOL_VERSION};
 
 #[derive(Deserialize)]
 pub struct EnrolBody { pub space: String, pub member: String, pub machine: String, pub code: String,
@@ -40,6 +47,13 @@ pub fn error_response(e: &ServiceError) -> (u16, Value) {
         ServiceError::Invalid(m) => (400, json!({"error": m})),
         ServiceError::Removed => (403, json!({"error": "this device was removed from the team"})),
         ServiceError::Limit(m) => (429, json!({"error": m})),
+        ServiceError::BadKey(m) => (400, json!({"error": m})),
+        ServiceError::BadReach(m) => (400, json!({"error": m})),
+        ServiceError::NoSuchMachine(_) => (404, json!({"error": "no such machine"})),
+        ServiceError::NoSummary(_) => (404, json!({"error": "no summary for this machine yet"})),
+        ServiceError::StaleSummary { have, got } =>
+            (409, json!({"error": format!("summary version {got} is not newer than the stored {have}")})),
+        ServiceError::TooLarge(m) => (413, json!({"error": m})),
     }
 }
 
@@ -257,5 +271,192 @@ pub fn read_record<S: Store>(svc: &Service<S>, auth: Option<&str>, space: &str, 
             let (status, body) = error_response(&e);
             (status, Err(body))
         }
+    }
+}
+
+// --- the machine protocol, v1 ---------------------------------------------------------------
+// Every refusal carries a stable `code` beside the prose (§4.7 of the design). The unversioned
+// routes above keep their older `{"error": …}` shape.
+
+/// A `/v1` refusal body: prose and the code a client branches on. Public so the router can refuse a
+/// request the service layer never sees (an admin token, a body that does not parse).
+pub fn refusal(code: ErrorCode, status: u16, message: impl Into<String>) -> (u16, Value) {
+    let body = ErrorBody { error: message.into(), code: Some(code) };
+    (status, serde_json::to_value(body).unwrap_or_else(|_| json!({"error": "refused"})))
+}
+
+/// The status and body for a service refusal on a `/v1` route.
+pub fn v1_error(e: &ServiceError) -> (u16, Value) {
+    match e {
+        ServiceError::Unavailable => refusal(ErrorCode::StoreUnavailable, 503, "service unavailable, retry later"),
+        ServiceError::NoSpace(_) => refusal(ErrorCode::NoSuchSpace, 404, "no such space"),
+        ServiceError::NotMember(m) => refusal(ErrorCode::NotMember, 403, format!("'{m}' is not a listed device")),
+        ServiceError::Auth(_) => refusal(ErrorCode::Unauthenticated, 401, "authentication refused"),
+        ServiceError::BadKey(m) => refusal(ErrorCode::BadKey, 400, m.clone()),
+        ServiceError::BadReach(m) => refusal(ErrorCode::BadReach, 400, m.clone()),
+        ServiceError::NoSuchMachine(m) => refusal(ErrorCode::NoSuchMachine, 404, format!("no machine '{m}' in this space")),
+        ServiceError::NoSummary(m) => refusal(ErrorCode::NoSummary, 404, format!("machine '{m}' has pushed no summary yet")),
+        ServiceError::StaleSummary { have, got } => refusal(ErrorCode::StaleSummary, 409,
+            format!("summary version {got} is not newer than the stored {have}")),
+        ServiceError::TooLarge(m) => refusal(ErrorCode::BodyTooLarge, 413, m.clone()),
+        ServiceError::Removed => refusal(ErrorCode::NotMember, 403, "this device was removed from the team"),
+        other => {
+            let (status, body) = error_response(other);
+            let message = body.get("error").and_then(Value::as_str).unwrap_or("request refused").to_string();
+            refusal(ErrorCode::InvalidRequest, status, message)
+        }
+    }
+}
+
+/// `X-Sesync-Protocol` names the protocol version a client speaks. Absent is accepted as the path's
+/// version; a different major is refused rather than half-served.
+pub fn check_protocol(header: Option<&str>) -> Result<(), (u16, Value)> {
+    match header {
+        None => Ok(()),
+        Some(text) => match text.trim().parse::<u16>() {
+            Ok(v) if v == PROTOCOL_VERSION => Ok(()),
+            _ => Err(refusal(ErrorCode::UnsupportedProtocol, 400,
+                format!("this service speaks protocol {PROTOCOL_VERSION} under /v1"))),
+        },
+    }
+}
+
+/// `GET /v1/protocol`, answered without authentication.
+pub fn protocol_info(server_version: &str) -> (u16, Value) {
+    let info = ProtocolInfo {
+        protocol: PROTOCOL_VERSION,
+        min: PROTOCOL_VERSION,
+        features: FEATURES.iter().map(|f| f.to_string()).collect(),
+        server_version: server_version.to_string(),
+    };
+    (200, serde_json::to_value(info).unwrap_or_else(|_| json!({"protocol": PROTOCOL_VERSION})))
+}
+
+/// A bearer token bound to `machine` (`401` when the token is absent or not this machine's).
+fn machine_token<S: Store>(svc: &Service<S>, space: &str, auth: Option<&str>, machine: &str, now: u64)
+    -> Result<String, (u16, Value)>
+{
+    let Some(token) = auth.and_then(|h| h.strip_prefix("Bearer ")) else {
+        return Err(refusal(ErrorCode::Unauthenticated, 401, "missing bearer token"));
+    };
+    svc.authenticate(space, token, machine, now).map_err(|e| match e {
+        ServiceError::NotMember(m) => refusal(ErrorCode::NotAMachine, 403, format!("'{m}' is not a listed device")),
+        other => v1_error(&other),
+    })
+}
+
+/// A bearer token for any member machine of the space (the viewer's route).
+#[allow(dead_code)]
+fn member_token<S: Store>(svc: &Service<S>, space: &str, auth: Option<&str>, machine: &str, now: u64)
+    -> Result<String, (u16, Value)>
+{
+    let Some(token) = auth.and_then(|h| h.strip_prefix("Bearer ")) else {
+        return Err(refusal(ErrorCode::Unauthenticated, 401, "missing bearer token"));
+    };
+    svc.authenticate(space, token, machine, now).map_err(|e| v1_error(&e))
+}
+
+/// `POST /v1/machines/register`.
+pub fn register_machine<S: Store>(svc: &mut Service<S>, auth: Option<&str>, req: RegisterRequest, now: u64)
+    -> (u16, Value)
+{
+    if let Err(r) = machine_token(svc, &req.space, auth, &req.machine, now) {
+        return r;
+    }
+    let registration = MachineRegistration {
+        space: req.space,
+        machine: req.machine,
+        name: req.name,
+        reach: req.reach,
+        reach_source: req.reach_source,
+        platform: req.platform,
+        capabilities: req.capabilities,
+        direct_endpoint: req.direct_endpoint,
+        box_pub: req.box_pub,
+        inbound_at: req.inbound_at,
+    };
+    match svc.register_machine(registration, now) {
+        Ok((row, created)) => (200, json!({"machine": row.to_wire(), "created": created})),
+        Err(ServiceError::NotMember(m)) =>
+            refusal(ErrorCode::NotAMachine, 403, format!("'{m}' has no device entry in this team")),
+        Err(e) => v1_error(&e),
+    }
+}
+
+/// `POST /v1/machines/list`.
+pub fn list_machines<S: Store>(svc: &Service<S>, auth: Option<&str>, req: ListRequest, now: u64) -> (u16, Value) {
+    // The requesting machine's id is not part of the body of a list, so the token is authenticated
+    // against itself: any member device of the space may read the registry.
+    let Some(token) = auth.and_then(|h| h.strip_prefix("Bearer ")) else {
+        return refusal(ErrorCode::Unauthenticated, 401, "missing bearer token");
+    };
+    let member = match svc.authenticate_any(req.space.as_str(), token, now) {
+        Ok(member) => member,
+        Err(e) => return v1_error(&e),
+    };
+    match svc.machines(&req.space, &member) {
+        Ok(rows) => (200, json!({"machines": rows.iter().map(|r| r.to_wire()).collect::<Vec<_>>() })),
+        Err(e) => v1_error(&e),
+    }
+}
+
+/// `POST /v1/machines/reach`.
+pub fn set_reach<S: Store>(svc: &mut Service<S>, auth: Option<&str>, req: ReachRequest, now: u64) -> (u16, Value) {
+    if let Err(r) = machine_token(svc, &req.space, auth, &req.machine, now) {
+        return r;
+    }
+    let source = req.reach_source;
+    match svc.set_reach(&req.space, &req.machine, req.reach, &req.direct_endpoint, source, now) {
+        Ok(row) => (200, json!({"machine": row.to_wire()})),
+        Err(e) => v1_error(&e),
+    }
+}
+
+/// `POST /v1/machines/summary/put`.
+pub fn put_summary<S: Store>(svc: &mut Service<S>, auth: Option<&str>, req: PutRequest, now: u64) -> (u16, Value) {
+    if let Err(r) = machine_token(svc, &req.space, auth, &req.machine, now) {
+        return r;
+    }
+    match svc.put_summary(&req.space, &req.machine, req.version, &req.sealed, now) {
+        Ok(version) => (200, serde_json::to_value(PutReply { stored: true, version })
+            .unwrap_or_else(|_| json!({"stored": true, "version": version}))),
+        Err(ServiceError::NotMember(m)) =>
+            refusal(ErrorCode::NotAMachine, 403, format!("'{m}' has not registered in this team")),
+        Err(e) => v1_error(&e),
+    }
+}
+
+/// `POST /v1/machines/summary/get`.
+pub fn get_summary<S: Store>(svc: &Service<S>, auth: Option<&str>, req: GetRequest, now: u64) -> (u16, Value) {
+    // The viewer's token names its own machine; the route reads another machine's summary, so the
+    // token is authenticated against itself and the space is the authorisation.
+    let Some(token) = auth.and_then(|h| h.strip_prefix("Bearer ")) else {
+        return refusal(ErrorCode::Unauthenticated, 401, "missing bearer token");
+    };
+    let member = match svc.authenticate_any(&req.space, token, now) {
+        Ok(member) => member,
+        Err(e) => return v1_error(&e),
+    };
+    match svc.summary(&req.space, &req.machine, &member) {
+        Ok((version, sealed)) => (200, serde_json::to_value(GetReply { version, sealed })
+            .unwrap_or_else(|_| json!({"version": version}))),
+        Err(e) => v1_error(&e),
+    }
+}
+
+/// `POST /v1/admin/machines`. The admin token is checked by the route; Phase 1 implements `reach`.
+pub fn admin_machine<S: Store>(svc: &mut Service<S>, req: AdminMachineRequest, now: u64) -> (u16, Value) {
+    match req.action {
+        sesync_protocol::registry::MachineAction::Reach => {
+            let Some(reach) = req.reach else {
+                return refusal(ErrorCode::InvalidRequest, 400, "action 'reach' needs a reach value");
+            };
+            match svc.set_reach(&req.space, &req.machine, reach, &req.direct_endpoint, ReachSource::Operator, now) {
+                Ok(row) => (200, json!({"machine": row.to_wire()})),
+                Err(e) => v1_error(&e),
+            }
+        }
+        sesync_protocol::registry::MachineAction::Revoke =>
+            refusal(ErrorCode::FeatureDisabled, 501, "revoking a machine is not part of this release"),
     }
 }

@@ -1,31 +1,100 @@
 //! This machine's bridge settings: `<bridge dir>/settings.json` (by default `~/.config/sesync/bridge/settings.json`).
-//! Every field is optional. A command-line flag wins over the file, and for dictation an environment variable
-//! does too. With no file and no flag the bridge uses generic defaults: no pairing endpoint (`bridge pair` asks
-//! for `--endpoint`), loopback and private networks allowed, no ntfy push, no dictation.
+//! Every field is optional. A command-line flag wins over the `SESYNC_*` environment, which wins over the file, which
+//! wins over the built-in defaults. With no file at all the bridge uses generic defaults: no pairing endpoint, loopback
+//! and private networks allowed, no team, no ntfy push, no dictation, `outbound-only` until an inbound connection
+//! proves otherwise.
 //!
 //! ```json
-//! { "endpoint": "ws://10.0.0.5:6768", "allow": "10.0.0.0/24,127.0.0.0/8",
-//!   "ntfyUrl": "https://ntfy.example", "ntfyTopic": "agents", "ntfyTokenCommand": "cat ~/.ntfy-token",
-//!   "whisperUrl": "http://10.0.0.5:8080/v1/audio/transcriptions", "whisperModel": "whisper-1", "whisperLanguage": "auto" }
+//! { "version": 1,
+//!   "endpoint": "ws://10.0.0.5:6768", "allow": "10.0.0.0/24,127.0.0.0/8",
+//!   "machine": { "name": "laptop-b", "reach": "outbound-only",
+//!                "team": { "url": "https://team.example.com", "space": "team-a" } },
+//!   "ntfyUrl": "https://ntfy.example", "ntfyTopic": "agents", "ntfyTokenCommand": "cat ~/.ntfy-token" }
 //! ```
+//!
+//! The file is strict: an unknown member is an error that names it, and a `version` newer than this binary understands
+//! is refused with both numbers, so an old binary never mis-reads a new file. Blank strings count as absent.
 
-use serde::Deserialize;
+use crate::bridge::write_owner_only;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize)]
+/// The configuration version this binary understands. A file with a greater value is refused.
+pub const CONFIG_VERSION: u64 = 1;
+
+/// The idle catalog refresh when a team is configured: a summary push is only as fresh as the list
+/// it builds.
+pub const CATALOG_REFRESH_WITH_TEAM_MS: u64 = 1000;
+/// The idle catalog refresh with no team: the phone's list is not on a push path.
+pub const CATALOG_REFRESH_NO_TEAM_MS: u64 = 5000;
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
+    /// The configuration file's version. Absent is 1; a greater value is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u64>,
     /// The address a pairing offer tells the phone to dial (`ws://HOST:PORT`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoint: Option<String>,
     /// The networks allowed to connect, comma-separated CIDRs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow: Option<String>,
+    /// This machine's registry identity and the team it pushes to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<MachineSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ntfy_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ntfy_topic: Option<String>,
     /// A shell command that prints the ntfy topic's publish token. Run once at startup; the token is never logged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ntfy_token_command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub whisper_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub whisper_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub whisper_language: Option<String>,
+}
+
+/// The machine's registry settings (`machine` in the file).
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MachineSettings {
+    /// This machine's registry id. Defaults to the hostname.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// `two-way` or `outbound-only`. Absent is `outbound-only` until an inbound connection proves otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<String>,
+    /// What a viewer dials when `reach` is `two-way`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<TeamSettings>,
+    /// How often the watcher re-reads the conversation list, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog_refresh_ms: Option<u64>,
+    /// At most one summary push per this many seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push_seconds: Option<u64>,
+}
+
+/// The team service a machine pushes its summary to (`machine.team` in the file).
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TeamSettings {
+    /// The service base URL, `https://…`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The team. Absent: the credential's own space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<String>,
+    /// The credential file. Absent: `<config>/teams/<space>.cred`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential: Option<String>,
 }
 
 /// The settings file of the bridge whose state lives in `dir`.
@@ -34,26 +103,57 @@ pub fn path(dir: &Path) -> PathBuf {
 }
 
 /// The settings in `dir`, or the defaults when there is no file. A file that does not parse is an error that
-/// names it, so a typo never silently falls back to the defaults.
+/// names it, so a typo never silently falls back to the defaults. A value that does not parse is an error
+/// naming the key and the expected shape; nothing falls back silently.
 pub fn load(dir: &Path) -> Result<Settings, String> {
     let file = path(dir);
-    match std::fs::read_to_string(&file) {
+    let mut settings = match std::fs::read_to_string(&file) {
         Ok(text) => {
             let settings: Settings = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
-            Ok(settings.trimmed())
+            settings
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
-        Err(e) => Err(format!("cannot read {}: {e}", file.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::default(),
+        Err(e) => return Err(format!("cannot read {}: {e}", file.display())),
+    };
+    settings = settings.trimmed();
+    if let Some(version) = settings.version {
+        if version > CONFIG_VERSION {
+            return Err(format!(
+                "{} is version {version}; this binary understands version {CONFIG_VERSION} and refuses to guess at \
+                 what a newer file means", file.display()));
+        }
     }
+    settings.validate(&file)?;
+    settings.apply_env()?;
+    Ok(settings)
 }
 
 impl Settings {
     /// Blank values count as absent.
     fn trimmed(self) -> Settings {
         let keep = |v: Option<String>| v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        let mut machine = self.machine.map(|m| MachineSettings {
+            name: keep(m.name),
+            reach: keep(m.reach),
+            direct_endpoint: keep(m.direct_endpoint),
+            team: m.team.map(|t| TeamSettings {
+                url: keep(t.url), space: keep(t.space), credential: keep(t.credential),
+            }),
+            catalog_refresh_ms: m.catalog_refresh_ms,
+            push_seconds: m.push_seconds,
+        });
+        if let Some(m) = &machine {
+            if m.name.is_none() && m.reach.is_none() && m.direct_endpoint.is_none() && m.team.is_none()
+                && m.catalog_refresh_ms.is_none() && m.push_seconds.is_none()
+            {
+                machine = None;
+            }
+        }
         Settings {
+            version: self.version,
             endpoint: keep(self.endpoint),
             allow: keep(self.allow),
+            machine,
             ntfy_url: keep(self.ntfy_url),
             ntfy_topic: keep(self.ntfy_topic),
             ntfy_token_command: keep(self.ntfy_token_command),
@@ -62,6 +162,113 @@ impl Settings {
             whisper_language: keep(self.whisper_language),
         }
     }
+
+    /// Check the values whose meaning is not a string. The error names the key, never a line number.
+    fn validate(&self, file: &Path) -> Result<(), String> {
+        if let Some(reach) = self.machine.as_ref().and_then(|m| m.reach.as_deref()) {
+            if sesync_protocol::registry::Reach::parse(reach).is_none() {
+                return Err(format!(
+                    "{}: machine.reach is {reach:?}; it is \"two-way\" or \"outbound-only\"", file.display()));
+            }
+        }
+        if self.machine.as_ref().is_some_and(|m| m.push_seconds == Some(0)) {
+            return Err(format!("{}: machine.pushSeconds is 0; it is a positive number of seconds", file.display()));
+        }
+        Ok(())
+    }
+
+    /// The `SESYNC_*` layer, between the file and a command-line flag. A value that does not parse is
+    /// an error naming the variable; nothing is ignored.
+    fn apply_env(&mut self) -> Result<(), String> {
+        self.apply_env_from(|name| std::env::var(name).ok())
+    }
+
+    fn apply_env_from(&mut self, get: impl Fn(&str) -> Option<String>) -> Result<(), String> {
+        let set_team = |settings: &mut Settings, key: &str, value: String| {
+            let machine = settings.machine.get_or_insert_with(MachineSettings::default);
+            let team = machine.team.get_or_insert_with(TeamSettings::default);
+            match key {
+                "url" => team.url = Some(value),
+                "space" => team.space = Some(value),
+                _ => {}
+            }
+        };
+        if let Some(v) = get("SESYNC_TEAM_URL").filter(|v| !v.trim().is_empty()) {
+            set_team(self, "url", v);
+        }
+        if let Some(v) = get("SESYNC_TEAM_SPACE").filter(|v| !v.trim().is_empty()) {
+            set_team(self, "space", v);
+        }
+        if let Some(v) = get("SESYNC_MACHINE").filter(|v| !v.trim().is_empty()) {
+            self.machine.get_or_insert_with(MachineSettings::default).name = Some(v);
+        }
+        if let Some(v) = get("SESYNC_CA_FILE").filter(|v| !v.trim().is_empty()) {
+            // The TLS roots come from the operating system's certificate store (`http_agent`).
+            // A private CA file would need a second TLS configuration, which this release does not
+            // ship; refusing is honest, silently ignoring the variable would not be.
+            return Err(format!(
+                "SESYNC_CA_FILE is set to {v:?}, but this release trusts the operating system's certificate store \
+                 only; install the CA there, or unset SESYNC_CA_FILE"));
+        }
+        Ok(())
+    }
+
+    /// This machine's registry id: `machine.name`, else the hostname, sanitised to what the service
+    /// accepts (a hostname can carry a space or a slash on some systems).
+    pub fn machine_name(&self) -> String {
+        let raw = self.machine.as_ref().and_then(|m| m.name.clone()).unwrap_or_else(hostname);
+        crate::machines::registry::sanitize_machine_id(&raw)
+    }
+
+    /// The configured reach, else `outbound-only`. The registry is the authority; this is only what
+    /// the machine reports until the registry says otherwise.
+    pub fn reach(&self) -> sesync_protocol::registry::Reach {
+        self.machine.as_ref()
+            .and_then(|m| m.reach.as_deref())
+            .and_then(sesync_protocol::registry::Reach::parse)
+            .unwrap_or_default()
+    }
+
+    /// What a viewer dials when `reach` is `two-way`.
+    pub fn direct_endpoint(&self) -> Option<&str> {
+        self.machine.as_ref().and_then(|m| m.direct_endpoint.as_deref())
+    }
+
+    /// The team service, if one is configured.
+    pub fn team(&self) -> Option<&TeamSettings> {
+        self.machine.as_ref().and_then(|m| m.team.as_ref())
+    }
+
+    /// How often the watcher re-reads the conversation list: faster when a summary push depends on it.
+    pub fn catalog_refresh(&self) -> Duration {
+        let default = if self.team().and_then(|t| t.url.as_deref()).is_some_and(|u| !u.is_empty()) {
+            CATALOG_REFRESH_WITH_TEAM_MS
+        } else {
+            CATALOG_REFRESH_NO_TEAM_MS
+        };
+        Duration::from_millis(self.machine.as_ref().and_then(|m| m.catalog_refresh_ms).unwrap_or(default))
+    }
+
+    /// The shortest gap between two summary pushes.
+    pub fn push_spacing(&self) -> Duration {
+        Duration::from_secs(self.machine.as_ref().and_then(|m| m.push_seconds).unwrap_or(1).max(1))
+    }
+}
+
+/// Write the settings file owner-only, atomically. Creates the directory.
+pub fn save(dir: &Path, settings: &Settings) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    write_owner_only(&path(dir), format!("{text}\n").as_bytes())
+}
+
+/// This machine's hostname; `this machine` when the kernel and the environment offer none.
+fn hostname() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/hostname").ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| std::env::var("HOSTNAME").ok().filter(|s| !s.is_empty()))
+        .or_else(|| std::env::var("COMPUTERNAME").ok().filter(|s| !s.is_empty()))
+        .unwrap_or_else(|| "this machine".to_string())
 }
 
 #[cfg(test)]
@@ -77,7 +284,20 @@ mod tests {
 
     #[test]
     fn no_file_is_the_generic_defaults() {
-        assert_eq!(load(&dir("none")).unwrap(), Settings::default());
+        let s = load(&dir("none")).unwrap();
+        assert_eq!(s, Settings::default());
+        assert_eq!(s.reach(), sesync_protocol::registry::Reach::OutboundOnly);
+        assert_eq!(s.catalog_refresh(), Duration::from_millis(CATALOG_REFRESH_NO_TEAM_MS));
+        assert_eq!(s.push_spacing(), Duration::from_secs(1));
+        assert!(s.team().is_none());
+    }
+
+    #[test]
+    fn a_hostname_with_spaces_still_names_a_valid_machine() {
+        let s = Settings::default();
+        let name = s.machine_name();
+        assert!(!name.is_empty() && !name.contains(' '), "{name:?}");
+        assert!(name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')), "{name:?}");
     }
 
     #[test]
@@ -98,5 +318,80 @@ mod tests {
         assert!(err.contains("settings.json") && err.contains("endpiont"), "{err}");
         std::fs::write(path(&d), "{").unwrap();
         assert!(load(&d).is_err());
+        // A typo inside the machine object is refused too, not silently defaulted.
+        std::fs::write(path(&d), r#"{"machine":{"rechh":"two-way"}}"#).unwrap();
+        assert!(load(&d).unwrap_err().contains("rechh"));
+    }
+
+    #[test]
+    fn the_phase_one_keys_apply_with_their_defaults() {
+        let d = dir("machine");
+        std::fs::write(path(&d), r#"{"version":1,
+            "machine":{"name":"laptop-b","reach":"two-way","directEndpoint":"ws://laptop-b.example:6768",
+                       "team":{"url":"https://team.example.com"},"catalogRefreshMs":1500,"pushSeconds":2}}"#).unwrap();
+        let s = load(&d).unwrap();
+        assert_eq!(s.machine_name(), "laptop-b");
+        assert_eq!(s.reach(), sesync_protocol::registry::Reach::TwoWay);
+        assert_eq!(s.direct_endpoint(), Some("ws://laptop-b.example:6768"));
+        assert_eq!(s.team().unwrap().url.as_deref(), Some("https://team.example.com"));
+        assert_eq!(s.catalog_refresh(), Duration::from_millis(1500));
+        assert_eq!(s.push_spacing(), Duration::from_secs(2));
+    }
+
+    #[test]
+    fn an_unknown_reach_or_a_zero_spacing_is_refused_by_name() {
+        let d = dir("reach");
+        std::fs::write(path(&d), r#"{"machine":{"reach":"sometimes"}}"#).unwrap();
+        assert!(load(&d).unwrap_err().contains("machine.reach"));
+        std::fs::write(path(&d), r#"{"machine":{"pushSeconds":0}}"#).unwrap();
+        assert!(load(&d).unwrap_err().contains("machine.pushSeconds"));
+    }
+
+    #[test]
+    fn a_file_from_a_newer_release_is_refused_with_both_versions() {
+        let d = dir("newer");
+        std::fs::write(path(&d), r#"{"version":7}"#).unwrap();
+        let err = load(&d).unwrap_err();
+        assert!(err.contains('7') && err.contains(&CONFIG_VERSION.to_string()), "{err}");
+    }
+
+    #[test]
+    fn environment_values_override_the_file() {
+        let mut s = Settings::default();
+        let d = dir("env-file");
+        std::fs::write(path(&d), r#"{"machine":{"name":"from-file","team":{"url":"https://file.example"}}}"#).unwrap();
+        let env = |name: &str| match name {
+            "SESYNC_MACHINE" => Some("from-env".to_string()),
+            "SESYNC_TEAM_URL" => Some("https://env.example".to_string()),
+            "SESYNC_TEAM_SPACE" => Some("team-a".to_string()),
+            _ => None,
+        };
+        s.apply_env_from(env).unwrap();
+        assert_eq!(s.machine_name(), "from-env");
+        assert_eq!(s.team().unwrap().url.as_deref(), Some("https://env.example"));
+        assert_eq!(s.team().unwrap().space.as_deref(), Some("team-a"));
+    }
+
+    #[test]
+    fn a_bad_environment_value_is_refused_by_name() {
+        let mut s = Settings::default();
+        let err = s.apply_env_from(|name| (name == "SESYNC_CA_FILE").then(|| "/etc/ca.pem".to_string())).unwrap_err();
+        assert!(err.contains("SESYNC_CA_FILE"), "{err}");
+    }
+
+    #[test]
+    fn a_saved_file_loads_back_and_is_owner_only() {
+        let d = dir("save");
+        let mut s = load(&d).unwrap();
+        s.machine = Some(MachineSettings { name: Some("laptop-b".into()), ..Default::default() });
+        save(&d, &s).unwrap();
+        assert_eq!(load(&d).unwrap().machine_name(), "laptop-b");
+        assert!(!std::fs::read_to_string(path(&d)).unwrap().contains("\"endpoint\": null"),
+            "absent fields are not written as null");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(path(&d)).unwrap().permissions().mode() & 0o777, 0o600);
+        }
     }
 }

@@ -9,6 +9,9 @@ pub mod state;
 // The user's home directory, the root of every default path.
 pub mod home;
 
+// The `ureq` agents every HTTPS call uses, on the operating system's certificate store.
+pub mod http_agent;
+
 // The harnesses, one module each behind one interface; everything else asks the registry.
 pub mod harness;
 

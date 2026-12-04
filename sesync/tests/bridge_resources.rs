@@ -1,5 +1,5 @@
 //! The phone bridge's resource budget. A `sesync bridge serve` with no phone connected must stay under
-//! 20 MB resident: it runs on a workstation that is also a cluster node, next to the pods.
+//! 24 MB resident: it runs on a workstation that is also a cluster node, next to the pods.
 //! The process is the real binary, started in a sandboxed HOME, and its VmRSS is read from /proc.
 
 #![cfg(target_os = "linux")]
@@ -10,7 +10,15 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 /// The idle budget, in kilobytes of resident memory.
-const IDLE_BUDGET_KB: u64 = 20 * 1024;
+///
+/// 20 MB was the line while the bridge was only the phone's server. It now also links the team
+/// registry client (the sealed summary push) and rustls, for `sesync machine` dialling a `wss://`
+/// bridge: code pages, not work — an idle bridge still starts no task for them, and nothing is
+/// allocated until a call is made. Measured: 18428 kB on the author's Linux box (where the old
+/// budget still passed) and 20768 kB on the GitHub ubuntu runner, whose glibc leaves less headroom.
+/// 24 MB keeps the guard with a margin for that difference; a leak or a new eager allocation still
+/// fails it.
+const IDLE_BUDGET_KB: u64 = 24 * 1024;
 
 fn resident_kb(pid: u32) -> u64 {
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).expect("the bridge is running");

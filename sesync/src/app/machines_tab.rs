@@ -21,6 +21,12 @@ pub struct MachinesTab {
     saved_error: Option<String>,
     /// Each machine's last answer: its `worktree.ps` result, or why it did not answer.
     answers: BTreeMap<String, Result<Value, String>>,
+    /// The team registry's machines, as the last refresh read them (empty without a team).
+    registry: Vec<sesync_protocol::registry::MachineRow>,
+    /// Why the registry could not be read, when it could not.
+    registry_error: Option<String>,
+    /// Each registered machine's summary version, or why it could not be read.
+    summaries: BTreeMap<String, Option<u64>>,
     /// The cursor over the conversation rows.
     index: usize,
     /// The config directory of this run. Attach tabs are given it as `SESYNC_CONFIG_DIR`, since herdr starts a tab
@@ -51,9 +57,18 @@ impl App {
         self.set_settings_config_dir(dir);
     }
 
-    /// The Machines tab's rows, as the view draws them.
+    /// The Machines tab's rows, as the view draws them: the saved (dialable) machines and their
+    /// conversations, then the machines only the team registry knows (an `outbound-only` machine is
+    /// never saved here).
     pub fn machine_rows(&self) -> Vec<Row> {
-        tab::rows(&self.machines_tab.saved, &self.machines_tab.answers)
+        let mut rows = tab::rows(&self.machines_tab.saved, &self.machines_tab.answers);
+        rows.extend(tab::registry_rows(&self.machines_tab.registry, &self.machines_tab.summaries, &self.machines_tab.saved));
+        rows
+    }
+
+    /// Why the team registry could not be read, when it could not.
+    pub fn registry_error(&self) -> Option<&str> {
+        self.machines_tab.registry_error.as_deref()
     }
 
     /// How many machines are saved.
@@ -193,6 +208,20 @@ impl App {
                 }
                 Update::Answer { name, result } => {
                     t.answers.insert(name, result);
+                }
+                Update::Registry(Ok(rows)) => {
+                    t.registry = rows;
+                    t.registry_error = None;
+                }
+                Update::Registry(Err(why)) => {
+                    t.registry.clear();
+                    t.registry_error = Some(why);
+                }
+                Update::Summary { machine, version } => {
+                    match version {
+                        Ok(version) => { t.summaries.insert(machine, version.map(|v| v)); }
+                        Err(_) => { t.summaries.remove(&machine); }
+                    }
                 }
                 Update::Done => t.busy = false,
             }

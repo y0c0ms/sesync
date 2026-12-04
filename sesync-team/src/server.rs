@@ -10,6 +10,10 @@ use axum::{body::Bytes, extract::{DefaultBodyLimit, State}, http::{HeaderMap, St
            response::{IntoResponse, Response}, routing::{get, post}, Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sesync_protocol::error::ErrorCode;
+use sesync_protocol::registry::{AdminMachineRequest, ListRequest, ReachRequest, RegisterRequest};
+use sesync_protocol::summary::{GetRequest, PutRequest};
+use sesync_protocol::PROTOCOL_HEADER;
 use std::sync::{Arc, Mutex};
 
 /// Largest JSON control message (enrol, lease, list). These are a few hundred bytes.
@@ -18,6 +22,9 @@ pub const MAX_CONTROL_BODY: usize = 16 * 1024;
 /// Largest session upload. A long coding session can be several megabytes; this bounds the
 /// memory one request can take while still fitting real sessions.
 pub const MAX_SESSION_BODY: usize = 64 * 1024 * 1024;
+
+/// Largest `/v1/machines/summary/{put,get}` body: a 1 MiB sealed summary travels as base64.
+pub const MAX_SUMMARY_ROUTE_BODY: usize = 2 * 1024 * 1024;
 
 /// The clock. Production passes the system time; tests pass a fixed or stepped time.
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
@@ -420,5 +427,121 @@ pub fn router<S: Store + Send + 'static>(state: Shared<S>) -> Router {
         .route("/record", post(write_record::<S>).layer(DefaultBodyLimit::max(MAX_SESSION_BODY)))
         .route("/record/sealed/read", post(read_sealed::<S>).layer(DefaultBodyLimit::max(MAX_CONTROL_BODY)))
         .route("/record/sealed", post(write_sealed::<S>).layer(DefaultBodyLimit::max(MAX_SESSION_BODY)))
+        // The machine protocol, v1: the registry and the sealed session summary. Nothing here types
+        // a prompt or reads a terminal.
+        .route("/v1/protocol", get(get_protocol::<S>))
+        .route("/v1/machines/register", post(v1_register::<S>).layer(DefaultBodyLimit::max(MAX_CONTROL_BODY)))
+        .route("/v1/machines/list", post(v1_list::<S>).layer(DefaultBodyLimit::max(MAX_CONTROL_BODY)))
+        .route("/v1/machines/reach", post(v1_reach::<S>).layer(DefaultBodyLimit::max(MAX_CONTROL_BODY)))
+        .route("/v1/machines/summary/put", post(v1_summary_put::<S>).layer(DefaultBodyLimit::max(MAX_SUMMARY_ROUTE_BODY)))
+        .route("/v1/machines/summary/get", post(v1_summary_get::<S>).layer(DefaultBodyLimit::max(MAX_CONTROL_BODY)))
+        .route("/v1/admin/machines", post(v1_admin_machines::<S>).layer(DefaultBodyLimit::max(MAX_CONTROL_BODY)))
         .with_state(state)
+}
+
+// --- the machine protocol, v1 ---------------------------------------------------------------
+// Thin handlers over `http::` and the service, like every route above. Each carries its own body
+// limit, answers with the protocol header, and refuses a body it cannot parse with a stable code.
+
+/// The protocol version this release speaks, for `GET /v1/protocol`.
+fn server_version() -> &'static str { env!("CARGO_PKG_VERSION") }
+
+/// A reply with the protocol header set, so a proxy log and a client both see the version.
+fn v1_reply(pair: (u16, Value)) -> Response {
+    let status = StatusCode::from_u16(pair.0).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    (status, [(PROTOCOL_HEADER, "1")], Json(pair.1)).into_response()
+}
+
+/// Set the protocol header on a reply the service already produced, keeping its coded body.
+fn with_protocol_header(mut r: Response) -> Response {
+    r.headers_mut().insert(
+        axum::http::header::HeaderName::from_static("x-sesync-protocol"),
+        axum::http::HeaderValue::from_static("1"));
+    r
+}
+
+/// The refusal for a body this route cannot parse. The body may carry a sealed record, so the
+/// parser's message never reaches the reply.
+fn v1_parse<T: serde::de::DeserializeOwned>(body: &Bytes) -> Result<T, Response> {
+    serde_json::from_slice(body).map_err(|_| {
+        v1_reply(http::refusal(ErrorCode::InvalidRequest, 400, "the request body is not the JSON this route expects"))
+    })
+}
+
+/// A request whose `X-Sesync-Protocol` names a major this service does not speak is refused before
+/// anything else; absent is accepted as the path's version.
+fn v1_protocol(headers: &HeaderMap) -> Result<(), Response> {
+    let value = headers.get(PROTOCOL_HEADER).and_then(|v| v.to_str().ok());
+    http::check_protocol(value).map_err(v1_reply)
+}
+
+async fn get_protocol<S: Store + Send + 'static>() -> Response {
+    v1_reply(http::protocol_info(server_version()))
+}
+
+async fn v1_register<S: Store + Send + 'static>(State(s): State<Shared<S>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(r) = v1_protocol(&headers) { return r; }
+    let req: RegisterRequest = match v1_parse(&body) { Ok(b) => b, Err(r) => return r };
+    let auth = auth_header(&headers);
+    let r = run(s.clone(), move |svc, now| http::register_machine(svc, auth.as_deref(), req, now)).await;
+    let ok = r.status().is_success();
+    if ok {
+        s.metrics.machine_registrations.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    let r = counted(&s, "v1_machines_register", r);
+    with_protocol_header(r)
+}
+
+async fn v1_list<S: Store + Send + 'static>(State(s): State<Shared<S>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(r) = v1_protocol(&headers) { return r; }
+    let req: ListRequest = match v1_parse(&body) { Ok(b) => b, Err(r) => return r };
+    let auth = auth_header(&headers);
+    let r = run(s.clone(), move |svc, now| http::list_machines(svc, auth.as_deref(), req, now)).await;
+    let r = counted(&s, "v1_machines_list", r);
+    with_protocol_header(r)
+}
+
+async fn v1_reach<S: Store + Send + 'static>(State(s): State<Shared<S>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(r) = v1_protocol(&headers) { return r; }
+    let req: ReachRequest = match v1_parse(&body) { Ok(b) => b, Err(r) => return r };
+    let auth = auth_header(&headers);
+    let r = run(s.clone(), move |svc, now| http::set_reach(svc, auth.as_deref(), req, now)).await;
+    let r = counted(&s, "v1_machines_reach", r);
+    with_protocol_header(r)
+}
+
+async fn v1_summary_put<S: Store + Send + 'static>(State(s): State<Shared<S>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(r) = v1_protocol(&headers) { return r; }
+    let req: PutRequest = match v1_parse(&body) { Ok(b) => b, Err(r) => return r };
+    let auth = auth_header(&headers);
+    let r = run(s.clone(), move |svc, now| http::put_summary(svc, auth.as_deref(), req, now)).await;
+    if r.status().is_success() {
+        s.metrics.summary_puts_stored.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    } else {
+        s.metrics.summary_puts_refused.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    let r = counted(&s, "v1_summary_put", r);
+    with_protocol_header(r)
+}
+
+async fn v1_summary_get<S: Store + Send + 'static>(State(s): State<Shared<S>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(r) = v1_protocol(&headers) { return r; }
+    let req: GetRequest = match v1_parse(&body) { Ok(b) => b, Err(r) => return r };
+    let auth = auth_header(&headers);
+    let r = run(s.clone(), move |svc, now| http::get_summary(svc, auth.as_deref(), req, now)).await;
+    let r = counted(&s, "v1_summary_get", r);
+    with_protocol_header(r)
+}
+
+async fn v1_admin_machines<S: Store + Send + 'static>(State(s): State<Shared<S>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(r) = v1_protocol(&headers) { return r; }
+    let auth = auth_header(&headers);
+    if !is_admin(&s, auth.as_deref()) {
+        let refusal = respond(http::refusal(ErrorCode::NotMember, 403, "admin only"));
+        return counted(&s, "v1_admin", with_protocol_header(refusal));
+    }
+    let req: AdminMachineRequest = match v1_parse(&body) { Ok(b) => b, Err(r) => return r };
+    let r = run(s.clone(), move |svc, now| http::admin_machine(svc, req, now)).await;
+    let r = counted(&s, "v1_admin", r);
+    with_protocol_header(r)
 }

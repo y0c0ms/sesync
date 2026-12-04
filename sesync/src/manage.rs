@@ -93,6 +93,14 @@ pub struct TitleCache {
     dirty: bool,
 }
 
+/// The title cache's format. A bump discards the previous run's names, which are read again (the
+/// worker reads every changed or unknown row): a title read by an older rule must not stay on
+/// screen for a file that has not changed since. Bumped to 2 when the journal title rule began
+/// skipping markup, so a row named `<attachment>` by the older rule is read again; to 3 when a
+/// turn that is only a pasted block began naming its session, so a row left "untitled" by the
+/// older rule is read again.
+const TITLE_CACHE_VERSION: u64 = 3;
+
 /// One title read from a conversation, with the stamp the file had when it was read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TitleRead {
@@ -168,7 +176,7 @@ impl TitleCache {
         let mut cache = TitleCache::default();
         let Ok(text) = std::fs::read_to_string(path) else { return cache };
         let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return cache };
-        if v.get("version").and_then(serde_json::Value::as_u64) != Some(1) {
+        if v.get("version").and_then(serde_json::Value::as_u64) != Some(TITLE_CACHE_VERSION) {
             return cache;
         }
         for (key, e) in v.get("titles").and_then(serde_json::Value::as_object).into_iter().flatten() {
@@ -188,7 +196,7 @@ impl TitleCache {
         let titles: serde_json::Map<String, serde_json::Value> = self.entries.iter()
             .map(|(k, (len, ns, title))| (k.clone(), serde_json::json!({"len": len, "ns": ns.to_string(), "title": title})))
             .collect();
-        let body = serde_json::json!({"version": 1, "titles": titles});
+        let body = serde_json::json!({"version": TITLE_CACHE_VERSION, "titles": titles});
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }

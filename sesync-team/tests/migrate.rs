@@ -40,3 +40,53 @@ fn migrate_never_drops_existing_data() {
     let reread = PgStore::connect(&schema_url(&url, "t_migrate_keep"), [4u8; 32]).unwrap();
     assert!(Service::new(reread).space_secret("team-keep").is_some(), "the space survives migrate");
 }
+
+/// The versioned runner records what it applied, so a restart is cheap and a rollback is refused.
+#[test]
+fn migrate_from_empty_creates_the_whole_schema() {
+    let Some(url) = std::env::var("TEAM_TEST_PG").ok() else { return };
+    fresh_schema(&url, "t_migrate_versioned");
+    let store = PgStore::connect(&schema_url(&url, "t_migrate_versioned"), [7u8; 32]).unwrap();
+    store.migrate().expect("migrate");
+    assert_eq!(store.schema_version(), Some(PgStore::SCHEMA_VERSION));
+    // The new tables exist and the service can write them.
+    let mut s = Service::new(store);
+    s.create_space("team-m", &["alice"]).unwrap();
+    assert!(s.machine("team-m", "box-1").is_none(), "an empty registry reads, it does not fail");
+}
+
+#[test]
+fn migrate_from_the_previous_version_is_idempotent() {
+    let Some(url) = std::env::var("TEAM_TEST_PG").ok() else { return };
+    fresh_schema(&url, "t_migrate_prev");
+    let store_url = schema_url(&url, "t_migrate_prev");
+    {
+        let store = PgStore::connect(&store_url, [8u8; 32]).unwrap();
+        store.migrate().unwrap();
+    }
+    {
+        let mut s = Service::new(PgStore::connect(&store_url, [8u8; 32]).unwrap());
+        s.create_space("team-prev", &["alice"]).unwrap();
+    }
+    // Put the database back at version 1: the registry tables and their record are gone.
+    let mut c = postgres::Client::connect(&store_url, postgres::NoTls).unwrap();
+    c.batch_execute("DROP TABLE machines, summaries; DELETE FROM schema_migrations WHERE version = 2;").unwrap();
+    let store = PgStore::connect(&store_url, [8u8; 32]).unwrap();
+    assert_eq!(store.schema_version(), Some(1));
+    store.migrate().expect("the pending step runs");
+    assert_eq!(store.schema_version(), Some(PgStore::SCHEMA_VERSION));
+    assert!(Service::new(store).space_secret("team-prev").is_some(), "no data was lost");
+}
+
+#[test]
+fn migrate_refuses_a_newer_schema() {
+    let Some(url) = std::env::var("TEAM_TEST_PG").ok() else { return };
+    fresh_schema(&url, "t_migrate_newer");
+    let store_url = schema_url(&url, "t_migrate_newer");
+    let store = PgStore::connect(&store_url, [9u8; 32]).unwrap();
+    store.migrate().unwrap();
+    let mut c = postgres::Client::connect(&store_url, postgres::NoTls).unwrap();
+    c.execute("INSERT INTO schema_migrations (version, applied_at, name) VALUES (99, 0, 'from-the-future')", &[]).unwrap();
+    let err = store.migrate().unwrap_err();
+    assert!(err.contains("newer") && err.contains("99"), "the refusal names both versions: {err}");
+}

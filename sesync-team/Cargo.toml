@@ -15,12 +15,16 @@ chacha20poly1305 = "0.11"
 rand = "0.8"
 ring = "0.17"
 crypto_box = { version = "0.9", features = ["seal"] }
+# The machine protocol's wire types, shared with the `sesync` client so the two sides cannot drift.
+sesync-protocol = { path = "../sesync-protocol", version = "0.1.0" }
 sha1 = "0.10"
 postgres = "0.19"
 axum = "0.7"
 tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "net", "time", "signal"] }
 
 [dev-dependencies]
+# A test builds the base64 wire members by hand.
+base64 = "0.22"
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 proptest = "1"

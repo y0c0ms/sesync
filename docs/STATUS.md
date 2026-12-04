@@ -4,7 +4,7 @@ Snapshot, not truth. When this file disagrees with the code or the tests, the co
 tests win, and you fix this file. Update it at the end of every work session. The history of
 earlier sessions is in `git log`.
 
-## State on 2026-11-08 (first public release, v0.1.0)
+## State on 2026-12-04 (machine registry, Phase 1; branch `sesync/machine-registry`, merged with the v0.1.0 release line)
 
 ### What works
 
@@ -16,25 +16,129 @@ earlier sessions is in `git log`.
 | Teams | Sealed records on a team server (`sesync-team`, Postgres); join by 6-digit code, admin approval by fingerprint, revoke, leave. A behind copy is caught up by "take theirs" without writing a fork. |
 | Phone bridge | `sesync bridge serve` speaks the Agent Hub app's (Orca-based) protocol: conversation list, transcripts, live terminal, prompts, approvals, images, file transfer, dictation (optional whisper server), ntfy push (optional), plan usage. Settings in `<bridge dir>/settings.json`. |
 | Machines | `sesync machine add/list/attach/prompt/read/send/get/endpoint/remove`: one machine drives another's conversations through its bridge, once the phone (or a manual pairing) grants it. |
+| **Machine registry (new, Phase 1)** | `sesync bridge serve` registers this machine with the team service (`/v1/machines/register`), reports `reach` (first non-loopback inbound connection, or `sesync bridge reach` as the operator), and pushes a sealed, signed session summary when its sessions change (`/v1/machines/summary/put`). `sesync machine list` and the TUI Machines tab read `/v1/machines/list` and the summary version: an `outbound-only` machine a viewer cannot dial is listed with its last-seen and "no summary yet" or its version. No route can type, attach or deliver anything. |
+| Service schema | A versioned migration runner (`schema_migrations`, `PgStore::migrate`) that applies steps in order and refuses a database newer than the binary; new `machines` and `summaries` tables. |
+| Wire contract | New crate `sesync-protocol` (serde only) shared by service and client; `/v1/protocol` declares `features: ["registry","summary"]`; coded errors (`bad_reach`, `bad_key`, `stale_summary`, `no_summary`, …). Documented in `docs/PROTOCOL.md`. |
+| **Windows UI fixes (2026-12-04)** | A session whose first turn pasted a block is no longer titled `<attachment>`: the shared journal title rule skips markup, and everything inside a markup block, and refuses a name record that is only markup (`<attachment>`), so the title comes from the first line someone typed. A turn that is **only** a pasted block (a handoff pasted through omp's large-paste menu, nothing typed outside it) is named after the block's first non-empty line, with a leading markdown heading marker dropped, so a row that showed "untitled" gets a name; only an empty block stays "untitled". Store roots are joined from whole components, so the preview's File line shows native separators (`…\.omp\agent\sessions\…` instead of `…\.omp/agent/sessions\…`) on Windows; the same one-line fix covers the Pi, spidair and OpenCode defaults and the state directory. |
 
-### Tests (2026-11-08, Linux)
+### Tests (2026-12-04, Linux, sandboxed HOME, `TMPDIR=/tmp`)
 
-- `sh build-test.sh`: 1504 passed, 0 failed, 2 ignored.
-- Live team acceptance suite (`TEAM_REQUIRE_PG=1`, real Postgres and team-server): 1174 passed, 0 failed.
-- CI (`.github/workflows/ci.yml`) builds and tests Linux, macOS and Windows on pushes to `main` and on pull requests.
+- `sh build-test.sh`: 1610 passed, 0 failed, 2 ignored.
+- Live team suite (`TEAM_REQUIRE_PG=1`, real Postgres and a real `team-server` binary): 1231 passed, 0 failed, 2 ignored.
+- Windows cross-build after the merge: `cargo build --release --target x86_64-pc-windows-gnu --bins`
+  succeeds (`sha256 b4697f85fe598d80f8501a5d47520e88eb9b4967e90799c1e11a9bb5b6363f6c`).
+- `cargo audit --deny warnings` and `cargo deny check` are clean on all five lock files. Getting
+there meant: the yanked `pin-project-lite` 0.2.18 and `sha2` 0.11.2 bumped to 0.2.19 and 0.11.3; the
+unmaintained `rustls-pemfile` gone, because `ureq`'s `native-certs` feature (which reads the store
+through it) is replaced by `http_agent`, the same platform store through `rustls-native-certs` 0.8;
+and RUSTSEC-2026-0620 (`curve25519-dalek` 4.1.3, pinned by `crypto_box` 0.9) accepted with its
+reason in `deny.toml` and `sesync/.cargo/audit.toml` / `sesync-team/.cargo/audit.toml`, tracked in
+[#68](https://github.com/y0c0ms/sesync/issues/68) — everything here is x-only multiplication, which
+the advisory excludes, and its AVX-512 backend is nightly-only, while these crates build on stable.
+`sesync`'s own X25519 multiplication moved to `curve25519-dalek` 5.1, past the patch.
+- An idle `sesync bridge serve` measures 18712 kB resident (budget in `tests/bridge_resources.rs` now
+  24 MB: 18428 kB locally and 20768 kB on the GitHub runner crossed the old 20 MB line, which the
+  registry client and rustls for `wss://` machines account for as code pages, not idle work).
+- The merge with the v0.1.0 release line kept the release line's security bumps (rusqlite 0.43,
+  zip 9, `url`, `rustix`) and its macOS `SO_RCVTIMEO` fix, and the branch's `sesync-protocol`
+  crate; the tree was reviewed for a public release (no homelab addresses, hostnames, tokens or
+  operator paths: grep plus gitleaks, whose only hits are test fixtures and lock checksums).
+- Since the last snapshot (the pasted-block title fallback): `sesync/tests/titles.rs` gains
+  `a_turn_that_is_only_a_wrapped_block_is_named_by_the_blocks_first_line` (the session seen on
+  Windows: an `<attachment>` block holding a `# Handoff: …` heading, nothing typed outside it),
+  `an_empty_wrapped_block_leaves_the_session_unnamed` and
+  `the_block_line_is_used_only_when_nothing_was_typed_outside_it`;
+  `sesync/tests/title_worker.rs` gains `a_row_left_untitled_by_the_older_block_rule_is_read_again`
+  (the title cache is format version 3, so a row the older rule left "untitled" is read again).
+- The two Windows UI fixes before this one: `sesync/tests/titles.rs` gains four cases
+  shaped like a real omp journal (a wrapped paste with the operator's question under it; a turn
+  that is only the block; the next turn supplying the name; a name record holding the marker),
+  `sesync/src/harness/mod.rs` gains `every_store_root_is_joined_from_whole_components`, and
+  `sesync/tests/title_worker.rs` gains `a_cache_written_by_an_older_rule_is_discarded_and_its_files_read_again`
+  (format version 2, so a name read by the older rule is read again rather than shown).
+- New: `sesync-protocol` unit tests; `sesync-team/tests/{registry,summary,migrate,v1_http}.rs`
+  (rules, coded routes, admin route, migration runner against real Postgres); `sesync` tests
+  `machine_registry.rs` (fake HTTP: header, retry, protocol, `bridge reach`), `registry_e2e.rs`
+  (real router, two devices, one outbound-only machine, sealed summary opened by a viewer),
+  `doc_examples.rs` (the docs' JSON decodes and the README config loads strictly),
+  `registry_restart_live.rs` (kill and restart the real `team-server` on a throwaway Postgres
+  schema: the stored summary survives, an old version is refused, an unchanged restart re-pushes
+  nothing), and unit tests for settings, the summary fingerprint, the pusher's debounce/dirty retry
+  and the reach tracker.
+- Windows cross-build: `cargo build --release --target x86_64-pc-windows-gnu --bins` in `sesync/`
+  succeeds (`target/x86_64-pc-windows-gnu/release/sesync.exe`); the 2026-12-04 UI builds are
+  `sha256 be117f4f4d6849e203294fbb36f6e25c052a7c0576999b6e521dacbe80d2f27e` (the markup and path
+  fixes) and `sha256 2920274e288f4f02364005b7b07115c829cf7dc48c1bcc6071cba3f39214c568` (the
+  pasted-block title fallback), both copied by hand to the Windows machine.
+- CI (`.github/workflows/ci.yml`) builds and tests Linux and macOS on pushes to `main` and on pull
+  requests, runs the team server against a real Postgres, and builds plus smoke tests Windows;
+  `audit.yml` runs `cargo audit`.
 
 ### Published
 
-- GitHub release `v0.1.0`: Linux x64 (built in a Debian 12 container, glibc 2.36 or newer, smoke-tested on Ubuntu 24.04) and Windows x64 (cargo-xwin, smoke-tested under Wine) archives with `SHA256SUMS`, packaged the way `release.yml` does. No macOS archive: GitHub Actions does not run for this repository at the moment, so `release.yml`, `ci.yml` and `pages.yml` have not run on GitHub.
-- Project page `https://y0c0ms.github.io/sesync/`: served from the `gh-pages` branch (a build of `site/`) until Actions runs; then switch Pages to "GitHub Actions" and `pages.yml` deploys it.
+- GitHub release `v0.1.0`: Linux x64 (built in a Debian 12 container, glibc 2.36 or newer,
+  smoke-tested on Ubuntu 24.04) and Windows x64 (cargo-xwin, smoke-tested under Wine) archives with
+  `SHA256SUMS`, packaged the way `release.yml` does. No macOS archive: at the time of the release
+  GitHub Actions was not running for this repository, so `release.yml`, `ci.yml` and `pages.yml`
+  were driven by hand.
+- Project page `https://y0c0ms.github.io/sesync/`: served from the `gh-pages` branch (a build of
+  `site/`) until Actions runs; then switch Pages to "GitHub Actions" and `pages.yml` deploys it.
 - The GIFs are recorded by `site/demo` (see `make-demo.sh`'s header).
 
 ### Not verified
 
-- Windows and macOS outside CI: the login-start paths, attach in Windows Terminal, and machine prompts from a Windows host.
-- A real phone for the newest bridge methods (machine prompts are exercised through the bridge protocol in `tests/bridge.rs` with a sandboxed herdr and omp on a fake model).
-- Real Claude, OpenCode or agy resumes of a context-fitted copy (no real CLI runs in the suite).
+- Windows and macOS outside CI: the login-start paths, attach in Windows Terminal, and machine
+  prompts/registry pushes from a Windows host.
+- A real phone for the newest bridge methods; real Claude, OpenCode or agy resumes.
+- A deployed service behind a reverse proxy: WebSocket passthrough is a Phase 3 concern, and the
+  TLS cost of one fresh connection per check through an inspecting proxy is unmeasured.
+- The Phase 1 end-to-end summary test runs the real router in-process over a real socket (the
+  repository's pattern); the `TEAM_SERVER_BIN` lifecycle tests cover the same routes through the
+  real binary, but no test deploys the container.
+- The Windows path guard (`every_store_root_is_joined_from_whole_components`) only separates the two
+  spellings where '\' is the separator, and the `sesync` lib test target does not build for
+  `x86_64-pc-windows-gnu` (unix-only test code elsewhere in `src/bridge`), so it runs on
+  Linux/macOS CI and its Windows verdict was checked by hand under wine.
+- The two Windows UI fixes before the pasted-block fallback were confirmed from a Windows
+  screenshot and the build; no session was re-read on Windows after them (that needs a harness
+  store on that machine). The pasted-block fallback is held to a journal shaped like a real omp
+  session (an `<attachment>` block holding a `# Handoff: …` heading) as a test fixture; the Windows
+  verdict on a real store is still to be taken.
 
-### Open decisions
+### Next action
 
+Open the pull request from `sesync/machine-registry` into `main` (the branch now carries the v0.1.0
+release line), merge it with a merge commit once CI is green, and push the branch to the private
+remote too. Still to be confirmed on a real Windows machine: copy the build carrying the
+pasted-block fallback (sha256
+`2920274e288f4f02364005b7b07115c829cf7dc48c1bcc6071cba3f39214c568`), start it once, and check that
+the handoff-only session is listed by its heading instead of "untitled".
+
+### Not in this phase (design phases 2–5)
+
+Mail, prompts, checks, tickets, presence, the temporary socket and `sesync.mux.v1`, notification
+sinks, `mailbox.key`/`kem_pub`, machine revocation (`501 feature_disabled`), the phone app. The
+summary is the only thing a machine publishes, and it is sealed with the existing `SR2` format.
+
+### Deliberate deviations from the design
+
+- `SESYNC_CA_FILE` is **refused** with a message naming the variable instead of installing a custom
+  root: this release uses the operating system's certificate store (`http_agent`, through
+  `rustls-native-certs`), and a second TLS configuration is not shipped. Silently ignoring the
+  variable would be worse.
+- The client's retry waits are fixed (200/500/1000/1800 ms), not full-jitter: deterministic attempt
+  counts are what the test asserts. Jitter arrives with the check loop (Phase 2), where many
+  machines share one service.
+- `machine.catalogRefreshMs` drives the summary pusher; the notification watcher keeps its own
+  `CATALOG_REFRESH` (5 s), because it is about herdr events, not summary freshness.
+- `sesync bridge serve` registers at startup once; a refused registration logs and leaves local
+  clients working. A later re-registration on a feature change is Phase 2.
+
+### Open decisions (from the design, §13)
+
+- The default check interval and whether an automatic `reach` flip is wanted at all (Phase 1 keeps
+  one non-loopback connection as the proof, and `operator` sticky).
+- Whether the permanent `link` should exist; whether a per-machine viewer deny list is wanted.
+- The summary's classical data-key wrap as the package's stated posture.
+- Publishing `sesync-protocol` to crates.io, and a config `version` bump for every new key.
 - An agy lock hook, once agy exposes turn events.

@@ -399,4 +399,28 @@ mod tests {
             assert!(get(h.id()).is_some());
         }
     }
+
+    /// A store root is built by joining whole components, never from a literal that carries a
+    /// separator (`home.join(".omp/agent")`). Such a literal keeps its '/', so Windows shows a
+    /// mixed path (`C:\Users\u\.omp/agent/sessions\-proj\…jsonl`) in the preview's File line,
+    /// which the TUI prints verbatim. The text of a joined path has exactly as many
+    /// separator-separated pieces as it has components; a literal has fewer pieces than
+    /// components where '\\' is the separator. On Linux the two spellings are one and the same
+    /// path, so this check bites on the Windows build.
+    #[test]
+    fn every_store_root_is_joined_from_whole_components() {
+        let home = Path::new("sesync-home");
+        for h in ALL {
+            let root = h.locate(home).root;
+            if !root.starts_with(home) {
+                continue; // a variable this machine set is the user's own path to answer for
+            }
+            let text = root.to_string_lossy();
+            let pieces = text.split(std::path::MAIN_SEPARATOR).filter(|p| !p.is_empty()).count();
+            let parts = root.components()
+                .filter(|c| matches!(c, std::path::Component::Normal(_)))
+                .count();
+            assert_eq!(pieces, parts, "{}: {:?} joins a literal with a separator in it", h.id(), root);
+        }
+    }
 }

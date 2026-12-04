@@ -16,7 +16,7 @@ impl Harness for Pi {
         "π"
     }
     fn locate(&self, home: &Path) -> Location {
-        Location { root: super::env_path("PI_AGENT_DIR", home.join(".pi/agent")), cli: None }
+        Location { root: super::env_path("PI_AGENT_DIR", home.join(".pi").join("agent")), cli: None }
     }
     fn present(&self, loc: &Location) -> bool {
         loc.root.is_dir()

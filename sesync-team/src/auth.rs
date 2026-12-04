@@ -67,6 +67,26 @@ pub fn check_token(key: &[u8; 32], token: &str, machine: &str, now: u64) -> Resu
     Ok(parts[0].to_string())
 }
 
+/// Check a token's signature and expiry without the caller naming its machine, and return the
+/// member and machine it was issued to. A viewer route that reads another machine's data has no
+/// machine of its own in the request, so it must learn the token's machine here and then require
+/// that machine's device to be listed.
+pub fn check_token_any(key: &[u8; 32], token: &str, now: u64) -> Result<(String, String), AuthError> {
+    let parts: Vec<&str> = token.split('|').collect();
+    if parts.len() != 4 {
+        return Err(AuthError::Malformed);
+    }
+    let body = format!("{}|{}|{}", parts[0], parts[1], parts[2]);
+    if sign(key, &body) != parts[3] {
+        return Err(AuthError::BadSignature);
+    }
+    let expires: u64 = parts[2].parse().map_err(|_| AuthError::Malformed)?;
+    if now >= expires {
+        return Err(AuthError::Expired);
+    }
+    Ok((parts[0].to_string(), parts[1].to_string()))
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum AuthError {
     Malformed,

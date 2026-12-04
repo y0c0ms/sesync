@@ -116,6 +116,42 @@ fn an_unreadable_saved_cache_is_an_empty_one() {
 }
 
 #[test]
+fn a_cache_written_by_an_older_rule_is_discarded_and_its_files_read_again() {
+    // The rule that names a journal changed (markup is skipped), so `<attachment>` from an older
+    // run must not stay on a row whose file has not changed since.
+    let sb = sandbox("older-rule");
+    let (roots, keys) = sessions(&sb, &["From the file"]);
+    let saved = sb.join("titles.json");
+    let len = fs::metadata(&keys[0]).unwrap().len();
+    let mut titles_by_key = serde_json::Map::new();
+    titles_by_key.insert(keys[0].clone(), serde_json::json!({"len": len, "ns": "1", "title": "<attachment>"}));
+    let body = serde_json::json!({"version": 1, "titles": serde_json::Value::Object(titles_by_key)});
+    fs::write(&saved, serde_json::to_vec(&body).unwrap()).unwrap();
+    let mut a = deferred(&sb, roots, State::default(), TitleCache::load(&saved));
+    assert_eq!(titles(&a), vec!["untitled"], "the stale name is gone, not shown");
+    assert_eq!(a.take_title_requests().len(), 1, "the file is read again");
+    let _ = fs::remove_dir_all(&sb);
+}
+
+#[test]
+fn a_row_left_untitled_by_the_older_block_rule_is_read_again() {
+    // The rule changed again (a turn that is only a pasted block now names its session), so the
+    // "untitled" a previous run of format 2 wrote for such a session must be read again too.
+    let sb = sandbox("older-block-rule");
+    let (roots, keys) = sessions(&sb, &["From the file"]);
+    let saved = sb.join("titles.json");
+    let len = fs::metadata(&keys[0]).unwrap().len();
+    let mut titles_by_key = serde_json::Map::new();
+    titles_by_key.insert(keys[0].clone(), serde_json::json!({"len": len, "ns": "1", "title": "untitled"}));
+    let body = serde_json::json!({"version": 2, "titles": serde_json::Value::Object(titles_by_key)});
+    fs::write(&saved, serde_json::to_vec(&body).unwrap()).unwrap();
+    let mut a = deferred(&sb, roots, State::default(), TitleCache::load(&saved));
+    assert_eq!(titles(&a), vec!["untitled"], "nothing is shown until the read comes back");
+    assert_eq!(a.take_title_requests().len(), 1, "the row is read again, not kept as it was");
+    let _ = fs::remove_dir_all(&sb);
+}
+
+#[test]
 fn the_worker_reads_what_it_is_asked_for() {
     let sb = sandbox("worker");
     let (_, keys) = sessions(&sb, &["Alpha", "Beta"]);

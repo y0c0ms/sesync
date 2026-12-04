@@ -69,6 +69,7 @@ pub fn accept(params: &Value, ctx: &Ctx) -> Result<Value, Failure> {
         grant_device_id: Some(text_param(params, "grantDeviceId")?),
         // A local override set on this machine is kept by `store::put`; the phone does not know it.
         local_endpoint: None,
+        reach: None,
     };
     store::put(&ctx.machines, machine.clone()).map_err(|m| ("unavailable", m))?;
     let saved = store::load(&ctx.machines).map_err(unavailable)?.into_iter().find(|m| m.name == name).unwrap_or(machine);

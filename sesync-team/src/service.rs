@@ -4,6 +4,8 @@
 
 use crate::backup::{BackupPolicy, Retention};
 use crate::lease::{Lease, LeaseError, LeaseTable};
+use crate::registry::{self, MachineRecord, MachineRegistration, MAX_SUMMARY_BYTES};
+use sesync_protocol::registry::{Reach, ReachSource};
 use crate::spaces::{Space, SpaceError};
 use crate::totp::{JoinError, JoinGate, MemberAttempts};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -27,6 +29,18 @@ pub enum ServiceError {
     Removed,
     /// Too many open join requests; the message says which limit.
     Limit(String),
+    /// A machine published a key that is not the device key the registry expects.
+    BadKey(String),
+    /// A `reach` value the registry cannot accept, such as `two-way` with no address.
+    BadReach(String),
+    /// A route named a machine this space has no registry row for.
+    NoSuchMachine(String),
+    /// A machine has not pushed a summary yet.
+    NoSummary(String),
+    /// A summary version did not move: `got` is at or below the stored `have`.
+    StaleSummary { have: u64, got: u64 },
+    /// A sealed summary or envelope above the size the registry accepts.
+    TooLarge(String),
 }
 
 /// A join waiting for the admin: a device that proved the team code with a key the signed list
@@ -150,6 +164,16 @@ pub trait Store {
     fn is_tombstoned(&self, space: &str, entry: &[u8]) -> bool;
     fn save_tombstone(&mut self, space: &str, entry: &[u8]);
     fn remove_tombstone(&mut self, space: &str, entry: &[u8]);
+    /// The registry row for one machine, if it registered.
+    fn load_machine(&self, space: &str, machine: &str) -> Option<MachineRecord>;
+    fn save_machine(&mut self, machine: &MachineRecord);
+    /// Every registry row of a space, sorted by machine id.
+    fn machines(&self, space: &str) -> Vec<MachineRecord>;
+    fn remove_machine(&mut self, space: &str, machine: &str);
+    /// Store a machine's sealed summary at `version`, replacing any older one.
+    fn put_summary(&mut self, space: &str, machine: &str, version: u64, sealed: &[u8], updated: u64);
+    /// The stored summary's version and sealed bytes.
+    fn summary(&self, space: &str, machine: &str) -> Option<(u64, Vec<u8>)>;
 }
 
 #[derive(Default)]
@@ -165,6 +189,8 @@ pub struct MemoryStore {
     devices: HashMap<(String, String), Vec<u8>>,
     requests: HashMap<(String, String), JoinRequest>,
     tombstones: HashSet<(String, Vec<u8>)>,
+    machines: HashMap<(String, String), MachineRecord>,
+    summaries: HashMap<(String, String), (u64, Vec<u8>)>,
 }
 
 impl Store for MemoryStore {
@@ -253,6 +279,31 @@ impl Store for MemoryStore {
     }
     fn save_backup(&mut self, space: &str, policy: BackupPolicy) {
         self.backups.insert(space.to_string(), policy);
+    }
+    fn load_machine(&self, space: &str, machine: &str) -> Option<MachineRecord> {
+        self.machines.get(&(space.to_string(), machine.to_string())).cloned()
+    }
+    fn save_machine(&mut self, machine: &MachineRecord) {
+        self.machines.insert((machine.space.clone(), machine.machine.clone()), machine.clone());
+    }
+    fn machines(&self, space: &str) -> Vec<MachineRecord> {
+        let mut out: Vec<MachineRecord> = self.machines.iter()
+            .filter(|((s, _), _)| s == space)
+            .map(|(_, m)| m.clone())
+            .collect();
+        out.sort_by(|a, b| a.machine.cmp(&b.machine));
+        out
+    }
+    fn remove_machine(&mut self, space: &str, machine: &str) {
+        self.machines.remove(&(space.to_string(), machine.to_string()));
+        self.summaries.remove(&(space.to_string(), machine.to_string()));
+    }
+    fn put_summary(&mut self, space: &str, machine: &str, version: u64, sealed: &[u8], updated: u64) {
+        let _ = updated;
+        self.summaries.insert((space.to_string(), machine.to_string()), (version, sealed.to_vec()));
+    }
+    fn summary(&self, space: &str, machine: &str) -> Option<(u64, Vec<u8>)> {
+        self.summaries.get(&(space.to_string(), machine.to_string())).cloned()
     }
 }
 
@@ -523,6 +574,18 @@ impl<S: Store> Service<S> {
         let member = crate::auth::check_token(&key, token, machine, now)
             .map_err(|e| ServiceError::Auth(format!("{e:?}")))?;
         self.device_listed(space, machine)?;
+        Ok(member)
+    }
+
+    /// Check a token without the request naming its machine, and return the member it was issued
+    /// to. Used by viewer routes that read another machine's data (`/v1/machines/list`, a summary):
+    /// the token's own machine must still be a listed device.
+    pub fn authenticate_any(&self, space: &str, token: &str, now: u64) -> Result<String, ServiceError> {
+        self.check_store()?;
+        let key = self.store.load_token_key(space).ok_or_else(|| ServiceError::NoSpace(space.into()))?;
+        let (member, machine) = crate::auth::check_token_any(&key, token, now)
+            .map_err(|e| ServiceError::Auth(format!("{e:?}")))?;
+        self.device_listed(space, &machine)?;
         Ok(member)
     }
 
@@ -828,6 +891,142 @@ impl<S: Store> Service<S> {
         self.store.load_space(space).ok_or_else(|| ServiceError::NoSpace(space.into()))?;
         self.store.save_backup(space, policy);
         Ok(())
+    }
+
+    // --- the machine registry (Phase 1: registration, reach, listing, the session summary) ---
+
+    /// Register or update one machine. The published box key must be the device key the machine
+    /// joined with (bytes 32..64 of its `devices` entry), so a machine cannot register under a key
+    /// it does not hold. A row the operator pinned keeps its value: the machine's own report learns
+    /// it lost the argument (it gets the unchanged row back).
+    ///
+    /// Returns the stored row and whether this call created it.
+    pub fn register_machine(&mut self, reg: MachineRegistration, now: u64)
+        -> Result<(MachineRecord, bool), ServiceError>
+    {
+        self.check_store()?;
+        self.store.load_space(&reg.space).ok_or_else(|| ServiceError::NoSpace(reg.space.clone()))?;
+        registry::check_machine_id(&reg.machine)?;
+        let entry = self.store.load_device(&reg.space, &reg.machine)
+            .ok_or_else(|| ServiceError::NotMember(reg.machine.clone()))?;
+        if entry.len() != 64 {
+            return Err(ServiceError::BadKey("the device entry is not a signing key and a box key".into()));
+        }
+        if reg.box_pub.len() != 32 || reg.box_pub.as_slice() != &entry[32..64] {
+            return Err(ServiceError::BadKey(
+                "the published box_pub is not this machine's device box key".into()));
+        }
+        registry::check_reach(reg.reach, &reg.direct_endpoint)?;
+        if reg.reach_source == ReachSource::Inbound && reg.reach != Reach::TwoWay {
+            return Err(ServiceError::BadReach("an inbound connection makes a machine two-way, not outbound-only".into()));
+        }
+        let capabilities = registry::normalize_capabilities(&reg.capabilities)?;
+        let existing = self.store.load_machine(&reg.space, &reg.machine);
+        if let Some(old) = &existing {
+            if old.reach_source == ReachSource::Operator && reg.reach_source != ReachSource::Operator {
+                return Ok((old.clone(), false));
+            }
+        }
+        let (created, revision, created_at) = match &existing {
+            Some(old) => (false, old.revision + 1, old.created),
+            None => (true, 1, now),
+        };
+        let record = MachineRecord {
+            space: reg.space,
+            machine: reg.machine,
+            name: reg.name.trim().to_string(),
+            reach: reg.reach,
+            reach_source: reg.reach_source,
+            platform: reg.platform.trim().to_string(),
+            capabilities,
+            direct_endpoint: reg.direct_endpoint.trim().to_string(),
+            box_pub: reg.box_pub,
+            inbound_at: reg.inbound_at,
+            last_seen: now,
+            revision,
+            created: created_at,
+            updated: now,
+        };
+        self.store.save_machine(&record);
+        Ok((record, created))
+    }
+
+    /// Every registered machine of a space, sorted by machine id. Any member may read the list: the
+    /// rows carry the keys a viewer seals to, and nothing about a session.
+    pub fn machines(&self, space: &str, who: &str) -> Result<Vec<MachineRecord>, ServiceError> {
+        self.check_store()?;
+        self.member(space, who)?;
+        Ok(self.store.machines(space))
+    }
+
+    /// One registry row, without a membership check. The service's own routes and tests use it.
+    pub fn machine(&self, space: &str, machine: &str) -> Option<MachineRecord> {
+        self.store.load_machine(space, machine)
+    }
+
+    /// Set a machine's `reach`. `source` is `inbound` when the bridge accepted its first non-loopback
+    /// connection, or `operator` when a person set it. An operator value is sticky: a later `inbound`
+    /// report answers with the unchanged row instead of flipping it.
+    pub fn set_reach(&mut self, space: &str, machine: &str, reach: Reach, direct_endpoint: &str,
+                     source: ReachSource, now: u64) -> Result<MachineRecord, ServiceError>
+    {
+        self.check_store()?;
+        self.store.load_space(space).ok_or_else(|| ServiceError::NoSpace(space.into()))?;
+        registry::check_machine_id(machine)?;
+        registry::check_reach(reach, direct_endpoint)?;
+        if source == ReachSource::Inbound && reach != Reach::TwoWay {
+            return Err(ServiceError::BadReach("an inbound connection makes a machine two-way, not outbound-only".into()));
+        }
+        let mut row = self.store.load_machine(space, machine)
+            .ok_or_else(|| ServiceError::NoSuchMachine(machine.to_string()))?;
+        if row.reach_source == ReachSource::Operator && source != ReachSource::Operator {
+            return Ok(row);
+        }
+        row.reach = reach;
+        row.reach_source = source;
+        row.direct_endpoint = direct_endpoint.trim().to_string();
+        row.revision += 1;
+        row.updated = now;
+        self.store.save_machine(&row);
+        Ok(row)
+    }
+
+    /// Store a machine's sealed session summary. The version must move forward, so a replay or a
+    /// skewed clock can never roll a viewer back to an older list. The service stores bytes it cannot
+    /// open and records the machine as seen.
+    pub fn put_summary(&mut self, space: &str, machine: &str, version: u64, sealed: &[u8], now: u64)
+        -> Result<u64, ServiceError>
+    {
+        self.check_store()?;
+        self.store.load_space(space).ok_or_else(|| ServiceError::NoSpace(space.into()))?;
+        let mut row = self.store.load_machine(space, machine)
+            .ok_or_else(|| ServiceError::NotMember(machine.to_string()))?;
+        if sealed.len() > MAX_SUMMARY_BYTES {
+            return Err(ServiceError::TooLarge(format!("a summary is at most {MAX_SUMMARY_BYTES} bytes")));
+        }
+        if let Some((have, _)) = self.store.summary(space, machine) {
+            if version <= have {
+                return Err(ServiceError::StaleSummary { have, got: version });
+            }
+        }
+        self.store.put_summary(space, machine, version, sealed, now);
+        row.last_seen = now;
+        row.updated = now;
+        self.store.save_machine(&row);
+        Ok(version)
+    }
+
+    /// A machine's stored summary, for any member of the space. The bytes are sealed and signed;
+    /// the caller verifies them against the team's trust root before it reads anything.
+    pub fn summary(&self, space: &str, machine: &str, who: &str) -> Result<(u64, Vec<u8>), ServiceError> {
+        self.check_store()?;
+        self.member(space, who)?;
+        self.store.load_space(space).ok_or_else(|| ServiceError::NoSpace(space.into()))?;
+        if self.store.load_machine(space, machine).is_none() {
+            return Err(ServiceError::NoSuchMachine(machine.to_string()));
+        }
+        self.store.summary(space, machine)
+            .ok_or_else(|| ServiceError::NoSummary(machine.to_string()))
     }
 }
 

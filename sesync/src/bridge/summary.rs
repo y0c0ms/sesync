@@ -1,0 +1,145 @@
+//! The session summary a machine publishes: which sessions it offers, their titles, where they
+//! are filed, and how their pane stands, as one short record. It is sealed and signed before it
+//! leaves the machine (`sealed::seal_for_devices`), so the service stores bytes it cannot open.
+//!
+//! The fingerprint is what the pusher compares: the same catalog and pane state give the same
+//! fingerprint, so an unchanged machine pushes nothing. The JSON inside the sealed record is
+//! internal (the design's §3.7): a viewer reads it through the client library, not as a wire format.
+
+use super::catalog::{Catalog, Conversation};
+use super::terminals::{self, Running};
+use sesync_protocol::registry::Reach;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+/// One summary, as the machine built it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Summary {
+    /// This machine's registry id.
+    pub machine: String,
+    /// What the machine reports its reach to be.
+    pub reach: Reach,
+    /// When the machine built it, seconds since the epoch.
+    pub at: u64,
+    /// Sorted by `id`, so two builds of one state are byte-equal.
+    pub sessions: Vec<SessionRow>,
+}
+
+/// One session in the summary: everything a viewer needs to draw a row and decide to attach.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionRow {
+    /// The conversation's worktree id, the same id the bridge's `worktree.ps` rows carry.
+    pub id: String,
+    pub title: String,
+    pub harness: String,
+    /// The first open pane's agent status (`working`, `blocked`, `waiting`, `done`), or `closed`.
+    pub state: String,
+    /// Whether a pane runs the conversation.
+    pub open: bool,
+    /// Seconds since the epoch; 0 when unknown.
+    pub updated: u64,
+}
+
+/// Build the summary from a catalog and the panes the bridge can see.
+pub fn build(catalog: &dyn Catalog, panes: &[Running], machine: &str, reach: Reach, now: u64)
+    -> Result<Summary, String>
+{
+    let conversations = catalog.conversations()?;
+    Ok(build_from(&conversations, panes, machine, reach, now))
+}
+
+/// Build from an already-read conversation list (the pusher reads it once per check).
+pub fn build_from(conversations: &[Conversation], panes: &[Running], machine: &str, reach: Reach, now: u64)
+    -> Summary
+{
+    let mut sessions: Vec<SessionRow> = conversations.iter().map(|c| {
+        let running: Vec<&Running> = panes.iter().filter(|p| terminals::conversation_of(p, conversations)
+            .is_some_and(|found| found.key == c.key && found.harness == c.harness)).collect();
+        let state = running.first().map_or("closed", |r| r.pane.agent_status.as_str()).to_string();
+        SessionRow {
+            id: c.worktree_id(),
+            title: c.title.clone(),
+            harness: c.harness.clone(),
+            state,
+            open: !running.is_empty(),
+            updated: c.updated.max(0.0) as u64,
+        }
+    }).collect();
+    sessions.sort_by(|a, b| a.id.cmp(&b.id));
+    Summary { machine: machine.to_string(), reach, at: now, sessions }
+}
+
+/// What the watcher compares: the same state gives the same fingerprint, and a changed title, state,
+/// binding or list gives a different one. A hash, so the comparison is one number, not a diff.
+pub fn fingerprint(summary: &Summary) -> u64 {
+    // The build clock is not part of what changed: the same state built a second later is the same
+    // summary, and a machine with nothing new must push nothing.
+    let mut state = summary.clone();
+    state.at = 0;
+    let bytes = serde_json::to_vec(&state).unwrap_or_default();
+    let digest = Sha256::digest(&bytes);
+    u64::from_be_bytes(digest[..8].try_into().unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bridge::herdr::Pane;
+    use std::collections::BTreeMap;
+
+    struct FakeCatalog(Vec<Conversation>);
+
+    impl Catalog for FakeCatalog {
+        fn conversations(&self) -> Result<Vec<Conversation>, String> { Ok(self.0.clone()) }
+    }
+
+    fn conv(title: &str) -> Conversation {
+        Conversation {
+            harness: "omp".into(),
+            key: "/w/a.jsonl".into(),
+            title: title.into(),
+            dir: "/w".into(),
+            updated: 100.0,
+            idents: vec!["a".into()],
+        }
+    }
+
+    fn pane(status: &str) -> Running {
+        Running {
+            pane: Pane {
+                pane_id: "w1:p1".into(), terminal_id: "t1".into(), tab_id: "w1:t1".into(),
+                focused: false, agent_status: status.into(), agent: Some("omp".into()),
+                title: None, foreground_cwd: None, rows: None,
+            },
+            argvs: vec![vec!["omp".into(), "--resume".into(), "a".into()]],
+            prompt: None, owner: None, fallback: None, reported: None,
+        }
+    }
+
+    #[test]
+    fn summary_build_is_stable_for_one_state() {
+        let catalog = FakeCatalog(vec![conv("Main")]);
+        let a = build(&catalog, &[pane("working")], "box-1", Reach::OutboundOnly, 10).unwrap();
+        let b = build(&catalog, &[pane("working")], "box-1", Reach::OutboundOnly, 10).unwrap();
+        assert_eq!(a, b);
+        assert_eq!(fingerprint(&a), fingerprint(&b), "the same state is the same fingerprint");
+        assert_eq!(a.sessions.len(), 1);
+        assert_eq!((a.sessions[0].state.as_str(), a.sessions[0].open), ("working", true));
+    }
+
+    #[test]
+    fn summary_fingerprint_changes_when_a_title_or_state_changes() {
+        let base = build(&FakeCatalog(vec![conv("Main")]), &[pane("working")], "box-1", Reach::OutboundOnly, 10).unwrap();
+        let renamed = build(&FakeCatalog(vec![conv("Renamed")]), &[pane("working")], "box-1", Reach::OutboundOnly, 10).unwrap();
+        let blocked = build(&FakeCatalog(vec![conv("Main")]), &[pane("blocked")], "box-1", Reach::OutboundOnly, 10).unwrap();
+        let closed = build(&FakeCatalog(vec![conv("Main")]), &[], "box-1", Reach::OutboundOnly, 10).unwrap();
+        let ids: Vec<u64> = [&base, &renamed, &blocked, &closed].iter().map(|s| fingerprint(s)).collect();
+        assert_eq!(ids.iter().collect::<std::collections::BTreeSet<_>>().len(), ids.len(), "each change moves it");
+        assert_eq!(closed.sessions[0].state, "closed");
+        assert!(!closed.sessions[0].open);
+        // The summary's own clock is not part of what the pusher compares: only a change of state is.
+        let later = build(&FakeCatalog(vec![conv("Main")]), &[pane("working")], "box-1", Reach::OutboundOnly, 99).unwrap();
+        assert_eq!(fingerprint(&base), fingerprint(&later), "a later build of one state is not a change");
+        let _ = BTreeMap::<String, String>::new();
+    }
+}

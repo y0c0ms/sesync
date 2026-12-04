@@ -32,7 +32,8 @@ A refused claim blocks the prompt and names the holder, so two harnesses never w
 sesync-lock/   sesync-lock: claim / release / check / resolve / sweep / list
 sesync-conv/   sesync-conv: inspect / ids / to-pi / to-omp / to-opencode / to-claude / to-antigravity / from-*
 sesync/        the sync daemon and manage TUI
-sesync-team/   team sync core (sealed records, leases, member list) and team-server
+sesync-team/   team sync core (sealed records, leases, member list, the machine registry) and team-server
+sesync-protocol/  the machine wire types shared by the service and its clients (serde only)
 hooks/         per-harness lock hooks (omp+Pi extension, Claude Code shell hook)
 skills/        agent skills (SKILL.md) for models that work through the bridge; copy one into your agent's skills directory
 docs/          architecture, status, research notes
@@ -42,6 +43,7 @@ docs/          architecture, status, research notes
 
 - [AGENTS.md](AGENTS.md) — how to work in this repo: safety rules, build and test commands,
   module map, invariants.
+- [docs/PROTOCOL.md](docs/PROTOCOL.md) — the machine protocol v1: registry, `reach`, the sealed summary.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — design, trust model, wire formats, routes,
   persistence.
 - [docs/BRIDGE.md](docs/BRIDGE.md) — the phone and machine bridge: commands, settings, protocol, security.
@@ -204,6 +206,45 @@ sesync machine send <machine> <file>  /  get <machine> <path>               # fi
 
 `prompt` is how an agent on one machine hands work to an agent on another; `skills/prompt-agent-over-bridge` tells
 an agent how to use it. Details: [docs/BRIDGE.md](docs/BRIDGE.md).
+
+### List a machine you cannot dial
+
+A machine that accepts no inbound connection — a laptop behind a corporate proxy, a host whose owner opens no port —
+can still register with the team service and publish its session list. Nothing is typed and no prompt is delivered:
+a viewer sees the machine and what it is running, read-only.
+
+The machine needs a joined team and one settings entry. In `<config>/bridge/settings.json` (default
+`~/.config/sesync/bridge/settings.json`):
+
+```json
+{ "version": 1,
+  "machine": { "name": "laptop-b",
+               "team": { "url": "https://team.example.com" } } }
+```
+
+Start its bridge as usual (`sesync bridge serve`). It registers itself `outbound-only`, and the watcher pushes a
+sealed summary whenever its sessions change. `machine.name` defaults to the hostname; `machine.team.space` and
+`machine.team.credential` are only needed when the machine belongs to more than one team.
+
+From any machine in the team:
+
+```sh
+sesync machine list                 # saved machines, then the team registry with reach, last seen and summary
+```
+
+The TUI's Machines tab (`sesync --tui`, then `m`) shows the same rows: every registered machine, its reach, when it
+was last seen, and whether it has pushed a summary yet.
+
+`reach` is discovered, not typed. A machine stays `outbound-only` until its bridge accepts its first connection from
+outside this machine, then it reports itself `two-way` and viewers may dial it. If that is wrong, pin the value:
+
+```sh
+sesync bridge reach two-way --direct-endpoint ws://laptop-b.example:6768
+sesync bridge reach outbound-only
+```
+
+The service is authoritative either way. `GET /v1/protocol` tells a tool what the service speaks; the route shapes,
+codes and limits are in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 Inspect the lock and converter directly:
 

@@ -12,6 +12,12 @@ pub struct Metrics {
     counts: Mutex<BTreeMap<(&'static str, &'static str), AtomicU64>>,
     pub refused_unauthenticated: AtomicU64,
     pub outage_responses: AtomicU64,
+    /// Successful machine registrations (created or updated).
+    pub machine_registrations: AtomicU64,
+    /// Sealed summaries accepted.
+    pub summary_puts_stored: AtomicU64,
+    /// Summary puts refused (any reason).
+    pub summary_puts_refused: AtomicU64,
 }
 
 impl Metrics {
@@ -44,6 +50,13 @@ impl Metrics {
             self.refused_unauthenticated.load(Ordering::Relaxed)));
         out.push_str(&format!("# TYPE team_outage_responses_total counter\nteam_outage_responses_total {}\n",
             self.outage_responses.load(Ordering::Relaxed)));
+        out.push_str(&format!("# TYPE team_machine_registrations_total counter\nteam_machine_registrations_total {}\n",
+            self.machine_registrations.load(Ordering::Relaxed)));
+        out.push_str("# TYPE team_summary_puts_total counter\n");
+        out.push_str(&format!("team_summary_puts_total{{result=\"stored\"}} {}\n",
+            self.summary_puts_stored.load(Ordering::Relaxed)));
+        out.push_str(&format!("team_summary_puts_total{{result=\"refused\"}} {}\n",
+            self.summary_puts_refused.load(Ordering::Relaxed)));
         out
     }
 }

@@ -30,7 +30,7 @@ impl Harness for OpenCode {
     }
     fn locate(&self, home: &Path) -> Location {
         Location {
-            root: super::env_path("OPENCODE_DB", home.join(".local/share/opencode/opencode.db")),
+            root: super::env_path("OPENCODE_DB", home.join(".local").join("share").join("opencode").join("opencode.db")),
             cli: Some(super::env_path("OPENCODE_BIN", PathBuf::from("opencode"))),
         }
     }

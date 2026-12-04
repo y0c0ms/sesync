@@ -4,8 +4,11 @@
 # 2. sesync-conv compiles and its Rust tests pass.
 # 3. The sesync daemon (daemon-rs) compiles and its tests pass, including the
 #    end-to-end tests that run the real sesync-conv, opencode and claude CLIs in a sandbox.
+# 4. sesync-protocol (the machine wire types) and sesync-team pass.
 set -e
 ROOT=$(cd "$(dirname "$0")" && pwd)
+echo "== protocol: build + tests"
+(cd "$ROOT/sesync-protocol" && cargo test --quiet)
 echo "== lock: build + tests"
 (cd "$ROOT/sesync-lock" && cargo test --quiet)
 echo "== sesync-conv: build + tests"

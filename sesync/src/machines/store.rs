@@ -30,6 +30,11 @@ pub struct Machine {
     /// replaces the entry, since the phone only knows the address it dials itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_endpoint: Option<String>,
+    /// What the team registry last said this machine's `reach` was. A read-only cache for the list:
+    /// nothing decides a dial from it (`Machine::address` never reads it), because the registry is
+    /// the authority and a stale cache must not make a viewer wait for a mailbox that does not exist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<String>,
 }
 
 impl Machine {
@@ -105,7 +110,22 @@ pub fn add(path: &Path, name: &str, offer: &Offer) -> Result<bool, String> {
         public_key_b64: offer.public_key_b64.clone(),
         grant_device_id: None,
         local_endpoint: None,
+        reach: None,
     })
+}
+
+/// Record what the registry says the machine's reach is, for the list only. A missing entry is a
+/// no-op: a registry row for a machine that is not saved here has nothing to cache into.
+pub fn set_cached_reach(path: &Path, name: &str, reach: Option<&str>) -> Result<(), String> {
+    let _writing = writing();
+    let mut machines = load(path)?;
+    let Some(machine) = machines.iter_mut().find(|m| m.name == name) else { return Ok(()) };
+    let value = reach.map(str::to_string);
+    if machine.reach == value {
+        return Ok(());
+    }
+    machine.reach = value;
+    save(path, machines)
 }
 
 /// Forget the machine called `name` and return it, or None when no machine has that name. Its device stays paired on
@@ -186,6 +206,22 @@ mod tests {
     }
 
     #[test]
+    fn machines_json_caches_reach_without_deciding_a_dial() {
+        let dir = std::env::temp_dir().join(format!("sesync-machines-reach-{}", std::process::id()));
+        let path = dir.join("machines.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        add(&path, "laptop-b", &offer("ws://10.0.0.9:6768")).unwrap();
+        set_cached_reach(&path, "laptop-b", Some("outbound-only")).unwrap();
+        let cached = load(&path).unwrap().remove(0);
+        assert_eq!(cached.reach.as_deref(), Some("outbound-only"));
+        assert_eq!(cached.address(), "ws://10.0.0.9:6768",
+            "the cached reach changes no dial: the registry decides the transport, not the cache");
+        assert!(set_cached_reach(&path, "not-saved-here", Some("two-way")).is_ok(),
+            "a registry row for a machine that is not saved here is a no-op");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn names_are_short_and_plain() {
         assert!(check_name("work-pc_2.lan").is_ok());
         for bad in ["", "has space", "a/b", &"x".repeat(33)] {
@@ -208,6 +244,7 @@ mod tests {
             public_key_b64: "k2".into(),
             grant_device_id: Some("0a1b2c".into()),
             local_endpoint: None,
+            reach: None,
         })
         .unwrap();
         let granted = load(&path).unwrap().into_iter().find(|m| m.name == "granted").unwrap();
@@ -236,6 +273,7 @@ mod tests {
             public_key_b64: "k".into(),
             grant_device_id: Some("g2".into()),
             local_endpoint: None,
+            reach: None,
         })
         .unwrap();
         let after = load(&path).unwrap().remove(0);
