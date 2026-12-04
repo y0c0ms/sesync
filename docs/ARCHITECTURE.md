@@ -353,8 +353,11 @@ The trait, by what sesync does with a harness:
 **Titles.** A journal's name comes from its newest name record, then its header, then the
 first line of user text someone typed: markup is skipped, and so is everything inside a markup
 block, because omp writes a pasted block as `<attachment>`, the text, `</attachment>` and its own
-interface shows it collapsed to a marker. A name that is only markup is no name either. A
-conversation with no typed text is "untitled"; the file name is never used.
+interface shows it collapsed to a marker. A name that is only markup is no name either. A turn
+that is only a pasted block names the conversation after the block's first non-empty line, with a
+leading markdown heading marker and the whitespace around it dropped: an operator who pastes a
+handoff and types nothing still gets a name, cut to 80 characters like every other title. Only a
+block with no line at all leaves the conversation "untitled"; the file name is never used.
 
 **Store paths.** A harness root is joined from whole components (`home.join(".omp").join("agent")`),
 never from a literal that carries a separator (`home.join(".omp/agent")`): the literal keeps its

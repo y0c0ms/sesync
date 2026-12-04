@@ -96,8 +96,10 @@ pub struct TitleCache {
 /// The title cache's format. A bump discards the previous run's names, which are read again (the
 /// worker reads every changed or unknown row): a title read by an older rule must not stay on
 /// screen for a file that has not changed since. Bumped to 2 when the journal title rule began
-/// skipping markup, so a row named `<attachment>` by the older rule is read again.
-const TITLE_CACHE_VERSION: u64 = 2;
+/// skipping markup, so a row named `<attachment>` by the older rule is read again; to 3 when a
+/// turn that is only a pasted block began naming its session, so a row left "untitled" by the
+/// older rule is read again.
+const TITLE_CACHE_VERSION: u64 = 3;
 
 /// One title read from a conversation, with the stamp the file had when it was read.
 #[derive(Debug, Clone, PartialEq)]

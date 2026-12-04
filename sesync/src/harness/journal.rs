@@ -104,55 +104,92 @@ pub(super) fn user_text(msg: &Value) -> Option<String> {
     })
 }
 
-/// The first line of a stretch of user text that someone typed, cut to 80 characters: blank lines
-/// and markup are skipped, and so is everything inside a markup block. omp writes a pasted block
-/// as `<attachment>`, the text, `</attachment>` (its own interface shows it collapsed to a
-/// marker), so a title taken from the top of that turn would read `<attachment>`.
-fn typed_line(text: &str) -> Option<String> {
-    let mut in_block = false;
+/// The tag omp writes around a pasted block; its own interface shows the block collapsed to a
+/// marker, so the tag itself is never a name.
+const ATTACHMENT_TAG: &str = "attachment";
+
+/// What a turn's user text offers as a name, in the order the rule prefers it: the line someone
+/// typed, then the line inside the pasted block.
+#[derive(Default)]
+struct TurnTitle {
+    /// The first line of text someone typed, cut to 80 characters.
+    typed: Option<String>,
+    /// The first line inside the first attachment block, cut to 80 characters, for a turn that is
+    /// only such a block: an operator who pastes a handoff and types nothing still gets a name.
+    pasted: Option<String>,
+}
+
+/// One stretch of user text as a name: blank lines and markup are skipped, and so is everything
+/// inside a markup block; `pasted` keeps the block's own first line in case nothing was typed.
+fn turn_title(text: &str) -> TurnTitle {
+    let mut out = TurnTitle::default();
+    let mut block: Option<String> = None;
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() {
             continue;
         }
-        if in_block {
+        if block.is_some() {
             if line.starts_with("</") {
-                in_block = false;
+                block = None;
+            } else if out.pasted.is_none() && block.as_deref() == Some(ATTACHMENT_TAG) {
+                out.pasted = Some(pasted_line(line));
             }
             continue;
         }
         if line.starts_with('<') {
-            in_block = opens_a_block(line);
+            block = opened_tag(line);
             continue;
         }
-        return Some(line.chars().take(80).collect());
+        out.typed = Some(line.chars().take(80).collect());
+        return out;
     }
-    None
+    out
 }
 
-/// Whether a line is one opening tag and nothing else (`<attachment>`), which omp writes around a
-/// pasted block. A tag with text on the same line (`<command-name>/rename</command-name>`) is
-/// markup too, but it closes on that line, so it opens nothing.
-fn opens_a_block(line: &str) -> bool {
-    line.starts_with('<')
-        && line.ends_with('>')
-        && !line.starts_with("</")
-        && !line.ends_with("/>")
-        && !line[1..].contains('<')
+/// A line inside a pasted block as a name: a leading markdown heading marker (`#`, `##`, …) and
+/// the whitespace around it dropped, cut to 80 characters like every other title. A pasted
+/// handoff usually opens with a heading, which names the conversation better than the marker does.
+fn pasted_line(line: &str) -> String {
+    line.trim_start_matches('#').trim().chars().take(80).collect()
 }
 
-/// `typed_line` over a user message's content: a string's text, or every text block in order.
-fn typed_line_of(content: &Value) -> Option<String> {
+/// The tag a line opens, when the line is one opening tag and nothing else (`<attachment>`), which
+/// omp writes around a pasted block. A tag with text on the same line
+/// (`<command-name>/rename</command-name>`) is markup too, but it closes on that line, so it opens
+/// nothing. Lowercased, and cut before any attribute.
+fn opened_tag(line: &str) -> Option<String> {
+    let inner = line.strip_prefix('<')?.strip_suffix('>')?;
+    if inner.starts_with('/') || inner.ends_with('/') || inner.contains('<') {
+        return None;
+    }
+    inner.split_whitespace().next().map(str::to_ascii_lowercase)
+}
+
+/// `turn_title` over a user message's content: a string's text, or every text block in order.
+fn turn_title_of(content: &Value) -> TurnTitle {
     match content {
-        Value::String(s) => typed_line(s),
-        Value::Array(blocks) => blocks.iter().filter_map(|b| {
-            let is_text = b.get("type").and_then(Value::as_str).map_or(true, |t| t == "text");
-            if !is_text {
-                return None;
+        Value::String(s) => turn_title(s),
+        Value::Array(blocks) => {
+            let mut out = TurnTitle::default();
+            for b in blocks {
+                let is_text = b.get("type").and_then(Value::as_str).map_or(true, |t| t == "text");
+                if !is_text {
+                    continue;
+                }
+                let Some(text) = b.get("text").and_then(Value::as_str) else { continue };
+                let block = turn_title(text);
+                if out.pasted.is_none() {
+                    out.pasted = block.pasted;
+                }
+                if block.typed.is_some() {
+                    out.typed = block.typed;
+                    return out;
+                }
             }
-            b.get("text").and_then(Value::as_str).and_then(typed_line)
-        }).next(),
-        _ => None,
+            out
+        }
+        _ => TurnTitle::default(),
     }
 }
 
@@ -163,16 +200,19 @@ fn typed_line_of(content: &Value) -> Option<String> {
 /// one can lie beyond what the tail walk reads, so file order alone would revive a stale name.
 /// Records without a time keep file order. Then the header, which can hold an older name, then
 /// the first user message, skipping markup: omp wraps a pasted block in `<attachment>` tags, so a
-/// session whose first turn is one is never named `<attachment>`. Never the filename.
+/// session whose first turn is one is never named `<attachment>`. A session whose only turn is
+/// such a block takes the block's first line (its heading marker dropped), and only a block with
+/// no line at all leaves it "untitled". Never the filename.
 pub fn omp_title_from_lines(lines: &[&str]) -> (String, bool) {
-    let (mut header, mut slot, mut fallback) = (String::new(), String::new(), String::new());
+    let (mut header, mut slot, mut fallback, mut pasted) =
+        (String::new(), String::new(), String::new(), String::new());
     let mut slot_at = 0.0;
     for line in lines {
         // Parsing is most of the cost on long journals. A line can only matter if it spells one of
         // the record types below ("session", "session_info", "title", "title_change") or, while
-        // no fallback is chosen, a user role.
+        // no turn has named the session yet, a user role.
         if !(line.contains("\"session") || line.contains("\"title")
-            || (fallback.is_empty() && line.contains("\"user\"")))
+            || ((fallback.is_empty() || pasted.is_empty()) && line.contains("\"user\"")))
         {
             continue;
         }
@@ -195,11 +235,17 @@ pub fn omp_title_from_lines(lines: &[&str]) -> (String, bool) {
                     }
                 }
             }
-            "message" if fallback.is_empty() => {
+            "message" if fallback.is_empty() || pasted.is_empty() => {
                 if let Some(m) = rec.get("message") {
                     if m.get("role").and_then(Value::as_str) == Some("user") {
                         if let Some(content) = m.get("content") {
-                            fallback = typed_line_of(content).unwrap_or_default();
+                            let turn = turn_title_of(content);
+                            if fallback.is_empty() {
+                                fallback = turn.typed.unwrap_or_default();
+                            }
+                            if pasted.is_empty() {
+                                pasted = turn.pasted.unwrap_or_default();
+                            }
                         }
                     }
                 }
@@ -208,8 +254,9 @@ pub fn omp_title_from_lines(lines: &[&str]) -> (String, bool) {
         }
     }
     // A markup-only candidate is no name: omp's own generated title, a header an older binary wrote
-    // and the first turn are all tried, and the first one someone typed wins.
-    let title = [slot, header, fallback].into_iter()
+    // and the first turn are all tried, and the first one someone typed wins. A turn that is only
+    // a pasted block names the session after the block's own first line.
+    let title = [slot, header, fallback, pasted].into_iter()
         .find(|t| crate::prompts::is_typed_text(t))
         .unwrap_or_default();
     (title, true)

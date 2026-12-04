@@ -92,7 +92,9 @@ fn omp_title_change_beats_the_initial_slot() {
 // `<attachment>`, the pasted text, `</attachment>` (omp's own input controller wraps it as
 // `` `<attachment>\n${text}\n</attachment>` ``, and shows it collapsed to a marker). A title
 // taken from the first line of that turn named every such session `<attachment>`, which is what
-// a Windows run of the TUI showed.
+// a Windows run of the TUI showed. Typed text outside the block wins; a turn that is only the
+// block names the session after the block's first line (its markdown heading marker dropped),
+// and only an empty block leaves it "untitled".
 
 /// A first turn shaped like omp's: the wrapped block, then what the operator typed under it.
 const OMP_WRAPPED_PASTE: &[&str] = &[
@@ -107,12 +109,36 @@ fn a_wrapped_paste_block_is_never_the_title() {
 }
 
 #[test]
-fn a_turn_that_is_only_a_wrapped_block_leaves_the_session_unnamed() {
+fn a_turn_that_is_only_a_wrapped_block_is_named_by_the_blocks_first_line() {
+    // Seen on Windows: the operator pasted a handoff into omp's large-paste menu and typed nothing
+    // outside it, so the only user message was the block. It sat in the list as "untitled".
     let lines = [
         r#"{"type":"session","version":3,"id":"s","timestamp":"2026-10-10T08:49:26.807Z","cwd":"/home/u/proj"}"#,
-        r#"{"type":"message","id":"m1","timestamp":"2026-10-10T08:49:30.000Z","message":{"role":"user","content":[{"type":"text","text":"<attachment>\nthe pasted log\n</attachment>"}]}}"#,
+        r#"{"type":"message","id":"m1","timestamp":"2026-10-10T08:49:30.000Z","message":{"role":"user","content":[{"type":"text","text":"<attachment>\n# Handoff: can this Windows gaming PC join yocomsMain's local LLM as a remote \"RPC\" device?\n\nThe box is a 5800X3D with a 4070 Ti.\n</attachment>"}]}}"#,
+    ];
+    assert_eq!(
+        omp_title_from_lines(&lines).0,
+        "Handoff: can this Windows gaming PC join yocomsMain's local LLM as a remote \"RPC",
+        "the heading's own text, without the marker, cut at 80 characters like every other title",
+    );
+}
+
+#[test]
+fn an_empty_wrapped_block_leaves_the_session_unnamed() {
+    let lines = [
+        r#"{"type":"message","id":"m1","timestamp":"2026-10-10T08:49:30.000Z","message":{"role":"user","content":[{"type":"text","text":"<attachment>\n\n</attachment>"}]}}"#,
     ];
     assert_eq!(omp_title_from_lines(&lines).0, "", "the list shows its own 'untitled', not a marker");
+}
+
+#[test]
+fn the_block_line_is_used_only_when_nothing_was_typed_outside_it() {
+    // Typed text outside the block wins, even when the block's heading is longer and looks like a
+    // name: the operator's own words name the conversation.
+    let lines = [
+        r#"{"type":"message","id":"m1","timestamp":"2026-10-10T08:49:30.000Z","message":{"role":"user","content":[{"type":"text","text":"<attachment>\n# Handoff: a pasted handoff\nthe pasted body\n</attachment>\nJoin the RPC device"}]}}"#,
+    ];
+    assert_eq!(omp_title_from_lines(&lines).0, "Join the RPC device");
 }
 
 #[test]
