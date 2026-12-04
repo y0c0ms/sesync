@@ -19,11 +19,19 @@ earlier sessions is in `git log`.
 | **Machine registry (new, Phase 1)** | `sesync bridge serve` registers this machine with the team service (`/v1/machines/register`), reports `reach` (first non-loopback inbound connection, or `sesync bridge reach` as the operator), and pushes a sealed, signed session summary when its sessions change (`/v1/machines/summary/put`). `sesync machine list` and the TUI Machines tab read `/v1/machines/list` and the summary version: an `outbound-only` machine a viewer cannot dial is listed with its last-seen and "no summary yet" or its version. No route can type, attach or deliver anything. |
 | Service schema | A versioned migration runner (`schema_migrations`, `PgStore::migrate`) that applies steps in order and refuses a database newer than the binary; new `machines` and `summaries` tables. |
 | Wire contract | New crate `sesync-protocol` (serde only) shared by service and client; `/v1/protocol` declares `features: ["registry","summary"]`; coded errors (`bad_reach`, `bad_key`, `stale_summary`, `no_summary`, …). Documented in `docs/PROTOCOL.md`. |
+| **Windows UI fixes (2026-12-04)** | A session whose first turn pasted a block is no longer titled `<attachment>`: the shared journal title rule skips markup, and everything inside a markup block, and refuses a name record that is only markup (`<attachment>`), so the title comes from the first line someone typed; with no typed text the row stays "untitled" as before. Store roots are joined from whole components, so the preview's File line shows native separators (`…\.omp\agent\sessions\…` instead of `…\.omp/agent/sessions\…`) on Windows; the same one-line fix covers the Pi, spidair and OpenCode defaults and the state directory. |
 
 ### Tests (2026-12-04, Linux, sandboxed HOME, `TMPDIR=/tmp`)
 
-- `sh build-test.sh`: 1601 passed, 0 failed, 2 ignored.
+- `sh build-test.sh`: 1606 passed, 0 failed, 2 ignored.
 - Live team suite (`TEAM_REQUIRE_PG=1`, real Postgres and a real `team-server` binary): 1222 passed, 0 failed, 2 ignored.
+- Since the last snapshot (the two Windows UI fixes): `sesync/tests/titles.rs` gains four cases
+  shaped like a real omp journal (a wrapped paste with the operator's question under it; a turn
+  that is only the block; the next turn supplying the name; a name record holding the marker),
+  `sesync/src/harness/mod.rs` gains `every_store_root_is_joined_from_whole_components`, and
+  `sesync/tests/title_worker.rs` gains `a_cache_written_by_an_older_rule_is_discarded_and_its_files_read_again`
+  (the title cache is format version 2, so a name read by the older rule is read again rather than
+  shown).
 - New: `sesync-protocol` unit tests; `sesync-team/tests/{registry,summary,migrate,v1_http}.rs`
   (rules, coded routes, admin route, migration runner against real Postgres); `sesync` tests
   `machine_registry.rs` (fake HTTP: header, retry, protocol, `bridge reach`), `registry_e2e.rs`
@@ -34,7 +42,8 @@ earlier sessions is in `git log`.
   nothing), and unit tests for settings, the summary fingerprint, the pusher's debounce/dirty retry
   and the reach tracker.
 - Windows cross-build: `cargo build --release --target x86_64-pc-windows-gnu --bins` in `sesync/`
-  succeeds (`target/x86_64-pc-windows-gnu/release/sesync.exe`).
+  succeeds (`target/x86_64-pc-windows-gnu/release/sesync.exe`); the 2026-12-04 UI build is
+  `sha256 be117f4f4d6849e203294fbb36f6e25c052a7c0576999b6e521dacbe80d2f27e`.
 
 ### Not verified
 
@@ -46,6 +55,12 @@ earlier sessions is in `git log`.
 - The Phase 1 end-to-end summary test runs the real router in-process over a real socket (the
   repository's pattern); the `TEAM_SERVER_BIN` lifecycle tests cover the same routes through the
   real binary, but no test deploys the container.
+- The Windows path guard (`every_store_root_is_joined_from_whole_components`) only separates the two
+  spellings where '\' is the separator, and the `sesync` lib test target does not build for
+  `x86_64-pc-windows-gnu` (unix-only test code elsewhere in `src/bridge`), so it runs on
+  Linux/macOS CI and its Windows verdict was checked by hand under wine.
+- The two Windows UI fixes were confirmed from a Windows screenshot and the build; no session was
+  re-read on Windows after them (that needs a harness store on that machine).
 
 ### Not in this phase (design phases 2–5)
 

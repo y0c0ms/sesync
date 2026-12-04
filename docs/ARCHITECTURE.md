@@ -350,6 +350,18 @@ The trait, by what sesync does with a harness:
 | Follow the user | `newest_prompt` (turn-taking), `rename`, `recent_messages` (the TUI's preview) |
 | Resume it | `resume_argv` (the resume command, the conversation's identifier last), `project_dir` (where it starts; `cwd` by default) |
 
+**Titles.** A journal's name comes from its newest name record, then its header, then the
+first line of user text someone typed: markup is skipped, and so is everything inside a markup
+block, because omp writes a pasted block as `<attachment>`, the text, `</attachment>` and its own
+interface shows it collapsed to a marker. A name that is only markup is no name either. A
+conversation with no typed text is "untitled"; the file name is never used.
+
+**Store paths.** A harness root is joined from whole components (`home.join(".omp").join("agent")`),
+never from a literal that carries a separator (`home.join(".omp/agent")`): the literal keeps its
+'/'. Windows then shows a mixed path (`C:\Users\u\.omp/agent/sessions\…`), which the preview's
+File line prints verbatim. `harness::tests::every_store_root_is_joined_from_whole_components`
+holds every harness to it.
+
 The TUI's details pane previews the highlighted session's last turns (`preview::Worker`, a
 thread of its own): `recent_messages` reads the end of the canonical journal by default (the
 file itself, or the conversion), Claude reads its transcript's end and OpenCode its database
