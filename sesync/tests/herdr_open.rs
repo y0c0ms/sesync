@@ -153,9 +153,9 @@ fn an_argument_with_a_line_break_is_refused_before_anything_is_typed() {
 
 #[test]
 fn powershell_quotes_each_argument_and_calls_the_program_with_an_ampersand() {
-    let argv = words(&["C:\\Program Files\\omp\\omp.exe", "--resume", "C:\\Users\\y0c0ms\\it's [5]\\x & y%z.jsonl"]);
+    let argv = words(&["C:\\Program Files\\omp\\omp.exe", "--resume", "C:\\Users\\u\\it's [5]\\x & y%z.jsonl"]);
     let line = herdr_open::shell_line(&argv, herdr_open::PaneShell::PowerShell).unwrap();
-    assert_eq!(line, "& 'C:\\Program Files\\omp\\omp.exe' '--resume' 'C:\\Users\\y0c0ms\\it''s [5]\\x & y%z.jsonl'");
+    assert_eq!(line, "& 'C:\\Program Files\\omp\\omp.exe' '--resume' 'C:\\Users\\u\\it''s [5]\\x & y%z.jsonl'");
     assert_eq!(herdr_open::powershell_quote("é 日本"), "'é 日本'");
     assert_eq!(herdr_open::powershell_quote("a\u{2019}b"), "'a\u{2019}\u{2019}b'", "typographic quotes are doubled");
     assert_eq!(herdr_open::powershell_quote("$(x) `y` \"z\""), "'$(x) `y` \"z\"'", "PowerShell reads nothing else inside single quotes");

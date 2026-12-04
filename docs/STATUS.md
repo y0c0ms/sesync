@@ -51,7 +51,7 @@ earlier sessions is in `git log`.
   succeeds (`target/x86_64-pc-windows-gnu/release/sesync.exe`); the 2026-12-04 UI builds are
   `sha256 be117f4f4d6849e203294fbb36f6e25c052a7c0576999b6e521dacbe80d2f27e` (the markup and path
   fixes) and `sha256 2920274e288f4f02364005b7b07115c829cf7dc48c1bcc6071cba3f39214c568` (the
-  pasted-block title fallback), both copied to `/home/yocoms/build/sesync-win-ui/sesync.exe`.
+  pasted-block title fallback), both copied by hand to the Windows machine.
 - CI (`.github/workflows/ci.yml`) builds and tests Linux and macOS on pushes to `main` and on pull
   requests, runs the team server against a real Postgres, and builds plus smoke tests Windows;
   `audit.yml` runs `cargo audit`.
@@ -83,15 +83,15 @@ earlier sessions is in `git log`.
   Linux/macOS CI and its Windows verdict was checked by hand under wine.
 - The two Windows UI fixes before the pasted-block fallback were confirmed from a Windows
   screenshot and the build; no session was re-read on Windows after them (that needs a harness
-  store on that machine). The pasted-block fallback is held to the operator's real omp session (an
-  `<attachment>` block holding a `# Handoff: …` heading) as a test fixture; the Windows verdict on
-  the real store is still to be taken.
+  store on that machine). The pasted-block fallback is held to a journal shaped like a real omp
+  session (an `<attachment>` block holding a `# Handoff: …` heading) as a test fixture; the Windows
+  verdict on a real store is still to be taken.
 
 ### Next action
 
-Copy `/home/yocoms/build/sesync-win-ui/sesync.exe` (sha256
-`2920274e288f4f02364005b7b07115c829cf7dc48c1bcc6071cba3f39214c568`) to the Windows box, start it
-once, and confirm the handoff-only session is listed by its heading instead of "untitled".
+Copy the build carrying the pasted-block fallback (sha256
+`2920274e288f4f02364005b7b07115c829cf7dc48c1bcc6071cba3f39214c568`) to the Windows machine, start
+it once, and confirm the handoff-only session is listed by its heading instead of "untitled".
 
 ### Not in this phase (design phases 2–5)
 

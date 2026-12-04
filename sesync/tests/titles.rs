@@ -110,15 +110,15 @@ fn a_wrapped_paste_block_is_never_the_title() {
 
 #[test]
 fn a_turn_that_is_only_a_wrapped_block_is_named_by_the_blocks_first_line() {
-    // Seen on Windows: the operator pasted a handoff into omp's large-paste menu and typed nothing
+    // Seen on Windows: a handoff was pasted into omp's large-paste menu with nothing typed
     // outside it, so the only user message was the block. It sat in the list as "untitled".
     let lines = [
         r#"{"type":"session","version":3,"id":"s","timestamp":"2026-10-10T08:49:26.807Z","cwd":"/home/u/proj"}"#,
-        r#"{"type":"message","id":"m1","timestamp":"2026-10-10T08:49:30.000Z","message":{"role":"user","content":[{"type":"text","text":"<attachment>\n# Handoff: can this Windows gaming PC join yocomsMain's local LLM as a remote \"RPC\" device?\n\nThe box is a 5800X3D with a 4070 Ti.\n</attachment>"}]}}"#,
+        r#"{"type":"message","id":"m1","timestamp":"2026-10-10T08:49:30.000Z","message":{"role":"user","content":[{"type":"text","text":"<attachment>\n# Handoff: can this Windows gaming PC join the home box's local LLM as a remote \"RPC\" device?\n\nThe box is a desktop with a mid-range GPU.\n</attachment>"}]}}"#,
     ];
     assert_eq!(
         omp_title_from_lines(&lines).0,
-        "Handoff: can this Windows gaming PC join yocomsMain's local LLM as a remote \"RPC",
+        "Handoff: can this Windows gaming PC join the home box's local LLM as a remote \"RPC",
         "the heading's own text, without the marker, cut at 80 characters like every other title",
     );
 }
