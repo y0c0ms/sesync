@@ -964,6 +964,7 @@ The components and their boundaries:
 | service HTTP | `sesync-team/src/http.rs`, `server.rs` | the `/v1/…` routes, thin calls into `Service`, coded refusals |
 | service schema | `sesync-team/src/pg.rs` | a versioned migration runner (`schema_migrations`) and the `machines` and `summaries` tables |
 | client | `sesync/src/machines/registry.rs` (`Registry`, `TeamConfig`, `TransportError`) | the registry client; one place for the retry rule, the scheme check and the protocol header |
+| TLS | `sesync/src/http_agent.rs` | the one configuration every `ureq` call uses: the platform's certificate store, read once on first use, no client certificate. `SESYNC_CA_FILE` is refused because a second configuration is not shipped |
 | summary | `sesync/src/bridge/summary.rs`, `push.rs` | build the session list, fingerprint it, seal and sign it, push when it changed |
 | reach | `sesync/src/bridge/reach.rs`, `server.rs`, `cli.rs` | record the first non-loopback inbound connection; `sesync bridge reach` writes the settings and reports `operator` |
 | viewer | TUI Machines tab, `sesync machine list` | read `GET /v1/machines/list` and each machine's summary version |

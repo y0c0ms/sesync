@@ -203,8 +203,8 @@ impl Settings {
             self.machine.get_or_insert_with(MachineSettings::default).name = Some(v);
         }
         if let Some(v) = get("SESYNC_CA_FILE").filter(|v| !v.trim().is_empty()) {
-            // The TLS roots come from the operating system's store (the `native-certs` build). A
-            // private CA file would need a second TLS configuration, which this release does not
+            // The TLS roots come from the operating system's certificate store (`http_agent`).
+            // A private CA file would need a second TLS configuration, which this release does not
             // ship; refusing is honest, silently ignoring the variable would not be.
             return Err(format!(
                 "SESYNC_CA_FILE is set to {v:?}, but this release trusts the operating system's certificate store \

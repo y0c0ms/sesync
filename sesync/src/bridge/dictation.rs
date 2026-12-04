@@ -245,7 +245,7 @@ fn wav(pcm: &[u8]) -> Vec<u8> {
 fn transcribe(whisper: &Whisper, wav: &[u8]) -> Result<String, Failure> {
     let boundary = boundary();
     let body = multipart(&boundary, wav, whisper);
-    let agent = ureq::AgentBuilder::new().timeout(whisper.timeout).build();
+    let agent = crate::http_agent::agent(whisper.timeout);
     let reply = agent
         .post(&whisper.url)
         .set("Content-Type", &format!("multipart/form-data; boundary={boundary}"))

@@ -27,6 +27,18 @@ earlier sessions is in `git log`.
 - Live team suite (`TEAM_REQUIRE_PG=1`, real Postgres and a real `team-server` binary): 1231 passed, 0 failed, 2 ignored.
 - Windows cross-build after the merge: `cargo build --release --target x86_64-pc-windows-gnu --bins`
   succeeds (`sha256 b4697f85fe598d80f8501a5d47520e88eb9b4967e90799c1e11a9bb5b6363f6c`).
+- `cargo audit --deny warnings` and `cargo deny check` are clean on all five lock files. Getting
+there meant: the yanked `pin-project-lite` 0.2.18 and `sha2` 0.11.2 bumped to 0.2.19 and 0.11.3; the
+unmaintained `rustls-pemfile` gone, because `ureq`'s `native-certs` feature (which reads the store
+through it) is replaced by `http_agent`, the same platform store through `rustls-native-certs` 0.8;
+and RUSTSEC-2026-0620 (`curve25519-dalek` 4.1.3, pinned by `crypto_box` 0.9) accepted with its
+reason in `deny.toml` and `sesync/.cargo/audit.toml` / `sesync-team/.cargo/audit.toml`, tracked in
+[#68](https://github.com/y0c0ms/sesync/issues/68) — everything here is x-only multiplication, which
+the advisory excludes, and its AVX-512 backend is nightly-only, while these crates build on stable.
+`sesync`'s own X25519 multiplication moved to `curve25519-dalek` 5.1, past the patch.
+- An idle `sesync bridge serve` measures 18712 kB resident (budget in `tests/bridge_resources.rs` now
+  24 MB: 18428 kB locally and 20768 kB on the GitHub runner crossed the old 20 MB line, which the
+  registry client and rustls for `wss://` machines account for as code pages, not idle work).
 - The merge with the v0.1.0 release line kept the release line's security bumps (rusqlite 0.43,
   zip 9, `url`, `rustix`) and its macOS `SO_RCVTIMEO` fix, and the branch's `sesync-protocol`
   crate; the tree was reviewed for a public release (no homelab addresses, hostnames, tokens or
@@ -111,8 +123,9 @@ summary is the only thing a machine publishes, and it is sealed with the existin
 ### Deliberate deviations from the design
 
 - `SESYNC_CA_FILE` is **refused** with a message naming the variable instead of installing a custom
-  root: this release uses the OS certificate store (`native-certs`), and a second TLS configuration
-  is not shipped. Silently ignoring the variable would be worse.
+  root: this release uses the operating system's certificate store (`http_agent`, through
+  `rustls-native-certs`), and a second TLS configuration is not shipped. Silently ignoring the
+  variable would be worse.
 - The client's retry waits are fixed (200/500/1000/1800 ms), not full-jitter: deterministic attempt
   counts are what the test asserts. Jitter arrives with the check loop (Phase 2), where many
   machines share one service.

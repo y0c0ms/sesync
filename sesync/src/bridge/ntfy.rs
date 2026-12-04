@@ -101,7 +101,7 @@ fn header_text(text: &str) -> String {
 /// POST `body` to the topic as one notification. `priority` is ntfy's 1 (min) to 5 (max); `tags` are
 /// ntfy's emoji shortcodes. Blocking, with a 5 s timeout: call it off the request path.
 pub fn publish(config: &Config, title: &str, body: &str, priority: u8, tags: &[&str]) -> Result<(), String> {
-    let agent = ureq::AgentBuilder::new().timeout(TIMEOUT).build();
+    let agent = crate::http_agent::agent(TIMEOUT);
     let mut request = agent
         .post(&endpoint(config))
         .set("Authorization", &format!("Bearer {}", config.token))

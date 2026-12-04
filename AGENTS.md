@@ -119,6 +119,8 @@ HS_E2E=1 sh build-test.sh
 - **Team client**: `team_cli` (admin commands), `team_join`, `device_keys`, `sealed`,
   `team_pull_verified` (the live pull), `team_watch`, `team_push`, `team_sync` (trigger),
   `team_pass` (daemon pass), `team_backoff`, `team_import`, `state`, `turns` (completed turns and the comparison).
+- **HTTP**: `http_agent` — the one TLS configuration every `ureq` call uses (the platform's
+  certificate store, read once on first use). No module builds its own agent without it.
 - **Phone bridge** (`bridge/`, only `sesync bridge …` runs it; protocol, pairing and security in
   `docs/BRIDGE.md`, flows in `docs/PROCESSES.md`): `server` (WebSocket, allowlist, E2EE handshake),
   `e2ee` (the channel: Orca's NaCl framing, or AES-256-GCM after the hybrid handshake), `hybrid` (X25519 +

@@ -1,0 +1,20 @@
+# RUSTSEC-2026-0620 (curve25519-dalek 1.1.0-5.0.0, "Scalar Multiplication Arithmetic Bug in AVX-512
+# Backend") is accepted here rather than fixed, because nothing in this crate does what it affects,
+# on two independent counts, and because the version it reaches us through cannot move yet:
+#
+#   - The copy in the graph is 4.1.3, pinned by `crypto_box` 0.9 (the sealed-record format). There is
+#     no release of `crypto_box` on curve25519-dalek 5.x; its only newer version is a prerelease.
+#   - The bug is in the AVX-512 backend's Edwards and Ristretto scalar multiplication with an
+#     attacker-chosen point. The advisory says x-only multiplication, what `x25519-dalek` does, is
+#     unaffected. The only multiplications here are x-only: `crypto_box`'s X25519 key agreement
+#     (`Scalar * MontgomeryPoint`) and its base-point public key, and the bridge's hybrid handshake
+#     (`MontgomeryPoint::mul_clamped`) — see `sesync/src/bridge/hybrid.rs`.
+#   - For 4.0.0-4.1.3 that backend is compiled only by a nightly build, and only used when the CPU
+#     has avx512ifma and avx512vl. Both crates are built on stable, where it is not compiled.
+#
+# sesync's own X25519 multiplication is on curve25519-dalek 5.1, past the patch; only `crypto_box`
+# still brings 4.1.3. Drop this ignore when a `crypto_box` release depends on a patched version.
+# Tracked in https://github.com/y0c0ms/sesync/issues/68; the same entry, with the same reason,
+# is in `deny.toml`.
+[advisories]
+ignore = ["RUSTSEC-2026-0620"]

@@ -298,11 +298,11 @@ impl Registry {
     }
 }
 
-/// The HTTP agent for one service: the configured proxy (or the environment's), the certificate
-/// store `ureq` was built with, and the request budget. A fresh connection is the default here:
-/// the console machine's network is what the mailbox path is designed around.
+/// The HTTP agent for one service: the configured proxy (or the environment's), the platform's
+/// certificate store (`http_agent`), and the request budget. A fresh connection is the default
+/// here: the console machine's network is what the mailbox path is designed around.
 fn agent_for(base: &str) -> ureq::Agent {
-    let mut builder = ureq::AgentBuilder::new().timeout(TIMEOUT);
+    let mut builder = ureq::AgentBuilder::new().timeout(TIMEOUT).tls_config(crate::http_agent::roots());
     if let Some(proxy) = proxy_for(base) {
         if let Ok(proxy) = ureq::Proxy::new(&proxy) {
             builder = builder.proxy(proxy);

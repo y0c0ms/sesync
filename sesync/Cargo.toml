@@ -22,10 +22,14 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 crossterm = "0.29"
 sha2 = "0.10"
 zstd = "0.14"
-# `native-certs`: trust the operating system's certificate store, not only the bundled roots. Behind a TLS-inspecting
-# proxy (Zscaler re-signs every HTTPS connection with a corporate CA that only the Windows store holds) the bundled
-# roots reject every server.
-ureq = { version = "2", features = ["json", "native-certs"] }
+# `native-certs` is deliberately not used: it reads the operating system's certificate store through
+# the unmaintained `rustls-pemfile` (RUSTSEC-2025-0134). `http_agent` hands `ureq` that same store
+# through `rustls-native-certs` 0.8, the crate the machine client already uses, so an HTTPS call
+# behind a TLS-inspecting proxy (Zscaler re-signs every connection with a corporate CA that only the
+# Windows store holds) still trusts what the platform trusts.
+ureq = { version = "2", features = ["json"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
 qrcodegen = "1"
 # The phone bridge (`sesync bridge`): a WebSocket server on tokio. Only the bridge subcommand runs it.
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "io-util", "signal", "sync"] }
@@ -42,7 +46,7 @@ parking_lot = "0.12"
 # The bridge's hybrid handshake for sesync clients (`bridge::hybrid`): ML-KEM-768 (FIPS 203, pure Rust) beside
 # X25519. curve25519-dalek gives the raw X25519 secret the HKDF needs; it is in the lock file through crypto_box.
 ml-kem = { version = "0.3", features = ["getrandom", "zeroize"] }
-curve25519-dalek = "4"
+curve25519-dalek = "5.1"
 # File transfer over the bridge (`bridge::transfer`): a directory is sent as a zip. Deflate only, no encryption,
 # bzip2 or lzma, so the crate pulls in as little as it can.
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
