@@ -70,11 +70,13 @@ describe('shouldStepNativeChatAskAnswer', () => {
     expect(shouldStepNativeChatAskAnswer('codex')).toBe(true)
     expect(shouldStepNativeChatAskAnswer('opencode')).toBe(true)
     expect(shouldStepNativeChatAskAnswer('opencode2')).toBe(true)
+    // omp's selector also ignores pasted labels; its answers are stepped keys.
+    expect(shouldStepNativeChatAskAnswer('omp')).toBe(true)
+    expect(shouldStepNativeChatAskAnswer('spidair')).toBe(true)
   })
 
   it('does not step other or unknown agents', () => {
     expect(shouldStepNativeChatAskAnswer('grok')).toBe(false)
-    expect(shouldStepNativeChatAskAnswer('omp')).toBe(false)
     expect(shouldStepNativeChatAskAnswer('cursor')).toBe(false)
     expect(shouldStepNativeChatAskAnswer(null)).toBe(false)
     expect(shouldStepNativeChatAskAnswer(undefined)).toBe(false)
