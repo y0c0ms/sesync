@@ -19,7 +19,6 @@ import { useNativeChatFind } from './use-native-chat-find'
 import { NativeChatFindBar } from './NativeChatFindBar'
 import { useNativeChatCanSend } from './use-native-chat-can-send'
 import { NativeChatInteractiveCard } from './NativeChatInteractiveCard'
-import { nativeChatAskRequiresTerminal } from '../../../../shared/native-chat-agent-support'
 import { useNativeChatInteractivePromptCard } from './use-native-chat-interactive-prompt-card'
 import { useNativeChatPromptCardPresentation } from './use-native-chat-prompt-card-presentation'
 import { NativeChatPromptStrip } from './NativeChatPromptCollapse'
@@ -381,8 +380,6 @@ export function NativeChatResolvedView({
             key={promptCardPresentation.occurrenceKey ?? 'prompt'}
             card={mountedPromptCard}
             send={interactiveSend}
-            requiresTerminal={nativeChatAskRequiresTerminal(agent)}
-            onAnswerInTerminal={onSwitchToTerminal}
             onDismiss={promptCardPresentation.dismiss}
             onCollapse={promptCardPresentation.collapse}
             shouldFocus={shownPromptCard !== null && isVisible && isFocusedGroup}

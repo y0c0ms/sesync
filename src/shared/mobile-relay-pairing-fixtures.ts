@@ -5,7 +5,7 @@ const INVITE_TOKEN = 'abcdefghijklmnopqrstuvwxyzABCDEFGH012345678'
 
 export type PairingFixture = {
   name: string
-  payload: unknown
+  payload: object
   expected: PairingOffer | null
 }
 

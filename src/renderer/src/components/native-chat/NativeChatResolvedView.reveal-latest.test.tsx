@@ -1,13 +1,12 @@
 // @vitest-environment happy-dom
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, render } from '@testing-library/react'
 import { useImperativeHandle } from 'react'
 import type { NativeChatLiveSession } from './use-native-chat-live-session'
 import type { AskPrompt } from './native-chat-interactive-prompt'
 import type { NativeChatInteractiveSend } from './use-native-chat-interactive-send'
 import type { NativeChatMessageListHandle } from './use-native-chat-reveal-latest'
-import type * as InteractiveCardModule from './NativeChatInteractiveCard'
 
 // Stub transcript and composer to observe which pane sends request latest-message navigation.
 type ComposerStubProps = { onSubmitted?: () => void }
@@ -46,14 +45,11 @@ vi.mock('./use-native-chat-interactive-send', () => ({
 vi.mock('./use-native-chat-interactive-prompt-card', () => ({
   useNativeChatInteractivePromptCard: () => ({ kind: 'question', prompt })
 }))
-vi.mock('./NativeChatInteractiveCard', async (importOriginal) => {
-  const original = await importOriginal<typeof InteractiveCardModule>()
+vi.mock('./NativeChatInteractiveCard', () => {
   return {
-    NativeChatInteractiveCard: (
-      props: React.ComponentProps<typeof original.NativeChatInteractiveCard>
-    ) => {
+    NativeChatInteractiveCard: (props: { send: NativeChatInteractiveSend }) => {
       stubs.cardSend = props.send
-      return props.requiresTerminal ? <original.NativeChatInteractiveCard {...props} /> : null
+      return null
     }
   }
 })
@@ -78,39 +74,6 @@ afterEach(() => {
 })
 
 describe('NativeChatResolvedView sends', () => {
-  it('opens the terminal for an OMP question instead of showing answer controls', () => {
-    stubs.session = {
-      messages: [],
-      status: 'ready',
-      sessionId: 'session-omp',
-      agent: 'omp',
-      hasMore: false,
-      loadingEarlier: false,
-      olderHistoryGeneration: 0,
-      loadEarlier: vi.fn(),
-      readPhase: 'ready'
-    }
-    const onSwitchToTerminal = vi.fn()
-    render(
-      <NativeChatResolvedView
-        paneKey="tab-omp:leaf-omp"
-        agent="omp"
-        sessionId="session-omp"
-        transcriptPath={null}
-        isVisible
-        isFocusedGroup={false}
-        targetPtyId="pty-omp"
-        terminalTabId="tab-omp"
-        ownsTabWideLaunchDraft={false}
-        onSwitchToTerminal={onSwitchToTerminal}
-      />
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Answer in terminal' }))
-    expect(onSwitchToTerminal).toHaveBeenCalledOnce()
-    expect(stubs.revealLatest).not.toHaveBeenCalled()
-    expect(screen.queryByRole('textbox')).toBeNull()
-  })
-
   it('brings the latest into view for a composer send and a prompt answer, not a Stop', () => {
     stubs.session = {
       messages: [

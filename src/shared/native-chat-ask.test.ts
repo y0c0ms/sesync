@@ -340,7 +340,7 @@ describe('buildOmpAskAnswerKeys', () => {
     const prompt = {
       questions: [choose(['Small', 'Large'], false, 'Size?'), choose(['Cheese'], false, 'Extra?')]
     }
-    expect(buildOmpAskAnswerKeys(prompt, [{ indices: [0] }, {}])).toEqual([
+    expect(buildOmpAskAnswerKeys(prompt, [{ indices: [0] }, { indices: [] }])).toEqual([
       ...repeat(up, 3),
       { raw: enter },
       { raw: right },
@@ -352,7 +352,7 @@ describe('buildOmpAskAnswerKeys', () => {
     const prompt = {
       questions: [choose(['Ham', 'Olives'], true), choose(['A', 'B'], false, 'Two?')]
     }
-    expect(buildOmpAskAnswerKeys(prompt, [{}, { indices: [1] }])).toEqual([
+    expect(buildOmpAskAnswerKeys(prompt, [{ indices: [] }, { indices: [1] }])).toEqual([
       { raw: enter },
       ...repeat(up, 3),
       ...repeat(down, 1),
