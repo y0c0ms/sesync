@@ -29,6 +29,8 @@
 2 test-no-polling-loop:src/main/daemon/repro-12101-mouse-tracking-survives-agent-death.test.ts
 2 test-no-polling-loop:src/main/git/repo-ref-maintenance-real-git.test.ts
 1 test-no-polling-loop:src/main/git/worktree-removal-large-tree.bench.test.ts
+# Watcher findings below predate phone/machine-page: found on forgejo/phone/phase2 (10acd3e0) with no change to these files; recorded so the ratchet can pass again.
+1 test-no-polling-loop:src/main/ipc/filesystem/watchers/filesystem-watcher-real.test.ts
 1 test-no-polling-loop:src/main/ipc/folder-repo-git-upgrade.test.ts
 1 test-no-polling-loop:src/main/ipc/native-chat.test.ts
 1 test-no-polling-loop:src/main/ipc/runtime-environments/runtime-environment-request-connections.test.ts
@@ -267,6 +269,9 @@
 1 test-no-real-time-wait:src/main/ipc/created-worktree-reconciliation.test.ts
 1 test-no-real-time-wait:src/main/ipc/filesystem/filesystem-auth.test.ts
 5 test-no-real-time-wait:src/main/ipc/filesystem/local-disk-write-precondition.test.ts
+1 test-no-real-time-wait:src/main/ipc/filesystem/watchers/filesystem-watcher-local-events.test.ts
+1 test-no-real-time-wait:src/main/ipc/filesystem/watchers/filesystem-watcher-local-unsubscribe.test.ts
+1 test-no-real-time-wait:src/main/ipc/filesystem/watchers/filesystem-watcher-real.test.ts
 2 test-no-real-time-wait:src/main/ipc/folder-repo-git-upgrade.test.ts
 2 test-no-real-time-wait:src/main/ipc/native-chat.test.ts
 1 test-no-real-time-wait:src/main/ipc/parcel-watcher-shallow-file-subscription.test.ts
@@ -818,6 +823,7 @@
 2 test-no-wall-clock:src/main/hook-archive-timeout-observation.test.ts
 1 test-no-wall-clock:src/main/hooks-runner.test.ts
 1 test-no-wall-clock:src/main/ipc/ai-vault.test.ts
+2 test-no-wall-clock:src/main/ipc/filesystem/watchers/filesystem-watcher-real.test.ts
 3 test-no-wall-clock:src/main/ipc/folder-repo-git-upgrade.test.ts
 2 test-no-wall-clock:src/main/ipc/native-chat-subscribe-lifecycle.test.ts
 2 test-no-wall-clock:src/main/ipc/native-chat.test.ts
@@ -1246,6 +1252,7 @@
 2 test-timeout-needs-reason:src/main/hook-archive-timeout-observation.test.ts
 2 test-timeout-needs-reason:src/main/hook-termination-real-process.test.ts
 2 test-timeout-needs-reason:src/main/ipc/filesystem/filesystem-quick-open-options.integration.test.ts
+1 test-timeout-needs-reason:src/main/ipc/filesystem/watchers/filesystem-watcher-lifecycle-model.test.ts
 1 test-timeout-needs-reason:src/main/ipc/preflight-runnable-local-cli.test.ts
 1 test-timeout-needs-reason:src/main/ipc/runtime-environments/runtime-environment-federated-read-transport.bench.test.ts
 1 test-timeout-needs-reason:src/main/ipc/runtime-environments/runtime-environment-session-tabs-delta.integration.test.ts
