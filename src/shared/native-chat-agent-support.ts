@@ -11,7 +11,8 @@ export const NATIVE_CHAT_SUPPORTED_AGENT_LIST: readonly TuiAgent[] = [
   'omp',
   'opencode',
   'opencode2',
-  'zcode'
+  'zcode',
+  'spidair'
 ]
 
 export const NATIVE_CHAT_SUPPORTED_AGENTS: ReadonlySet<string> = new Set(
@@ -49,6 +50,10 @@ export function resolveNativeChatTranscriptAgent(
   }
   if (agent === 'opencode' || agent === 'opencode2' || agent === 'zcode') {
     return 'opencode'
+  }
+  // spidair is Pi-based and writes omp's JSONL journal format.
+  if (agent === 'spidair') {
+    return 'omp'
   }
   if (agent === 'codex' || agent === 'grok' || agent === 'omp') {
     return agent

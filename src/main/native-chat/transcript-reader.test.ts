@@ -28,6 +28,21 @@ async function writeFixture(prefix: string, records: unknown[]): Promise<string>
   return filePath
 }
 
+describe('readNativeChatTranscript (spidair)', () => {
+  it('decodes a real spidair session file through the omp reader', async () => {
+    const filePath = join(__dirname, '__fixtures__', 'spidair-session.jsonl')
+    const result = await readNativeChatTranscript('spidair', 'session', { filePath })
+    expect(result).toMatchObject({
+      messages: [
+        { id: '54a59355', role: 'user', blocks: [{ type: 'text' }] },
+        { id: '4bfa86c2', role: 'assistant' },
+        { id: '7e3924e5', role: 'tool', blocks: [{ type: 'tool-result' }] },
+        { id: '1b15f0df', role: 'assistant' }
+      ]
+    })
+  })
+})
+
 describe('readNativeChatTranscript (claude)', () => {
   it('decodes OpenClaude with the Claude transcript format', async () => {
     const filePath = await writeFixture('orca-native-chat-openclaude-', [

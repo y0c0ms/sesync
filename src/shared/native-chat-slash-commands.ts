@@ -119,11 +119,100 @@ const OMP_COMMANDS: readonly SlashCommandSuggestion[] = [
   { name: 'hotkeys', description: 'Show keyboard shortcuts in Terminal' }
 ]
 
+// spidair's command table (engine/crates/spidair-tui/src/commands/); its TUI runs them in the pane.
+const SPIDAIR_COMMANDS: readonly SlashCommandSuggestion[] = [
+  { name: 'settings', description: 'Open settings menu' },
+  { name: 'model', description: 'Select the model', argumentHint: '[filter]' },
+  { name: 'thinking', description: 'Set the thinking level', argumentHint: '[level]' },
+  { name: 'export', description: 'Export session (HTML default, or specify path: .html/.jsonl)' },
+  {
+    name: 'import',
+    description: 'Import a session sesync mirrors (opens /resume on its sesync tab)'
+  },
+  {
+    name: 'import-providers',
+    description:
+      'Import providers and keys from omp, Pi, Claude Code, OpenCode, Antigravity / Google'
+  },
+  { name: 'share', description: 'Share session via a Radius artifact or a GitHub gist' },
+  { name: 'bug', description: 'Report a bug to the Pi developers', argumentHint: '<description>' },
+  { name: 'copy', description: 'Copy last agent message to clipboard' },
+  { name: 'name', description: 'Set session display name' },
+  { name: 'session', description: 'Show session info and stats' },
+  { name: 'changelog', description: 'Show changelog entries' },
+  { name: 'hotkeys', description: 'Show all keyboard shortcuts' },
+  { name: 'fork', description: 'Create a new fork from a previous user message' },
+  { name: 'clone', description: 'Duplicate the current session at the current position' },
+  { name: 'trust', description: 'Save project trust decision for future sessions' },
+  { name: 'login', description: 'Configure provider authentication', argumentHint: '[provider]' },
+  { name: 'logout', description: 'Remove provider authentication', argumentHint: '[provider]' },
+  {
+    name: 'reload',
+    description: 'Reload keybindings, extensions, skills, prompts, themes, and context files'
+  },
+  {
+    name: 'restart',
+    description:
+      'Restart the engine into a rebuilt binary; the session resumes in the same terminal',
+    argumentHint: '[path]'
+  },
+  { name: 'quit', description: 'Quit spidair' },
+  { name: 'swarm', description: 'Set the subagent swarm mode', argumentHint: '[simple|leads]' },
+  { name: 'leads', description: 'Set the subagent swarm mode', argumentHint: '[simple|leads]' },
+  {
+    name: 'usage',
+    description:
+      'Show usage quotas and balances for connected providers (Anthropic, Anthropic API, OpenCode Go)'
+  },
+  {
+    name: 'update',
+    description: 'Update spidair from a signed release (or roll back to the previous version)',
+    argumentHint: '[check|rollback]'
+  },
+  { name: 'new', description: 'Start a new session' },
+  {
+    name: 'resume',
+    description: 'Resume a session: this folder, the whole machine, or sesync',
+    argumentHint: '[filter]'
+  },
+  { name: 'tree', description: 'Go back to an earlier message and continue from there' },
+  { name: 'compact', description: 'Compact the conversation now', argumentHint: '[instructions]' },
+  { name: 'rewind', description: 'Put the files back as they were before an earlier turn' },
+  {
+    name: 'todo',
+    description:
+      'Todo list: /todo shows it all, /todo collapse|expand sets the widget size, /todo clear empties it'
+  },
+  {
+    name: 'afk',
+    description:
+      'Away mode: /afk [note] while you are away (no questions, work until done or blocked), /afk off when back'
+  },
+  {
+    name: 'auto-compact',
+    description:
+      'Auto-compact at a context size on every model with a larger window: /auto-compact 800k | 1.2m | 800000 | off | status'
+  },
+  { name: 'plan', description: 'Toggle plan mode (read-only until a plan is approved)' },
+  {
+    name: 'loop',
+    description:
+      'Loop: re-submit the prompt after every yield; esc pauses it, /loop again turns it off',
+    argumentHint: "[count|duration] [--while|--until '<cmd>'] [prompt]"
+  },
+  {
+    name: 'edit',
+    description: 'Open a file in the edit view; bare, the last file or the first changed one',
+    argumentHint: '[path]'
+  }
+]
+
 const COMMANDS_BY_AGENT: Partial<Record<AgentType, readonly SlashCommandSuggestion[]>> = {
   claude: CLAUDE_COMMANDS,
   openclaude: OPENCLAUDE_COMMANDS,
   codex: CODEX_COMMANDS,
-  omp: OMP_COMMANDS
+  omp: OMP_COMMANDS,
+  spidair: SPIDAIR_COMMANDS
 }
 
 /** Known slash commands for an agent, falling back to a small common set so the

@@ -14,6 +14,17 @@ const reported = [
 ]
 
 describe('mobileComposerSlashItems', () => {
+  it("lists spidair's own commands for a terminal chat", () => {
+    const items = mobileComposerSlashItems({
+      agent: 'spidair',
+      structured: undefined,
+      query: 'mod'
+    })
+    expect(items.map((item) => [item.kind, item.token, item.description ?? null])).toEqual([
+      ['command', '/model', 'Select the model']
+    ])
+  })
+
   it("offers the host's commands, then the session's own and its skills with their descriptions", () => {
     const items = mobileComposerSlashItems({
       agent: 'claude',

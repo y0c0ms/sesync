@@ -120,6 +120,15 @@ describe('resolveMobileNativeChat', () => {
     ).toBeNull()
   })
 
+  it('admits a spidair pane as a chat', () => {
+    expect(
+      resolveMobileNativeChat({ type: 'terminal', launchAgent: 'spidair' }, true)
+    ).toMatchObject({
+      agent: 'spidair',
+      agentConfirmed: true
+    })
+  })
+
   it('admits omp only when its transcript is readable by the serving host', () => {
     const tab = { type: 'terminal', launchAgent: 'omp' }
     expect(resolveMobileNativeChat(tab, isMobileNativeChatTranscriptReadable(null))).toMatchObject({
