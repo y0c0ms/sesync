@@ -5,7 +5,10 @@ import type { RpcClient } from '../transport/rpc-client'
 import { stubRpcClient } from '../transport/rpc-client-test-stub'
 import { trackRenderers } from './machine-page-test-tree'
 
-const host = vi.hoisted(() => ({ client: null as RpcClient | null }))
+const host = vi.hoisted(() => {
+  const holder: { client: RpcClient | null } = { client: null }
+  return holder
+})
 const readiness = vi.hoisted(() => ({ waitForPaneAgentReady: vi.fn() }))
 
 vi.mock('react-native', () => ({

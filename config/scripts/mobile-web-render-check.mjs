@@ -39,21 +39,23 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const address = server.address()
 const port = typeof address === 'object' && address ? address.port : 0
 
-const browser = await chromium.launch()
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
 const errors = []
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
   page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`))
-  await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'load', timeout: 60_000 })
-  await page.waitForFunction(() => document.querySelector('#root')?.children.length > 0, null, {
-    timeout: 60_000
+  page.on('console', (message) => {
+    if (message.type() === 'error') {
+      errors.push(`console: ${message.text()}`)
+    }
   })
-  const rootText = await page.evaluate(() => document.querySelector('#root')?.textContent ?? '')
-  if (
-    rootText.trim() === '' &&
-    !(await page.locator('#root canvas, #root img, #root div').count())
-  ) {
-    errors.push('root rendered no content')
+  page.on('requestfailed', (request) => errors.push(`requestfailed: ${request.url()}`))
+  await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'load', timeout: 60_000 })
+  // The entry mounts after the native WebView hands it a page bootstrap, so a plain browser proves the bundle loads and boots cleanly, not a rendered screen.
+  await page.waitForLoadState('networkidle', { timeout: 60_000 })
+  const hasShellRoot = (await page.locator('#root').count()) === 1
+  if (!hasShellRoot) {
+    errors.push('the shell root element is missing')
   }
   await page.screenshot({ path: join(root, '..', 'render-check', 'mobile-web.png') })
 } finally {
@@ -65,5 +67,5 @@ if (errors.length > 0) {
   process.exit(1)
 }
 console.log(
-  `[mobile-web-render-check] OK — the app mounted on port ${port} with no uncaught errors`
+  `[mobile-web-render-check] OK — the bundle loaded and booted on port ${port} with no page, console or request errors; the screen mounts only under the native bridge`
 )

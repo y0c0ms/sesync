@@ -7,13 +7,18 @@ import { stubRpcClient } from '../transport/rpc-client-test-stub'
 
 const NOW = 1_800_000_000_000
 
-const host = vi.hoisted(() => ({
-  client: null as RpcClient | null,
-  state: 'connected' as 'connected' | 'auth-failed',
-  openSession: vi.fn(),
-  openHostStackRoute: vi.fn(),
-  leaveHostRoute: vi.fn()
-}))
+const host = vi.hoisted(() => {
+  const state: { client: RpcClient | null; state: 'connected' | 'auth-failed' } = {
+    client: null,
+    state: 'connected'
+  }
+  return {
+    ...state,
+    openSession: vi.fn(),
+    openHostStackRoute: vi.fn(),
+    leaveHostRoute: vi.fn()
+  }
+})
 
 vi.mock('react-native', async () => {
   return {
