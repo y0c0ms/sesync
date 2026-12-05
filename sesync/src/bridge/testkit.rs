@@ -3,7 +3,8 @@
 //! directory. Compiled only for tests.
 
 use super::catalog::{Catalog, Conversation};
-use super::herdr::Herdr;
+use super::herdr::{Herdr, PaneSizeLease};
+use std::collections::HashMap;
 use super::rpc::Ctx;
 use super::dictation::{Dictation, Whisper};
 use super::{notify, start, transfer, uploads, usage};
@@ -118,6 +119,35 @@ pub struct FakeHerdr {
     /// This fake's server name: the owner records of one fake never touch another's.
     name: String,
     state: Mutex<FakeState>,
+    /// The pane sizes held through `hold_pane_size`, by pane id.
+    sizes: FakeSizes,
+}
+
+/// A held size: the token of the lease that set it, and the size.
+type FakeSizes = Arc<Mutex<HashMap<String, (u64, u32, u32)>>>;
+
+/// A size the fake holds, as herdr holds one for the connection that set it. Dropping it clears the size, unless a
+/// newer lease has set the pane since.
+pub struct FakeSizeLease {
+    sizes: FakeSizes,
+    pane_id: String,
+    token: u64,
+}
+
+impl PaneSizeLease for FakeSizeLease {
+    fn resize(&mut self, cols: u32, rows: u32) -> Result<(), String> {
+        self.sizes.lock().insert(self.pane_id.clone(), (self.token, cols, rows));
+        Ok(())
+    }
+}
+
+impl Drop for FakeSizeLease {
+    fn drop(&mut self) {
+        let mut sizes = self.sizes.lock();
+        if sizes.get(&self.pane_id).is_some_and(|(token, _, _)| *token == self.token) {
+            sizes.remove(&self.pane_id);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -128,22 +158,34 @@ struct FakeState {
     starts: bool,
     /// herdr has no workspace: a tab cannot be created until a workspace is.
     no_workspace: bool,
+    /// An older herdr without the pane size override: `pane.size_override.set` is an unknown method.
+    refuse_size: bool,
 }
 
 impl FakeHerdr {
     /// A herdr whose commands start their programs.
     pub fn new() -> Arc<FakeHerdr> {
-        Arc::new(FakeHerdr { name: server_name(), state: Mutex::new(FakeState { starts: true, ..FakeState::default() }) })
+        Arc::new(FakeHerdr { name: server_name(), sizes: FakeSizes::default(), state: Mutex::new(FakeState { starts: true, ..FakeState::default() }) })
     }
 
     /// A herdr with no workspace left (the last tab of the last workspace was closed): tab create refuses.
     pub fn without_workspace() -> Arc<FakeHerdr> {
-        Arc::new(FakeHerdr { name: server_name(), state: Mutex::new(FakeState { starts: true, no_workspace: true, ..FakeState::default() }) })
+        Arc::new(FakeHerdr { name: server_name(), sizes: FakeSizes::default(), state: Mutex::new(FakeState { starts: true, no_workspace: true, ..FakeState::default() }) })
+    }
+
+    /// A herdr without the pane size override (an older herdr): a size hold is refused, as an unknown method.
+    pub fn without_size_override() -> Arc<FakeHerdr> {
+        Arc::new(FakeHerdr { name: server_name(), sizes: FakeSizes::default(), state: Mutex::new(FakeState { starts: true, refuse_size: true, ..FakeState::default() }) })
+    }
+
+    /// The size the pane `pane_id` is held at through `hold_pane_size`, if any.
+    pub fn size_override(&self, pane_id: &str) -> Option<(u32, u32)> {
+        self.sizes.lock().get(pane_id).map(|(_, cols, rows)| (*cols, *rows))
     }
 
     /// A herdr whose commands never start: a pane stays at its shell.
     pub fn idle() -> Arc<FakeHerdr> {
-        Arc::new(FakeHerdr { name: server_name(), state: Mutex::new(FakeState::default()) })
+        Arc::new(FakeHerdr { name: server_name(), sizes: FakeSizes::default(), state: Mutex::new(FakeState::default()) })
     }
 
     /// A tab labelled `label` in `workspace` and `cwd`, whose root pane already runs `argv` (a session left
@@ -315,6 +357,20 @@ impl FakeState {
 impl Herdr for FakeHerdr {
     fn scope(&self) -> String {
         self.name.clone()
+    }
+
+    fn hold_pane_size(&self, pane_id: &str, cols: u32, rows: u32) -> Result<Box<dyn PaneSizeLease>, String> {
+        let mut st = self.state.lock();
+        st.calls.push("pane.size_override.set".to_string());
+        if st.refuse_size {
+            return Err("unknown method: pane.size_override.set".into());
+        }
+        if st.pane(pane_id).is_none() {
+            return Err(format!("pane {pane_id} not found"));
+        }
+        let token = next_ids();
+        self.sizes.lock().insert(pane_id.to_string(), (token, cols, rows));
+        Ok(Box::new(FakeSizeLease { sizes: Arc::clone(&self.sizes), pane_id: pane_id.to_string(), token }))
     }
 
     fn call(&self, method: &str, params: Value) -> Result<Value, String> {

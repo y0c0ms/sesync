@@ -178,6 +178,8 @@ Served methods:
 | `terminal.subscribe` `{terminal, client:{id}, viewport?, capabilities?}` | The screen, then live changes. See Terminal streams. `terminal.unsubscribe {subscriptionId, client, requestId}` ends it. |
 | `terminal.send` `{terminal, text?, enter?, interrupt?}` | `{send:{handle, accepted:true, bytesWritten}}`. A prompt (`text` with `enter:true`) takes the conversation's claim first; see Prompt turns. Approval keys are `text` with `enter:false` (see Approvals). |
 | `terminal.clearBuffer` `{terminal}` | `{terminal:{handle, cleared:true}}` after Ctrl-L is sent into the pane. Not a prompt turn, so it claims nothing. |
+| `terminal.updateViewport` `{terminal, client:{id}, viewport:{cols,rows}}` | `{updated, applied, cols, rows}`. Holds the pane's PTY at the phone's viewport for this connection (herdr's pane size override), or resizes the hold. `updated:false` when herdr has no size override. |
+| `terminal.getAutoRestoreFit` | `{ms}`: the desktop's auto-restore delay (300000). A held size is released on unsubscribe or disconnect, not after this delay. |
 | `agentSession.subscribeStatus` | Streams `{type:"snapshot", sessions:[…]}` then `{type:"status", session}` on change: one session per pane running a conversation. |
 | `nativeChat.readSession` `{agent, sessionId, limit?, beforeOffset?}` | `{messages, hasMore, beforeOffset?}` (or `{error}`): the conversation's journal from its live window, paged by row cursor. See Chat view. |
 | `nativeChat.subscribe` `{agent, sessionId, subscriptionId, limit?, capabilities?}` | Streams `snapshot`, then `appended` or `replacement`, with `error` and `end` as the app reads them. `nativeChat.unsubscribe {subscriptionId}` ends it. |
@@ -244,9 +246,13 @@ phone accepts a host with `minCompatibleMobileVersion` 2 or lower.
 `format:"ansi"`, `strip_ansi:false`), with every line break as CR LF.
 
 The size is the pane's real size. The bridge reads it from herdr's `pane.layout` (the rect's width and height) and
-announces it with `displayMode:"desktop"`. The phone's viewport is not used: herdr cannot fit a pane to the phone
-without changing the desktop layout, so the terminal is shown at the pane's own width and its lines do not wrap at
-the phone's width. Only when herdr gives no layout for the pane is the phone's viewport announced, with `displayMode:"auto"`.
+announces it with `displayMode:"desktop"`. When the phone sends `viewport` with `terminal.subscribe` and herdr supports
+the pane size override, the bridge holds the pane's PTY at the phone's viewport instead, and announces that size in
+`displayMode:"desktop"` (the terminal is exact at that size). The hold is one herdr connection per stream key
+(`handle:client`): `terminal.updateViewport` resizes it, and unsubscribing or disconnecting closes it, which clears the
+size in herdr and gives the pane back to the desktop. Without the override, the phone's viewport is not used: the
+terminal is shown at the pane's own width and its lines do not wrap at the phone's width. Only when herdr gives no
+layout for the pane is the phone's viewport announced, with `displayMode:"auto"`.
 
 The size is read every second. A change sends the screen again as a resize: in binary mode a SnapshotStart whose meta
 has `kind:"resized"`, its chunks and a SnapshotEnd; in JSON mode `{type:"resized", cols, rows, displayMode, serialized}`.
@@ -400,7 +406,7 @@ Caps: a text file is read up to 1 MiB and marked `truncated` when cut; an image 
 
 Git runs only through one runner (`git.rs`). Its allowlist is the verbs `status`, `diff`, `log`, `show`, `merge-base` and `rev-parse`, each with the read-only options the code lists: for example `--porcelain=v2 -z --branch` for status, `--no-ext-diff --no-textconv` for diff, and `--no-show-signature` for log and show, so a repository's own signature settings never run gpg. Any other verb, and any other option (`--output`, `--ext-diff`, `--textconv`, `-c`, `--git-dir`), is refused as `git_refused` before git starts. A revision from the phone is 1 to 255 characters from `[A-Za-z0-9._/@+-]` with no leading `-` and no `..`; a commit id is 40 or 64 hex digits; paths follow `--`. git runs with `-c core.fsmonitor= -c core.hooksPath=/dev/null` and `GIT_OPTIONAL_LOCKS=0`, with `GIT_DIR` and `GIT_WORK_TREE` removed from its environment, a 10 s limit and an 8 MiB output cap.
 
-Apart from pins and `terminal.clearBuffer` (Ctrl-L into the pane), none of these methods writes.
+Apart from pins, `terminal.clearBuffer` (Ctrl-L into the pane) and the pane size hold of `terminal.subscribe` and `terminal.updateViewport`, none of these methods writes.
 
 ## Chat view
 

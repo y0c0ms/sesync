@@ -109,7 +109,14 @@ fn log_call(method: &str, target: &str, reply: Option<&Value>, started: Instant)
         Some(code) => format!("error {code}"),
         None => "ok".to_string(),
     };
-    eprintln!("sesync bridge: rpc {method} {target} {outcome} {}ms", started.elapsed().as_millis());
+    // A viewport update that resized the pane names the size it set.
+    let resize = match reply.map(|r| &r["result"]) {
+        Some(result) if result["applied"].as_bool() == Some(true) => {
+            format!(" resized {}x{}", result["cols"], result["rows"])
+        }
+        _ => String::new(),
+    };
+    eprintln!("sesync bridge: rpc {method} {target} {outcome}{resize} {}ms", started.elapsed().as_millis());
 }
 
 fn answer(request: &Value, ctx: &Ctx, conn: &Conn, caller: Kind) -> Option<Value> {
@@ -156,6 +163,8 @@ fn answer(request: &Value, ctx: &Ctx, conn: &Conn, caller: Kind) -> Option<Value
         "accounts.list" => usage::accounts_list(&params, ctx),
         "worktree.set" => pins::set(&params, ctx),
         "terminal.clearBuffer" => terminal_clear(&params, ctx),
+        "terminal.updateViewport" => update_viewport(&params, ctx, conn),
+        "terminal.getAutoRestoreFit" => Ok(json!({ "ms": AUTO_RESTORE_FIT_MS })),
         "notifications.testPush" => notify::test_push(&params, ctx),
         "machines.grant" | "machines.accept" | "machines.list" | "machines.forget" | "devices.revoke" if caller == Kind::Machine => {
             return Some(error(&id, "forbidden", "a machine cannot change which machines see each other; only a phone can"));
@@ -574,9 +583,14 @@ fn terminal_subscribe(params: &Value, ctx: &Ctx, conn: &Conn, id: &Value) -> Res
     let client = params["client"]["id"].as_str().unwrap_or("");
     let key = if client.is_empty() { handle.clone() } else { format!("{handle}:{client}") };
     let binary = params["capabilities"]["terminalBinaryStream"].as_u64() == Some(1);
-    // The pane's real size, as herdr lays it out: the phone shows the pane as it is. Only when herdr cannot
-    // give a size is the phone's viewport announced, in auto mode.
-    let (cols, rows, display_mode) = match herdr::pane_size(ctx.herdr.as_ref(), &pane.pane_id) {
+    // The pane's size is the phone's viewport while the phone views it: herdr's size override holds the PTY at it
+    // until this stream stops. Without the override (an older herdr) the pane's size is the one herdr lays it out at,
+    // and only when herdr cannot give a size is the phone's viewport announced, in auto mode.
+    let held = viewport_param(params).and_then(|(cols, rows)| {
+        ctx.herdr.hold_pane_size(&pane.pane_id, cols, rows).ok().map(|lease| (lease, cols, rows))
+    });
+    let held_size = held.is_some();
+    let (cols, rows, display_mode) = match held.as_ref().map(|(_, cols, rows)| (*cols, *rows)).or_else(|| herdr::pane_size(ctx.herdr.as_ref(), &pane.pane_id)) {
         Some((cols, rows)) => (cols, rows, stream::DESKTOP),
         None => {
             let cols = params["viewport"]["cols"].as_u64().unwrap_or(80).clamp(1, 1000) as u32;
@@ -584,6 +598,9 @@ fn terminal_subscribe(params: &Value, ctx: &Ctx, conn: &Conn, id: &Value) -> Res
             (cols, rows, stream::AUTO)
         }
     };
+    if held_size {
+        eprintln!("sesync bridge: rpc terminal.subscribe {handle} held at {cols}x{rows}");
+    }
     let shown = stream::screen_text(
         &herdr::read_visible(ctx.herdr.as_ref(), &pane.pane_id).map_err(|m| ("herdr_unavailable", m))?,
     );
@@ -595,7 +612,10 @@ fn terminal_subscribe(params: &Value, ctx: &Ctx, conn: &Conn, id: &Value) -> Res
     };
     let mark = stream::HistoryMark::after(&history);
     let stream_id = conn.next_stream_id();
-    let stop = conn.register(key, id.clone());
+    let stop = conn.register(key.clone(), id.clone());
+    if let Some((lease, _, _)) = held {
+        conn.hold_size(&key, lease);
+    }
     let head = if binary {
         json!({ "type": "subscribed", "streamId": stream_id, "lines": [], "truncated": false,
                 "cols": cols, "rows": rows, "displayMode": display_mode, "seq": 0 })
@@ -615,6 +635,7 @@ fn terminal_subscribe(params: &Value, ctx: &Ctx, conn: &Conn, id: &Value) -> Res
         cols,
         rows,
         display_mode,
+        held_size,
         stop,
         shown,
         history,
@@ -623,6 +644,40 @@ fn terminal_subscribe(params: &Value, ctx: &Ctx, conn: &Conn, id: &Value) -> Res
     thread::spawn(move || stream::run_terminal(term));
     Ok(())
 }
+
+/// `terminal.updateViewport`: the phone's viewport becomes the pane's size for this connection's client. A size already
+/// held under the client's key is resized; otherwise herdr is asked to hold one. A herdr without the size override
+/// answers `updated: false`, which leaves the pane at its layout size.
+fn update_viewport(params: &Value, ctx: &Ctx, conn: &Conn) -> Result<Value, Failure> {
+    let handle = handle_param(params)?;
+    let client = params["client"]["id"].as_str().unwrap_or("");
+    let key = if client.is_empty() { handle.clone() } else { format!("{handle}:{client}") };
+    let (cols, rows) = viewport_param(params).ok_or(("bad_request", "missing viewport cols and rows".to_string()))?;
+    if let Some(resized) = conn.resize_held(&key, cols, rows) {
+        resized.map_err(|m| ("herdr_unavailable", m))?;
+        return Ok(json!({ "updated": true, "applied": true, "cols": cols, "rows": rows }));
+    }
+    let pane = find_terminal(ctx, &handle)?;
+    match ctx.herdr.hold_pane_size(&pane.pane_id, cols, rows) {
+        Ok(lease) => {
+            conn.hold_size(&key, lease);
+            Ok(json!({ "updated": true, "applied": true, "cols": cols, "rows": rows }))
+        }
+        Err(_) => Ok(json!({ "updated": false, "applied": false })),
+    }
+}
+
+/// The viewport a phone sends with `terminal.subscribe` or `terminal.updateViewport`, clamped to what a terminal
+/// shows (1..=1000 columns, 1..=500 rows). None when either size is missing.
+fn viewport_param(params: &Value) -> Option<(u32, u32)> {
+    let cols = params["viewport"]["cols"].as_u64()?.clamp(1, 1000) as u32;
+    let rows = params["viewport"]["rows"].as_u64()?.clamp(1, 500) as u32;
+    Some((cols, rows))
+}
+
+/// The auto-restore delay the desktop reports (its default). A held size is cleared when the phone unsubscribes or
+/// disconnects, not after this delay, so the value only reports the setting.
+pub const AUTO_RESTORE_FIT_MS: u64 = 300_000;
 
 fn unsubscribe(params: &Value, conn: &Conn) -> Value {
     let key = params["subscriptionId"].as_str().map(str::to_string);
@@ -1263,6 +1318,55 @@ mod tests {
     /// The tab label `herdr_open` gives a conversation's tab: its harness, its title, and its session tag.
     fn session_label(conv: &Conversation) -> String {
         crate::herdr_open::tab_label(&conv.harness, &conv.title, &crate::herdr_open::session_tag(&conv.key))
+    }
+
+    #[test]
+    fn a_viewport_subscribe_holds_the_pane_at_the_phones_size_until_unsubscribe() {
+        let herdr = crate::bridge::testkit::FakeHerdr::new();
+        let pane = herdr.open_tab("w-main", "terminal: a", "/work/a", &[]);
+        let c = crate::bridge::testkit::ctx_on(vec![], herdr.clone(), crate::bridge::start::Launch::default(), &crate::bridge::testkit::sandbox("viewport-hold"));
+        let (conn, mut rx) = conn();
+        let key = format!("{}:phone", pane.terminal_id);
+        let _ = dispatch(&req("sub", "terminal.subscribe", json!({"terminal": pane.terminal_id, "client": {"id": "phone"}, "viewport": {"cols": 51, "rows": 30}})), &c, &conn);
+        let head = first_event(&mut rx);
+        assert_eq!((head["cols"].as_u64(), head["rows"].as_u64()), (Some(51), Some(30)), "{head}");
+        assert_eq!(herdr.size_override(&pane.pane_id), Some((51, 30)), "the pane is held at the phone's viewport");
+
+        let update = dispatch(&req("u", "terminal.updateViewport", json!({"terminal": pane.terminal_id, "client": {"id": "phone", "type": "mobile"}, "viewport": {"cols": 40, "rows": 20}})), &c, &conn).unwrap();
+        assert_eq!((update["result"]["updated"].clone(), update["result"]["applied"].clone()), (json!(true), json!(true)), "{update}");
+        assert_eq!(herdr.size_override(&pane.pane_id), Some((40, 20)), "a viewport update resizes the held pane");
+
+        let stopped = dispatch(&req("x", "terminal.unsubscribe", json!({"subscriptionId": key})), &c, &conn).unwrap();
+        assert_eq!(stopped["result"]["unsubscribed"], true, "{stopped}");
+        assert_eq!(herdr.size_override(&pane.pane_id), None, "unsubscribing gives the pane back to the desktop");
+    }
+
+    #[test]
+    fn a_viewport_update_on_a_herdr_without_the_size_override_is_not_an_error_and_resizes_nothing() {
+        let herdr = crate::bridge::testkit::FakeHerdr::without_size_override();
+        let pane = herdr.open_tab("w-main", "terminal: a", "/work/a", &[]);
+        let c = crate::bridge::testkit::ctx_on(vec![], herdr.clone(), crate::bridge::start::Launch::default(), &crate::bridge::testkit::sandbox("viewport-refused"));
+        let (conn, _rx) = conn();
+        let update = dispatch(&req("u", "terminal.updateViewport", json!({"terminal": pane.terminal_id, "client": {"id": "phone"}, "viewport": {"cols": 40, "rows": 20}})), &c, &conn).unwrap();
+        assert!(update.get("error").is_none(), "{update}");
+        assert_eq!((update["result"]["updated"].clone(), update["result"]["applied"].clone()), (json!(false), json!(false)), "{update}");
+        assert_eq!(herdr.size_override(&pane.pane_id), None);
+    }
+
+    #[test]
+    fn get_auto_restore_fit_reports_the_desktop_default() {
+        let c = crate::bridge::testkit::ctx_with(vec![], &crate::bridge::testkit::sandbox("auto-restore-fit"));
+        let (conn, _rx) = conn();
+        let reply = dispatch(&req("g", "terminal.getAutoRestoreFit", json!({})), &c, &conn).unwrap();
+        assert_eq!(reply["result"]["ms"], json!(300_000), "{reply}");
+    }
+
+    #[test]
+    fn a_viewport_update_for_a_missing_terminal_is_refused() {
+        let c = crate::bridge::testkit::ctx_with(vec![], &crate::bridge::testkit::sandbox("viewport-missing"));
+        let (conn, _rx) = conn();
+        let reply = dispatch(&req("u", "terminal.updateViewport", json!({"terminal": "term_zzz", "client": {"id": "phone"}, "viewport": {"cols": 40, "rows": 20}})), &c, &conn).unwrap();
+        assert!(reply["error"].is_object(), "{reply}");
     }
 
     #[test]
