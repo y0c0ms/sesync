@@ -1135,11 +1135,14 @@ mod tests {
     #[test]
     fn worktree_rows_name_the_harness_of_their_conversation() {
         let c_ = conv("a", "/s/a.jsonl", "/work/a", 1.0);
+        let spidair = Conversation { harness: "spidair".into(), ..conv("b", "/s/b.jsonl", "/work/b", 2.0) };
         let herdr = crate::bridge::testkit::FakeHerdr::new();
-        let c = resuming_ctx(vec![c_], &herdr);
+        let c = resuming_ctx(vec![c_.clone(), spidair.clone()], &herdr);
         let (conn, _rx) = conn();
         let reply = dispatch(&req("w", "worktree.ps", json!({})), &c, &conn).unwrap();
-        assert_eq!(reply["result"]["worktrees"][0]["conversationAgent"], "omp", "{reply}");
+        let row = |id: String| reply["result"]["worktrees"].as_array().unwrap().iter().find(|r| r["worktreeId"] == id.as_str()).unwrap().clone();
+        assert_eq!(row(c_.worktree_id())["conversationAgent"], "omp", "{reply}");
+        assert_eq!(row(spidair.worktree_id())["conversationAgent"], "spidair", "{reply}");
     }
 
     #[test]
