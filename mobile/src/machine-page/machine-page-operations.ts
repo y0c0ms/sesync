@@ -1,7 +1,11 @@
 import { z } from 'zod'
 import { bindDeferredRpcOperation, defineRpcOperation } from '../transport/rpc-operation'
 import { rpcResultVariant } from '../transport/rpc-operation-result-reader'
-import { machineCatalogSchema, machineTerminalListSchema } from './machine-page-reply-schema'
+import {
+  machineCatalogSchema,
+  machineRepoListSchema,
+  machineTerminalListSchema
+} from './machine-page-reply-schema'
 
 // Refusals must reach the page as errors: an empty skip would read as a machine with nothing running.
 export const machineTerminalListRead = bindDeferredRpcOperation(
@@ -21,6 +25,16 @@ export const machineCatalogRead = bindDeferredRpcOperation(
     acceptance: 'require-result-or-throw-message',
     barrier: 'after-caller-barrier',
     read: rpcResultVariant('machine-catalog', machineCatalogSchema)
+  })
+)
+
+export const machineRepoListRead = bindDeferredRpcOperation(
+  defineRpcOperation({
+    name: 'machine.repo-list',
+    method: 'repo.list',
+    acceptance: 'require-result-or-throw-message',
+    barrier: 'after-caller-barrier',
+    read: rpcResultVariant('machine-repo-list', machineRepoListSchema)
   })
 )
 

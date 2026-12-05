@@ -7,6 +7,7 @@ export type LivePaneState = 'working' | 'waiting' | 'idle'
 
 export type LiveAgentPane = {
   handle: string
+  worktreeId: string
   harness: string
   title: string
   folder: string
@@ -16,6 +17,7 @@ export type LiveAgentPane = {
 
 export type LiveShellPane = {
   handle: string
+  worktreeId: string
   title: string
   folder: string
   folderPath: string
@@ -60,6 +62,11 @@ export function paneDotStates(
   return states
 }
 // A pane without an agent identity is a plain shell; those fold into one row on the page.
+// The session screen selects a tab by `${tabId}:${leafId}`; the host's session tab for a pane has id and leaf both equal to its terminal handle.
+export function sessionPaneKey(handle: string): string {
+  return `${handle}:${handle}`
+}
+
 export function buildLivePanes(
   terminals: readonly MachineTerminalRow[],
   dotStateByHandle: ReadonlyMap<string, AgentDotState>
@@ -71,6 +78,7 @@ export function buildLivePanes(
     if (terminal.agentIdentity === undefined) {
       shells.push({
         handle: terminal.handle,
+        worktreeId: terminal.worktreeId,
         title: terminal.title,
         folder,
         folderPath: terminal.worktreePath
@@ -79,6 +87,7 @@ export function buildLivePanes(
     }
     agents.push({
       handle: terminal.handle,
+      worktreeId: terminal.worktreeId,
       harness: terminal.agentIdentity,
       title: terminal.title,
       folder,

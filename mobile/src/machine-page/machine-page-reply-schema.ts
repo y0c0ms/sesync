@@ -36,6 +36,16 @@ const machineCatalogRowSchema = z.looseObject({
   agents: salvagingArray(machineAgentRowSchema).catch([])
 })
 
+const machineRepoRowSchema = z.looseObject({
+  id: z.string().min(1),
+  displayName: z.string(),
+  path: z.string()
+})
+
+export const machineRepoListSchema = z.looseObject({
+  repos: salvagingArray(machineRepoRowSchema)
+})
+
 export const machineCatalogSchema = z.looseObject({
   worktrees: salvagingArray(machineCatalogRowSchema)
 })
@@ -43,3 +53,4 @@ export const machineCatalogSchema = z.looseObject({
 export type MachineCatalogRow = z.output<typeof machineCatalogRowSchema>
 export type MachineAgentRow = z.output<typeof machineAgentRowSchema>
 export type MachineTerminalRow = z.output<typeof machineTerminalRowSchema>
+export type MachineRepoRow = z.output<typeof machineRepoRowSchema>
