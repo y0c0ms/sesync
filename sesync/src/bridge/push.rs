@@ -44,13 +44,17 @@ pub struct MachineSource {
     pub herdr: Arc<dyn super::herdr::Herdr>,
     pub machine: String,
     pub reach: sesync_protocol::registry::Reach,
+    /// The prompts the mailbox finished, carried in the summary so a viewer sees what became of them.
+    pub ledger: Arc<super::mailbox::Ledger>,
 }
 
 impl SummarySource for MachineSource {
     fn build(&self) -> Result<Summary, String> {
         let conversations = self.catalog.conversations()?;
         let panes = super::terminals::running_panes(self.herdr.as_ref(), &conversations)?;
-        Ok(summary::build_from(&conversations, &panes, &self.machine, self.reach, now()))
+        let mut built = summary::build_from(&conversations, &panes, &self.machine, self.reach, now());
+        built.acks = self.ledger.recent();
+        Ok(built)
     }
 }
 
@@ -307,6 +311,7 @@ mod tests {
                 id: "conv-a".into(), title: title.into(), harness: "omp".into(),
                 state: "closed".into(), open: false, updated: 1,
             }],
+            acks: Vec::new(),
         }
     }
 

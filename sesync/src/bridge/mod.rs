@@ -24,6 +24,8 @@ pub mod e2ee;
 pub mod hybrid;
 pub mod herdr;
 pub mod keys;
+pub mod mailbox;
+pub mod mailbox_key;
 pub mod net;
 pub mod offer;
 pub mod rpc;
@@ -39,6 +41,7 @@ pub mod transcript;
 pub mod transfer;
 pub mod uploads;
 pub mod usage;
+pub mod v3seal;
 
 /// The port Orca's desktop listens on, and so the port the app dials.
 pub const DEFAULT_PORT: u16 = 6768;

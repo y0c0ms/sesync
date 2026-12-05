@@ -23,6 +23,10 @@ pub struct Summary {
     pub at: u64,
     /// Sorted by `id`, so two builds of one state are byte-equal.
     pub sessions: Vec<SessionRow>,
+    /// The newest prompts this machine finished from the mailbox, oldest first: how a viewer learns what
+    /// became of a queued prompt. Absent when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub acks: Vec<super::mailbox::Outcome>,
 }
 
 /// One session in the summary: everything a viewer needs to draw a row and decide to attach.
@@ -66,7 +70,7 @@ pub fn build_from(conversations: &[Conversation], panes: &[Running], machine: &s
         }
     }).collect();
     sessions.sort_by(|a, b| a.id.cmp(&b.id));
-    Summary { machine: machine.to_string(), reach, at: now, sessions }
+    Summary { machine: machine.to_string(), reach, at: now, sessions, acks: Vec::new() }
 }
 
 /// What the watcher compares: the same state gives the same fingerprint, and a changed title, state,

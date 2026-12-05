@@ -1182,6 +1182,8 @@ limits are in [PROTOCOL.md](PROTOCOL.md).
 | `SESYNC_TEAM_TOKEN`, `SESYNC_TEAM_MACHINE`, `SESYNC_TEAM_SPACE` | from credential | optional overrides |
 | `SESYNC_TEAM_ALLOW_HTTP` | unset | `1` allows a token to travel over plain `http://` to a non-loopback team server (a deliberately private network such as a WireGuard mesh); otherwise only `https://` or loopback is accepted (`team_url.rs`) |
 | `SESYNC_TEAM_QUIET` | `120` | team quiet seconds before a push is due |
+| `SESYNC_CHECK_SECONDS` (bridge) | `60` | the mailbox check interval, 30 to 60 (`machine.checkSeconds`) |
+| `SESYNC_FAST_SECONDS` (bridge) | `3` | the mailbox fast-mode interval, 1 to 60 (`machine.fastSeconds`) |
 | `SESYNC_TEAM_URL` (bridge) | unset | the machine's team service (`machine.team.url`); an override between the settings file and a command-line flag |
 | `SESYNC_TEAM_SPACE` (bridge) | the credential's space | `machine.team.space` |
 | `SESYNC_CA_FILE` | unset | **refused** when set: this release trusts the operating system's certificate store only. The refusal names the variable; it is never silently ignored |

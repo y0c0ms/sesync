@@ -30,6 +30,18 @@ and asks for it. Nothing here opens a firewall port: the host's firewall decides
 machine's values, all optional: `endpoint`, `allow`, `ntfyUrl`, `ntfyTopic`, `ntfyTokenCommand`, `whisperUrl`,
 `whisperModel`, `whisperLanguage`. A flag wins over the file, and for dictation the `SESYNC_WHISPER_*` variables do
 too. An unknown field or broken JSON stops the bridge with the file's name, so a typo never falls back silently.
+Version 2 of the file (`"version": 2`) adds the machine's mailbox timing, under `machine`. A file that names
+one of these keys while its own `version` is lower is refused, and the error names the key and the version that
+introduces it:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `machine.checkSeconds` | `60` | idle check interval, 30 to 60 (`SESYNC_CHECK_SECONDS`) |
+| `machine.busyCheckSeconds` | `10` | check interval while an agent here is working or waiting; `0` turns the heuristic off, otherwise 5 to 60 |
+| `machine.fastSeconds` | `3` | check interval for `fastWindowSeconds` after activity, 1 to 60 (`SESYNC_FAST_SECONDS`) |
+| `machine.fastWindowSeconds` | `60` | how long fast mode lasts, 1 to 600 |
+| `machine.link` | `false` | keep a socket open for a two-way machine behind NAT; stored now, used with the socket (Phase 3). The work machines stay outbound-only |
+
 With no file the defaults are generic: no endpoint, the allowlist `127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10`
 (loopback, the private ranges, the shared VPN range), no ntfy push and no dictation.
 
@@ -61,7 +73,17 @@ conversations of the others.
 | `sesync machine endpoint <name> <ws://address>` / `--clear` | Dials that machine at this address from here instead of the endpoint its pairing or grant names (a tunnel such as wireproxy's `ws://127.0.0.1:16768`). Kept when a phone grant replaces the entry, since the phone only knows the address it dials; `--clear` goes back to the paired endpoint. `list` shows both. |
 | `sesync machine send <name> <file or folder>` | Uploads a file (a folder as a zip) into that machine's inbox folder and prints the path it landed at. A name that is taken gets a number; nothing is overwritten. See File transfer. |
 | `sesync machine get <name> <path there> [<folder here>]` | Downloads a file, or a folder as a zip, from that machine into a folder here (default: the current directory). Nothing is overwritten. See File transfer. |
-| `sesync machine prompt <name> <conversation> <text \| -> [--open] [--wait[=<seconds>]]` | Sends a prompt turn to that conversation's agent: `terminal.send` with `enter`, the phone composer's call, so the other bridge claims the conversation in sesync-lock for the turn, prompts a detected agent through herdr's agent API, and refuses a pane waiting on a question (`agent_waiting_on_prompt`) or a conversation whose pane no longer runs its agent. `-` reads the text from stdin. A closed conversation is refused unless `--open` is given, which resumes it there first (`session.tabs.createTerminal`, as attach `--open`): under its own session, never a fresh one, and refused when its agent already runs there. `--wait` polls `worktree.ps` every 2 s until the agent is no longer `working` and its transcript has an assistant answer newer than the one before the prompt, then prints that answer (`Settled::Answered`); a `blocked` agent or the time limit (default 600 s) exits 1 with what to do. This is how an agent on one machine hands work to an agent on another: `skills/prompt-agent-over-bridge`. |
+| `sesync machine prompt <name> <text> [--conversation <id or title>] [--wait[=<seconds>]]` queues a prompt
+for a team machine through the team service's mailbox (Phase 2; see "The mailbox" below). It needs a team on this
+machine. The target is the one conversation open on that machine, or the one named with `--conversation`; it is
+refused when none or several are open. The machine's mailbox key must verify under its device key in the team's
+signed list before anything is sealed. The prompt is typed within one check interval, once, through the phone's turn
+rule; `--wait` (default 600 s) prints the outcome from the machine's summary. The older form,
+`sesync machine prompt <name> <conversation> <text | ->`, still goes over the phone protocol.
+
+`sesync machine prompt <name> <conversation> <text \| -> [--open] [--wait[=<seconds>]]` | Sends a prompt turn to that conversation's agent: `terminal.send` with `enter`, the phone composer's call, so the other bridge claims the conversation in sesync-lock for the turn, prompts a detected agent through herdr's agent API, and refuses a pane waiting on a question (`agent_waiting_on_prompt`) or a conversation whose pane no longer runs its agent. `-` reads the text from stdin. A closed conversation is refused unless `--open` is given, which resumes it there first (`session.tabs.createTerminal`, as attach `--open`): under its own session, never a fresh one, and refused when its agent already runs there. `--wait` polls `worktree.ps` every 2 s until the agent is no longer `working` and its transcript has an assistant answer newer than the one before the prompt, then prints that answer (`Settled::Answered`); a `blocked` agent or the time limit (default 600 s) exits 1 with what to do. This is how an agent on one machine hands work to an agent on another: `skills/prompt-agent-over-bridge`. |
+| `sesync bridge mailbox status` | This machine's mailbox key fingerprint, its check timing, link setting, and when it last checked. Reads files only. |
+| `sesync bridge mailbox seen` | The prompts this machine finished, oldest first: time, outcome, prompt id (the last 512). |
 | `sesync machine read <name> <conversation> [<count>]` | Prints the conversation's last messages (default 10, at most 200), oldest first: role, text, and each tool call by name; tool output is left out. Reads `nativeChat.readSession` by the conversation's journal session id: `worktree.ps` rows carry it as `sessionId` (also for a closed conversation); a bridge too old to list it answers only for an open pane, through `session.tabs.list`. |
 
 `machines.json` sits in `$SESYNC_CONFIG_DIR` (default `~/.config/sesync/`), `0600`, written atomically: it holds
@@ -519,3 +541,39 @@ cd tools/bridge-interop && npm install && ORCA_PHONE_DIR=~/projects/orca-phone n
 ```
 
 Not verified here: a real phone, the emulator run (orca-phone `fork/e2e`), a live `omp usage --json` run, Claude Code approvals, and real ntfy delivery.
+
+### The mailbox (Phase 2)
+
+`sesync bridge serve` on an `outbound-only` machine with a team runs a check loop. It never holds a connection:
+every interval it posts `/v1/machines/check` with the envelopes it finished since its last check, and gets up to
+eight sealed prompts back in order. Each one is opened with the machine's keys (`mailbox.key`, beside `server.key`,
+and the pinned `server.key` X25519 key), its signer must be a device in the team's signed list, and it is applied
+once:
+
+- **Typed through the phone's rule.** The conversation's pane gets the text and Enter (`rpc::submit_prompt`), and
+  the conversation is claimed in sesync-lock for the turn. A conversation another turn holds is refused: the outcome
+  is `locked`, and nothing is typed over it.
+- **Outcomes.** `sent`, `not_open` (no running pane for the conversation), `not_running` (the agent quit and the shell
+  is left), `waiting` (the pane is waiting on a question), `locked`, `expired`, `refused` (wrong machine or space, not
+  a listed signer, empty text, or no Enter), `failed`. The outcome is recorded in `mailbox-seen.json` before the
+  envelope is acked, and the newest 32 ride in the next summary (`acks`), so a viewer sees what became of its prompt.
+- **Exactly once.** The ledger remembers the last 512 prompt ids; a redelivered envelope is acked and not typed again.
+  A prompt's outcome is final: a `failed` prompt is not retried by the machine.
+
+The interval is 60 s when idle, 10 s while an agent here works or waits, and 3 s for a minute after a prompt
+arrives or while the service reports more mail waiting. Each wait varies by up to ±10 % so machines do not check in
+step. A failed check keeps its acks for the next one.
+
+A prompt is sealed to the machine with `v3seal`, a post-quantum hybrid: the viewer's fresh X25519 key and a fresh
+ML-KEM-768 key, against the machine's pinned X25519 key and its mailbox ML-KEM-768 key; the keys come from the
+handshake's derivation (HKDF-SHA384, the handshake label), and the payload is AES-256-GCM. The plaintext is a JSON
+prompt signed by the sender's Ed25519 device key over its header, target, text and the envelope's own ephemeral keys.
+Envelopes are padded to a kilobyte. The byte format is pinned by the shared vectors in
+`sesync/tests/fixtures/v3seal/vectors.json`, which the app implements against.
+
+The mailbox key's public half is published as `kem_pub`, signed by the device key (`kem_sig`), so the service cannot
+substitute it. Removing a device from the team drops every envelope it sent and every envelope queued for it.
+
+`sesync bridge mailbox status` and `seen` show what this machine has done; `sesync machine prompt <machine> <text>`
+queues from another machine.
+
