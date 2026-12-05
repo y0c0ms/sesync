@@ -4,6 +4,31 @@ Snapshot, not truth. When this file disagrees with the code or the tests, the co
 tests win, and you fix this file. Update it at the end of every work session. The history of
 earlier sessions is in `git log`.
 
+## State on 2026-12-05 (the mailbox, Phase 2; branch `sesync/mailbox`, not merged)
+
+| Area | State |
+|---|---|
+| **Mailbox (new, Phase 2)** | A viewer queues a sealed prompt for an outbound-only machine (`sesync machine prompt <machine> <text>`, `--conversation`, `--wait`). The service holds it (caps, dedupe, expiry, rates; a removed device's mail is dropped). The machine's check loop (60 s; 10 s while an agent works or waits; 3 s fast mode) opens it with its device box key, checks the signer is a listed device, and types it once through the phone's turn rule. The outcome (`sent`, `locked`, `not_open`, …) is recorded before the ack and carried in the next summary. The live suite (`sesync/tests/mailbox_live.rs`, real team-server and Postgres) proves exactly-once typing and the held-turn refusal. |
+| **Envelope (`v3seal`)** | ML-KEM-768 with the handshake's derivation, AES-256-GCM, a signature inside the sealed plaintext. Shared vectors: `sesync/tests/fixtures/v3seal/vectors.json`. |
+| **Config** | `version: 2`. New keys `machine.checkSeconds`, `busyCheckSeconds`, `fastSeconds`, `fastWindowSeconds`, `link` (default off). A key that needs a later version is refused with its name. |
+| **Commands** | `sesync bridge mailbox status|seen`. The phone's two-operand `sesync machine prompt` is unchanged. |
+| **Reach** | An inbound connection is a notice and never flips `reach` to two-way (§13.1 #2). Only an operator action does. |
+| **Deviation** | v3seal opens with the device box key, which Phase 1 publishes as `box_pub`. Design §6.2 named `server.key`, which is never published. |
+
+### Remaining gaps, named (not silently skipped)
+
+1. **Summary wrap, option A (decided 2026-12-05, not built).** Summary records (`machine:<id>`) are still `SR2`, wrapped
+   classically to each listed device. The target is `SR3` (ML-KEM-768 per recipient device, SHA-384, AES-256-GCM),
+   which needs each device's ML-KEM key in its entry in the admin-signed member list. That is a member-list format
+   change with an admin re-sign path for existing devices. It is the next work item for this branch.
+2. **Summary wrap, option B (Phase 2b, scheduled).** Team session records are `SR2` and stay classical. The re-seal
+   migration and the `SR2` refusal are in the design (§11 Phase 2b).
+3. **TUI "queue a prompt" row** (Machines tab): not built. It needs an input mode, a key handler, and a worker thread,
+   since the TUI may not block on the network (invariant 22).
+4. **Admin revoke** (`POST /v1/admin/machines` with `action: "revoke"`) still answers `501`. Removing the device from
+   the team is the revocation, and it drops that machine's mail.
+5. **`sesync-protocol`** is not published (§13.1 #7).
+
 ## State on 2026-12-04 (machine registry, Phase 1; branch `sesync/machine-registry`, merged with the v0.1.0 release line)
 
 ### What works
