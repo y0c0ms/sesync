@@ -10,7 +10,6 @@ use sesync::bridge::mailbox::{Applier, CredentialTrust, Checker, Ledger, PaneAct
 use sesync::bridge::push::{Cancel, MachineSource, Pusher, TeamSealer};
 use sesync::bridge::reach::ReachTracker;
 use sesync::bridge::turns::{LockTools, Turns};
-use sesync::bridge::mailbox_key;
 use sesync::machines::queue::{self, QueueArgs};
 use sesync::machines::registry::{Registry, TeamConfig};
 use sesync::sealed::Trust;
@@ -215,7 +214,8 @@ fn a_queued_prompt_is_typed_once_into_its_pane_and_its_outcome_comes_back_in_the
     let bridge_b = config_b.join("bridge");
     let device_b = sesync::device_keys::load_or_create(&config_b).unwrap();
     let device_b_box = *device_b.box_secret();
-    let mailbox = mailbox_key::load_or_create(&bridge_b.join(mailbox_key::FILE)).unwrap();
+    let device_b_seed = *device_b.kem_seed().expect("the device has a KEM seed after load_or_create");
+    let (kem_pub_b, kem_sig_b) = device_b.kem_registration(SPACE, TARGET).unwrap();
     let registry_b = registry_for(&base, &config_b);
     registry_b.register(&sesync_protocol::registry::RegisterRequest {
         space: SPACE.into(), machine: TARGET.into(), name: TARGET.into(),
@@ -223,8 +223,8 @@ fn a_queued_prompt_is_typed_once_into_its_pane_and_its_outcome_comes_back_in_the
         reach_source: sesync_protocol::registry::ReachSource::Default, platform: "linux".into(),
         capabilities: vec!["sesync.mailbox.v1".into()], direct_endpoint: String::new(),
         box_pub: device_b.public_box().to_vec(),
-        kem_pub: mailbox.kem_pub().to_vec(),
-        kem_sig: mailbox.kem_sig(device_b.signing_pkcs8(), SPACE, TARGET).unwrap(),
+        kem_pub: kem_pub_b,
+        kem_sig: kem_sig_b,
         inbound_at: 0,
     }).expect("the target registers with its mailbox key");
     let registry_a = registry_for(&base, &config_a);
@@ -258,7 +258,7 @@ fn a_queued_prompt_is_typed_once_into_its_pane_and_its_outcome_comes_back_in_the
         link: Arc::new(registry_b.clone()),
         trust: Arc::new(CredentialTrust { credential: team_join::credential_path(&config_b, SPACE) }),
         applier: Applier {
-            keys: mailbox.machine_keys(crypto_box::SecretKey::from_bytes(device_b_box)),
+            keys: sesync::bridge::v3seal::MachineKeys::from_device(crypto_box::SecretKey::from_bytes(device_b_box), &device_b_seed),
             space: SPACE.into(),
             machine: TARGET.into(),
             ledger: ledger.clone(),

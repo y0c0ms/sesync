@@ -25,7 +25,6 @@ pub mod hybrid;
 pub mod herdr;
 pub mod keys;
 pub mod mailbox;
-pub mod mailbox_key;
 pub mod net;
 pub mod offer;
 pub mod rpc;

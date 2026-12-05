@@ -82,7 +82,7 @@ rule; `--wait` (default 600 s) prints the outcome from the machine's summary. Th
 `sesync machine prompt <name> <conversation> <text | ->`, still goes over the phone protocol.
 
 `sesync machine prompt <name> <conversation> <text \| -> [--open] [--wait[=<seconds>]]` | Sends a prompt turn to that conversation's agent: `terminal.send` with `enter`, the phone composer's call, so the other bridge claims the conversation in sesync-lock for the turn, prompts a detected agent through herdr's agent API, and refuses a pane waiting on a question (`agent_waiting_on_prompt`) or a conversation whose pane no longer runs its agent. `-` reads the text from stdin. A closed conversation is refused unless `--open` is given, which resumes it there first (`session.tabs.createTerminal`, as attach `--open`): under its own session, never a fresh one, and refused when its agent already runs there. `--wait` polls `worktree.ps` every 2 s until the agent is no longer `working` and its transcript has an assistant answer newer than the one before the prompt, then prints that answer (`Settled::Answered`); a `blocked` agent or the time limit (default 600 s) exits 1 with what to do. This is how an agent on one machine hands work to an agent on another: `skills/prompt-agent-over-bridge`. |
-| `sesync bridge mailbox status` | This machine's mailbox key fingerprint, its check timing, link setting, and when it last checked. Reads files only. |
+| `sesync bridge mailbox status` | This machine's KEM key fingerprint, its check timing, link setting, and when it last checked. Reads files only. |
 | `sesync bridge mailbox seen` | The prompts this machine finished, oldest first: time, outcome, prompt id (the last 512). |
 | `sesync machine read <name> <conversation> [<count>]` | Prints the conversation's last messages (default 10, at most 200), oldest first: role, text, and each tool call by name; tool output is left out. Reads `nativeChat.readSession` by the conversation's journal session id: `worktree.ps` rows carry it as `sessionId` (also for a closed conversation); a bridge too old to list it answers only for an open pane, through `session.tabs.list`. |
 
@@ -546,8 +546,8 @@ Not verified here: a real phone, the emulator run (orca-phone `fork/e2e`), a liv
 
 `sesync bridge serve` on an `outbound-only` machine with a team runs a check loop. It never holds a connection:
 every interval it posts `/v1/machines/check` with the envelopes it finished since its last check, and gets up to
-eight sealed prompts back in order. Each one is opened with the machine's keys (`mailbox.key`, beside `server.key`,
-and the pinned `server.key` X25519 key), its signer must be a device in the team's signed list, and it is applied
+eight sealed prompts back in order. Each one is opened with the machine's keys (the device's ML-KEM-768 key and its device box key: the keys its
+member-list entry publishes), its signer must be a device in the team's signed list, and it is applied
 once:
 
 - **Typed through the phone's rule.** The conversation's pane gets the text and Enter (`rpc::submit_prompt`), and
@@ -571,8 +571,9 @@ prompt signed by the sender's Ed25519 device key over its header, target, text a
 Envelopes are padded to a kilobyte. The byte format is pinned by the shared vectors in
 `sesync/tests/fixtures/v3seal/vectors.json`, which the app implements against.
 
-The mailbox key's public half is published as `kem_pub`, signed by the device key (`kem_sig`), so the service cannot
-substitute it. Removing a device from the team drops every envelope it sent and every envelope queued for it.
+The device's KEM public key is published as `kem_pub`, signed by the device key (`kem_sig`). A viewer seals only to the
+key the admin-signed list carries for that device: `sesync team sign-keys <team>` signs a published key into the list,
+after checking its signature. So the service cannot substitute it. Removing a device from the team drops every envelope it sent and every envelope queued for it.
 
 `sesync bridge mailbox status` and `seen` show what this machine has done; `sesync machine prompt <machine> <text>`
 queues from another machine.

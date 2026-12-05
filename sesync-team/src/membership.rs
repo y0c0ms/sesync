@@ -14,6 +14,9 @@ pub struct Device {
     pair: Ed25519KeyPair,
     pkcs8: Vec<u8>,
     box_secret: crypto_box::SecretKey,
+    /// The device's ML-KEM-768 seed (summary records are wrapped to it). None for a device whose entry predates the
+    /// KEM key: such a device has the 64-byte legacy entry, and a summary seal refuses it.
+    kem_seed: Option<[u8; 64]>,
 }
 
 impl Device {
@@ -22,7 +25,23 @@ impl Device {
         let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).expect("system randomness is available");
         let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).expect("a fresh key parses");
         let box_secret = crypto_box::SecretKey::generate(&mut crypto_box::aead::OsRng);
-        Device { pair, pkcs8: pkcs8.as_ref().to_vec(), box_secret }
+        let mut kem_seed = [0u8; 64];
+        ring::rand::SecureRandom::fill(&rng, &mut kem_seed).expect("system randomness is available");
+        Device { pair, pkcs8: pkcs8.as_ref().to_vec(), box_secret, kem_seed: Some(kem_seed) }
+    }
+
+    /// The device's ML-KEM-768 public key (1184 bytes), if it has a KEM key.
+    pub fn kem_public(&self) -> Option<Vec<u8>> {
+        use ml_kem::KeyExport as _;
+        self.kem_seed.map(|seed| kem_decapsulation(&seed).encapsulation_key().to_bytes().to_vec())
+    }
+
+    /// The ML-KEM-768 seed, for the device's own file.
+    pub fn kem_seed_bytes(&self) -> Option<[u8; 64]> { self.kem_seed }
+
+    /// The ML-KEM-768 decapsulation key, to open what was wrapped to this device; None for a legacy device.
+    pub fn kem_decapsulation(&self) -> Option<ml_kem::DecapsulationKey<ml_kem::MlKem768>> {
+        self.kem_seed.map(|seed| kem_decapsulation(&seed))
     }
 
     /// The X25519 public key others wrap session keys to.
@@ -39,10 +58,17 @@ impl Device {
         unimplemented!("see agreement_key")
     }
 
-    /// Rebuild a device from its stored signing key and box key. Both are stored on the device.
+    /// Rebuild a device from its stored signing key and box key, without a KEM key (a legacy device).
     pub fn from_keys(pkcs8: &[u8], box_secret: [u8; 32]) -> Result<Device, MembershipError> {
         let pair = Ed25519KeyPair::from_pkcs8(pkcs8).map_err(|_| MembershipError::BadKey)?;
-        Ok(Device { pair, pkcs8: pkcs8.to_vec(), box_secret: crypto_box::SecretKey::from(box_secret) })
+        Ok(Device { pair, pkcs8: pkcs8.to_vec(), box_secret: crypto_box::SecretKey::from(box_secret), kem_seed: None })
+    }
+
+    /// Rebuild a device with its KEM seed: the entry it publishes carries the KEM public key.
+    pub fn from_keys_with_kem(pkcs8: &[u8], box_secret: [u8; 32], kem_seed: [u8; 64]) -> Result<Device, MembershipError> {
+        let mut device = Device::from_keys(pkcs8, box_secret)?;
+        device.kem_seed = Some(kem_seed);
+        Ok(device)
     }
 
     pub fn box_secret_bytes(&self) -> [u8; 32] { self.box_secret.to_bytes() }
@@ -67,11 +93,43 @@ pub struct MemberList {
     pub devices: Vec<Vec<u8>>,
 }
 
-/// One device entry: signing key and box key, concatenated. Both are 32 bytes.
+/// The ML-KEM-768 decapsulation key of a seed.
+fn kem_decapsulation(seed: &[u8; 64]) -> ml_kem::DecapsulationKey<ml_kem::MlKem768> {
+    ml_kem::DecapsulationKey::<ml_kem::MlKem768>::from_seed(ml_kem::Seed::from(*seed))
+}
+
+/// Bytes of an ML-KEM-768 public key, as a device entry carries it.
+pub const KEM_PUBLIC_LEN: usize = 1184;
+/// A legacy device entry: signing key and box key.
+pub const ENTRY_LEGACY_LEN: usize = 64;
+/// A device entry with its KEM key: signing key, box key, then the ML-KEM-768 public key.
+pub const ENTRY_KEM_LEN: usize = ENTRY_LEGACY_LEN + KEM_PUBLIC_LEN;
+
+/// One device entry: signing key, box key, and (when the device has one) its ML-KEM-768 public key. The admin's
+/// signature covers all of it, so the KEM key is as much the admin's word as the signing key.
 pub fn device_entry(d: &Device) -> Vec<u8> {
     let mut e = d.public_key();
     e.extend_from_slice(&d.box_public());
+    if let Some(kem) = d.kem_public() {
+        e.extend_from_slice(&kem);
+    }
     e
+}
+
+/// The X25519 box key of an entry, which both entry layouts carry.
+pub fn entry_box(entry: &[u8]) -> Option<&[u8]> {
+    (entry.len() >= ENTRY_LEGACY_LEN).then(|| &entry[32..ENTRY_LEGACY_LEN])
+}
+
+/// The ML-KEM-768 public key of an entry: present only in the layout with a KEM key.
+pub fn entry_kem(entry: &[u8]) -> Option<&[u8]> {
+    (entry.len() == ENTRY_KEM_LEN).then(|| &entry[ENTRY_LEGACY_LEN..])
+}
+
+/// Whether two entries are one device: the same signing key and box key. A device whose entry gains its KEM key
+/// is the same device, so the admin's re-sign replaces the entry rather than removing and re-adding the device.
+pub fn same_device(a: &[u8], b: &[u8]) -> bool {
+    a.len() >= ENTRY_LEGACY_LEN && b.len() >= ENTRY_LEGACY_LEN && a[..ENTRY_LEGACY_LEN] == b[..ENTRY_LEGACY_LEN]
 }
 
 /// The short form of a device entry that people compare out of band before the admin approves a
@@ -188,6 +246,8 @@ fn decode(b: &[u8]) -> Result<MemberList, MembershipError> {
 #[derive(Debug, PartialEq, Eq)]
 pub enum MembershipError {
     BadSignature,
+    /// A listed device has no ML-KEM-768 key (a legacy entry); `fingerprint` names it as the roster shows it.
+    NoKemKey { fingerprint: String },
     /// The list is older than one already held, so it is ignored.
     Stale { have: u64, got: u64 },
     Malformed,
@@ -225,11 +285,25 @@ impl Verifier {
         self.current.as_ref().map(|l| (l.version, l.devices.clone()))
     }
 
+    /// Every device entry of the current list, in list order.
+    pub fn entries(&self) -> Vec<Vec<u8>> {
+        self.current.as_ref().map_or(Vec::new(), |l| l.devices.clone())
+    }
+
     /// The box public keys of the devices in the current list: who a new session is wrapped to.
     pub fn box_keys(&self) -> Vec<Vec<u8>> {
         self.current.as_ref().map_or(Vec::new(), |l| {
-            l.devices.iter().filter(|e| e.len() == 64).map(|e| e[32..].to_vec()).collect()
+            l.devices.iter().filter_map(|e| entry_box(e).map(<[u8]>::to_vec)).collect()
         })
+    }
+
+    /// The ML-KEM-768 public keys of the devices in the current list, for a summary wrap. A device whose entry
+    /// has no KEM key is an error naming it: nothing is skipped.
+    pub fn kem_keys(&self) -> Result<Vec<Vec<u8>>, MembershipError> {
+        let Some(list) = self.current.as_ref() else { return Ok(Vec::new()) };
+        list.devices.iter().map(|e| {
+            entry_kem(e).map(<[u8]>::to_vec).ok_or_else(|| MembershipError::NoKemKey { fingerprint: fingerprint(e) })
+        }).collect()
     }
 
     /// Whether a device is listed, matched by its signing key (the first half of its entry).

@@ -218,8 +218,12 @@ pub fn roster<S: Store>(svc: &mut Service<S>, space: &str, now: u64) -> (u16, Va
         "fingerprint": crate::membership::fingerprint(&p.entry), "entry": hex(&p.entry),
         "requested_at": p.requested_at, "age_secs": now.saturating_sub(p.requested_at),
     })).collect();
+    let kem_pending: Vec<Value> = r.kem_pending.iter().map(|k| json!({
+        "member": k.member, "machine": k.machine, "entry": hex(&k.entry),
+        "kem_pub": hex(&k.kem_pub), "kem_sig": hex(&k.kem_sig),
+    })).collect();
     (200, json!({"space": space, "version": r.version, "signed_list": hex(&r.signed_list),
-                 "listed": listed, "pending": pending}))
+                 "listed": listed, "pending": pending, "kem_pending": kem_pending}))
 }
 
 fn from_hex(s: &str) -> Option<Vec<u8>> {

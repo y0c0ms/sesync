@@ -20,6 +20,8 @@
 use crate::membership::{Device, Verifier};
 
 const MAGIC: &[u8; 3] = b"SR2";
+/// A summary record: the same container as SR2, its data key wrapped per device with ML-KEM-768 (`kem_wrap`).
+const SUMMARY_MAGIC: &[u8; 3] = b"SR3";
 const AUTHOR_LEN: usize = 32;
 const SIG_LEN: usize = 64;
 
@@ -40,6 +42,8 @@ pub enum RecordError {
     /// replayed to roll the session back.
     Rollback { have: u64, got: u64 },
     BadSignature,
+    /// A machine summary sealed under the classical SR2 wrap. Refused: the machine re-pushes it as SR3.
+    ClassicalSummary,
 }
 
 /// What a reader expects a record to be: the space and conversation it was read from, and the
@@ -64,11 +68,22 @@ pub struct Opened {
 /// at `sequence`, for `space` and `conversation`.
 pub fn seal_record(author: &Device, list_version: u64, sequence: u64, space: &str, conversation: &str,
                    content: &[u8]) -> Result<Vec<u8>, RecordError> {
+    seal_as(MAGIC, author, list_version, sequence, space, conversation, content)
+}
+
+/// Build an SR3 summary record: the same container as `seal_record`, with `content` the `kem_wrap` payload.
+pub fn seal_summary_record(author: &Device, list_version: u64, sequence: u64, space: &str, conversation: &str,
+                           content: &[u8]) -> Result<Vec<u8>, RecordError> {
+    seal_as(SUMMARY_MAGIC, author, list_version, sequence, space, conversation, content)
+}
+
+fn seal_as(magic: &[u8; 3], author: &Device, list_version: u64, sequence: u64, space: &str, conversation: &str,
+           content: &[u8]) -> Result<Vec<u8>, RecordError> {
     let space_len = u16::try_from(space.len()).map_err(|_| RecordError::Malformed)?;
     let conv_len = u16::try_from(conversation.len()).map_err(|_| RecordError::Malformed)?;
     let mut out = Vec::with_capacity(MAGIC.len() + AUTHOR_LEN + 16 + 4 + space.len() + conversation.len()
         + SIG_LEN + content.len());
-    out.extend_from_slice(MAGIC);
+    out.extend_from_slice(magic);
     out.extend_from_slice(&author.public_key());
     out.extend_from_slice(&list_version.to_be_bytes());
     out.extend_from_slice(&sequence.to_be_bytes());
@@ -147,7 +162,16 @@ struct Parsed<'a> {
 }
 
 fn parse(rec: &[u8]) -> Result<Parsed<'_>, RecordError> {
-    if rec.len() < MAGIC.len() || &rec[..MAGIC.len()] != MAGIC {
+    parse_as(rec, MAGIC)
+}
+
+/// `parse` for a given magic. A summary reader that meets an SR2 record is told so: that record is the classical
+/// wrap, and it is refused by name rather than as an unknown format.
+fn parse_as<'a>(rec: &'a [u8], magic: &[u8; 3]) -> Result<Parsed<'a>, RecordError> {
+    if rec.len() < MAGIC.len() || &rec[..MAGIC.len()] != magic {
+        if magic == SUMMARY_MAGIC && rec.starts_with(MAGIC) {
+            return Err(RecordError::ClassicalSummary);
+        }
         return Err(RecordError::UnsupportedFormat);
     }
     let mut cur = Cursor { bytes: rec, at: MAGIC.len() };
@@ -165,7 +189,16 @@ fn parse(rec: &[u8]) -> Result<Parsed<'_>, RecordError> {
 /// its sequence. Checks run in this order: format, parse, space, conversation, list version, author,
 /// signature, sequence floor.
 pub fn open_record(verifier: &Verifier, expect: &Binding, rec: &[u8]) -> Result<Opened, RecordError> {
-    let p = parse(rec)?;
+    open_as(verifier, expect, rec, MAGIC)
+}
+
+/// `open_record` for an SR3 summary: the same checks, with the summary's magic.
+pub fn open_summary_record(verifier: &Verifier, expect: &Binding, rec: &[u8]) -> Result<Opened, RecordError> {
+    open_as(verifier, expect, rec, SUMMARY_MAGIC)
+}
+
+fn open_as(verifier: &Verifier, expect: &Binding, rec: &[u8], magic: &[u8; 3]) -> Result<Opened, RecordError> {
+    let p = parse_as(rec, magic)?;
     if p.space != expect.space {
         return Err(RecordError::WrongSpace);
     }
@@ -224,7 +257,16 @@ pub fn authorship(expect: &Binding, rec: &[u8]) -> Result<Authorship, RecordErro
 /// this writer's own text, sealed under a list it may no longer hold. Any other author is refused,
 /// so this never accepts another member's content; use `open_record` for that.
 pub fn open_own(expect: &Binding, me: &[u8], rec: &[u8]) -> Result<Opened, RecordError> {
-    let p = parse(rec)?;
+    open_own_as(expect, me, rec, MAGIC)
+}
+
+/// `open_own` for an SR3 summary the writer sealed itself.
+pub fn open_own_summary(expect: &Binding, me: &[u8], rec: &[u8]) -> Result<Opened, RecordError> {
+    open_own_as(expect, me, rec, SUMMARY_MAGIC)
+}
+
+fn open_own_as(expect: &Binding, me: &[u8], rec: &[u8], magic: &[u8; 3]) -> Result<Opened, RecordError> {
+    let p = parse_as(rec, magic)?;
     if p.space != expect.space {
         return Err(RecordError::WrongSpace);
     }

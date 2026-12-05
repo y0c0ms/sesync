@@ -146,7 +146,7 @@ fn a_session_appears_in_the_registry_summary_within_two_seconds() {
     let (version, sealed_bytes) = viewer.summary("laptop-b").expect("read").expect("a summary was pushed");
     assert_eq!(version, 1);
     let viewer_device = sesync::device_keys::load_or_create(&config).unwrap();
-    let opened = sealed::open_for_device(&viewer_device, &trust, &Binding {
+    let opened = sealed::open_summary_for_device(&viewer_device, &trust, &Binding {
         space: "team-a".into(), conversation: "machine:laptop-b".into(), min_sequence: 0,
     }, &sealed_bytes).expect("a listed device opens the summary");
     let summary = sesync::bridge::push::parse(&opened.content).expect("the summary parses");

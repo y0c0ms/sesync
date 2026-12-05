@@ -87,7 +87,7 @@ fn bob_request() -> PendingRow {
 }
 
 fn roster(devices: Vec<DeviceRow>, pending: Vec<PendingRow>) -> RosterView {
-    RosterView { name: "main".into(), version: 7, devices, pending }
+    RosterView { name: "main".into(), version: 7, devices, pending, kem_waiting: 0 }
 }
 
 /// Open the members dialog and answer its roster read with `view`.

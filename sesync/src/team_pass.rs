@@ -64,6 +64,8 @@ fn why_unreadable(e: &SealError) -> String {
         SealError::Malformed | SealError::UnsupportedFormat => "it is not a readable record".into(),
         SealError::TooLarge => "it is larger than the session limit".into(),
         SealError::Crypto(_) => "its content does not decrypt".into(),
+        SealError::ClassicalSummary => "it is a summary under the classical wrap this build refuses".into(),
+        SealError::NoKemKey { device } => format!("device {device} has no encryption key in the member list yet"),
     }
 }
 

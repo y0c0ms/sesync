@@ -3,6 +3,7 @@
 //!   sesync team create <name> [--member <m>]...                      create a team; prints the authenticator URI once
 //!   sesync team invite <name> <member>                              add a member to an existing team
 //!   sesync team roster <name>                                       listed devices and join requests, with fingerprints
+//!   sesync team sign-keys <name>                                    sign the KEM keys that devices published into the list
 //!   sesync team approve <name> <member> <machine> [--fingerprint <fp>]   sign a waiting device into the list
 //!   sesync team decline <name> <member> <machine>                   refuse a waiting device for good
 //!   sesync team revoke <name> <member> <machine>                    sign one device out of the list
@@ -24,7 +25,8 @@
 
 use std::path::Path;
 
-use sesync_team::membership::{fingerprint, Device, MemberList, SignedList, Verifier};
+use ring::signature::{UnparsedPublicKey, ED25519};
+use sesync_team::membership::{device_entry, entry_kem, fingerprint, same_device, Device, MemberList, SignedList, Verifier, ENTRY_LEGACY_LEN, KEM_PUBLIC_LEN};
 
 use crate::device_keys::DeviceFile;
 
@@ -33,6 +35,7 @@ pub enum Command {
     Create { name: String, members: Vec<String> },
     Invite { name: String, member: String },
     Roster { name: String },
+    SignKeys { name: String },
     Approve { name: String, member: String, machine: String, fingerprint: Option<String> },
     Decline { name: String, member: String, machine: String },
     Revoke { name: String, member: String, machine: String },
@@ -40,7 +43,7 @@ pub enum Command {
 }
 
 const USAGE: &str = "usage: sesync team create <name> [--member <m>]... | invite <name> <member> | roster <name> \
-| approve <name> <member> <machine> [--fingerprint <fp>] | decline <name> <member> <machine> \
+| sign-keys <name> | approve <name> <member> <machine> [--fingerprint <fp>] | decline <name> <member> <machine> \
 | revoke <name> <member> <machine> | remove <name> <member>";
 
 /// Parse the arguments after `team`. Returns a usage message on any mistake.
@@ -77,6 +80,10 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         Some("roster") => {
             let [name]: [String; 1] = positional(1)?.try_into().map_err(|_| usage())?;
             Ok(Command::Roster { name })
+        }
+        Some("sign-keys") => {
+            let [name]: [String; 1] = positional(1)?.try_into().map_err(|_| usage())?;
+            Ok(Command::SignKeys { name })
         }
         Some("approve") => {
             let (rest, fingerprint) = match args.iter().position(|a| a == "--fingerprint") {
@@ -234,13 +241,13 @@ pub fn forget_administered(config_dir: &Path, team: &str) -> Result<bool, String
 }
 
 fn device_of(file: &DeviceFile) -> Result<Device, String> {
-    Device::from_keys(file.signing_pkcs8(), *file.box_secret())
+    file.device()
         .map_err(|_| "the admin key on this machine is unreadable".to_string())
 }
 
-/// The admin key on this machine, as a signing device.
+/// The admin key on this machine, as a signing device. Upgraded to a KEM key on the way, as every device is.
 fn admin_device(config_dir: &Path) -> Result<Device, String> {
-    let admin = DeviceFile::read(&admin_key_path(config_dir))
+    let admin = crate::device_keys::load_or_create(&config_dir.join("admin"))
         .map_err(|_| "no admin key on this machine; run this where the team was created".to_string())?;
     device_of(&admin)
 }
@@ -251,6 +258,15 @@ struct Named {
     member: Option<String>,
     machine: Option<String>,
     entry: Vec<u8>,
+}
+
+/// A device's published KEM key, for a listed entry that has none yet: the machine's registry row carries it.
+struct KemRequest {
+    member: String,
+    machine: String,
+    entry: Vec<u8>,
+    kem_pub: Vec<u8>,
+    kem_sig: Vec<u8>,
 }
 
 /// A join request, with the entry the device sent.
@@ -267,6 +283,7 @@ struct Roster {
     list: SignedList,
     listed: Vec<Named>,
     pending: Vec<Request>,
+    kem_pending: Vec<KemRequest>,
 }
 
 /// Fetch `/admin/roster` and verify the list with the admin's own public key. The next version is
@@ -294,7 +311,17 @@ fn fetch_roster(agent: &ureq::Agent, base: &str, auth: &str, name: &str, admin: 
             age_secs: p["age_secs"].as_u64().unwrap_or(0),
         }))
         .collect();
-    Ok(Roster { list, listed, pending })
+    let kem_pending = reply["kem_pending"].as_array().map(Vec::as_slice).unwrap_or_default().iter()
+        .filter_map(|k| Some(KemRequest {
+            member: k["member"].as_str()?.to_string(),
+            machine: k["machine"].as_str()?.to_string(),
+            entry: entry_of(k)?,
+            kem_pub: k["kem_pub"].as_str().and_then(unhex)?,
+            kem_sig: k["kem_sig"].as_str().and_then(unhex)?,
+        }))
+        .filter(|k| list.list.devices.contains(&k.entry))
+        .collect();
+    Ok(Roster { list, listed, pending, kem_pending })
 }
 
 /// Sign `entries` as the next version after `roster` and publish it, with the members the change
@@ -349,6 +376,8 @@ pub struct RosterView {
     pub version: u64,
     pub devices: Vec<DeviceRow>,
     pub pending: Vec<PendingRow>,
+    /// Devices that published a KEM key the list does not carry yet.
+    pub kem_waiting: usize,
 }
 
 /// Read a team's roster as structured rows. Nothing is signed.
@@ -368,7 +397,7 @@ pub fn roster_view(base: &str, token: &str, name: &str, config_dir: &Path) -> Re
             member: named.and_then(|n| n.member.clone()),
             machine: named.and_then(|n| n.machine.clone()),
             fingerprint: fingerprint(entry),
-            admin: entry == &admin_entry,
+            admin: same_device(entry, &admin_entry),
         }
     }).collect();
     let pending = roster.pending.iter().map(|p| PendingRow {
@@ -377,7 +406,9 @@ pub fn roster_view(base: &str, token: &str, name: &str, config_dir: &Path) -> Re
         fingerprint: fingerprint(&p.entry),
         age_secs: p.age_secs,
     }).collect();
-    Ok(RosterView { name: name.to_string(), version: roster.list.list.version, devices, pending })
+    Ok(RosterView {
+        name: name.to_string(), version: roster.list.list.version, devices, pending, kem_waiting: roster.kem_pending.len(),
+    })
 }
 
 /// The roster as the `sesync team roster` command prints it.
@@ -400,6 +431,11 @@ pub fn render_roster(view: &RosterView) -> String {
             text.push_str(&format!("  {who:<40} {}  asked {} ago\n", p.fingerprint, age(p.age_secs)));
         }
     }
+    if view.kem_waiting > 0 {
+        text.push_str(&format!(
+            "{} device(s) published an encryption key the list does not carry yet: summaries cannot reach them. \
+             Run `sesync team sign-keys {}` to sign them in.\n", view.kem_waiting, view.name));
+    }
     text
 }
 
@@ -418,7 +454,7 @@ pub fn run_detailed(cmd: &Command, base: &str, token: &str, config_dir: &Path) -
             // server, so the server can verify lists but never make one.
             let admin = crate::device_keys::load_or_create(&config_dir.join("admin"))?;
             let admin_dev = device_of(&admin)?;
-            let entry = [admin.public_signing(), admin.public_box()].concat();
+            let entry = sesync_team::membership::device_entry(&admin_dev);
             let signed = MemberList::new(1, vec![entry.clone()]).sign(&admin_dev);
             let body = serde_json::json!({
                 "space": name, "members": members,
@@ -444,6 +480,7 @@ pub fn run_detailed(cmd: &Command, base: &str, token: &str, config_dir: &Path) -
             Ok((format!("invited '{member}' to team '{name}'."), None))
         }
         Command::Roster { name } => Ok((render_roster(&roster_view(base, token, name, config_dir)?), None)),
+        Command::SignKeys { name } => sign_keys(&agent, base, &auth, name, config_dir),
         Command::Approve { name, member, machine, fingerprint: want } => {
             let admin = admin_device(config_dir)?;
             let roster = fetch_roster(&agent, base, &auth, name, &admin)?;
@@ -495,11 +532,64 @@ pub fn run_detailed(cmd: &Command, base: &str, token: &str, config_dir: &Path) -
     }
 }
 
+/// Sign the encryption keys that devices published into the list. Each one is checked under its listed signing
+/// key before the admin signs it, and the admin's own entry is upgraded the same way. Nothing is signed unless
+/// every published key checks.
+fn sign_keys(agent: &ureq::Agent, base: &str, auth: &str, name: &str, config_dir: &Path)
+    -> Result<(String, Option<String>), String>
+{
+    let admin = admin_device(config_dir)?;
+    let roster = fetch_roster(agent, base, auth, name, &admin)?;
+    let mut entries = roster.list.list.devices.clone();
+    let mut upgraded = 0usize;
+    for k in &roster.kem_pending {
+        let entry = checked_with_kem(name, k)?;
+        replace_entry(&mut entries, &k.entry, entry);
+        upgraded += 1;
+    }
+    let admin_entry = device_entry(&admin);
+    if entry_kem(&admin_entry).is_some() {
+        if let Some(legacy) = entries.iter().find(|e| entry_kem(e).is_none() && same_device(e, &admin_entry)).cloned() {
+            replace_entry(&mut entries, &legacy, admin_entry);
+            upgraded += 1;
+        }
+    }
+    if upgraded == 0 {
+        return Ok(("no device key is waiting for the signature; nothing was signed".into(), None));
+    }
+    let version = publish_next(agent, base, auth, name, &admin, &roster, entries, &[])?;
+    Ok((format!("signed the encryption keys of {upgraded} device(s) into list v{version} for '{name}'."), None))
+}
+
+/// A published KEM key, as a listed entry with the key appended. The key must be an ML-KEM-768 key, and its
+/// signature must verify under the entry's own signing key: the admin signs only what the device signed.
+fn checked_with_kem(space: &str, k: &KemRequest) -> Result<Vec<u8>, String> {
+    let refuse = |why: &str| format!("the encryption key of '{}' of '{}' {why}; nothing was signed", k.machine, k.member);
+    if k.entry.len() != ENTRY_LEGACY_LEN {
+        return Err(refuse("is not on a device entry this build can sign"));
+    }
+    if k.kem_pub.len() != KEM_PUBLIC_LEN {
+        return Err(refuse("is not an ML-KEM-768 key"));
+    }
+    let message = sesync_protocol::mailbox::key_message(space, &k.machine, &k.kem_pub);
+    UnparsedPublicKey::new(&ED25519, &k.entry[..32])
+        .verify(&message, &k.kem_sig)
+        .map_err(|_| refuse("does not verify under the device's signing key"))?;
+    Ok([k.entry.as_slice(), k.kem_pub.as_slice()].concat())
+}
+
+/// Put `replacement` in the list where `old` was.
+fn replace_entry(entries: &mut [Vec<u8>], old: &[u8], replacement: Vec<u8>) {
+    if let Some(slot) = entries.iter_mut().find(|e| e.as_slice() == old) {
+        *slot = replacement;
+    }
+}
+
 /// The admin's own key signs every list; a list without it would leave the team with no device
 /// the admin can read from. Refused whatever name the server binds it to.
 fn refuse_admin_entry(admin: &Device, entries: &[&Vec<u8>]) -> Result<(), String> {
     let own = sesync_team::membership::device_entry(admin);
-    if entries.iter().any(|e| **e == own) {
+    if entries.iter().any(|e| same_device(e, &own)) {
         return Err("that would remove the admin's own key from the list; nothing was signed".into());
     }
     Ok(())

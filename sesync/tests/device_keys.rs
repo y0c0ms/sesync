@@ -63,3 +63,26 @@ fn the_device_file_round_trips() {
     assert_eq!(back.public_signing(), made.public_signing());
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// A device written before the KEM key: two lines, no `kem` line. The first start after the upgrade adds the KEM
+/// seed and keeps the signing and box keys, so the device keeps its identity and its listed entry's first 64 bytes.
+#[test]
+fn a_device_from_before_the_kem_key_gets_one_on_the_first_start_and_keeps_its_identity() {
+    let d = dir("kem-upgrade");
+    let full = load_or_create(&d).unwrap();
+    let text = std::fs::read_to_string(d.join("device.key")).unwrap();
+    let legacy: String = text.lines().filter(|l| !l.starts_with("kem=")).map(|l| format!("{l}\n")).collect();
+    std::fs::write(d.join("device.key"), legacy).unwrap();
+    assert!(DeviceFile::read(&d.join("device.key")).unwrap().kem_seed().is_none(), "the old file has no KEM key");
+
+    let upgraded = load_or_create(&d).unwrap();
+    assert!(upgraded.kem_seed().is_some(), "the first start after the upgrade makes the KEM key");
+    assert_eq!(upgraded.public_signing(), full.public_signing());
+    assert_eq!(upgraded.box_secret(), full.box_secret());
+    let again = load_or_create(&d).unwrap();
+    assert_eq!(again.kem_seed(), upgraded.kem_seed(), "a later start keeps the same KEM key");
+    let entry = sesync_team::membership::device_entry(&upgraded.device().unwrap());
+    assert_eq!(entry.len(), sesync_team::membership::ENTRY_KEM_LEN);
+    assert_eq!(&entry[..64], &sesync_team::membership::device_entry(&full.device().unwrap())[..64],
+        "the upgrade keeps the device's legacy entry prefix, so the admin's re-sign replaces it in place");
+}

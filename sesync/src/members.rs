@@ -189,7 +189,7 @@ mod tests {
     }
 
     fn roster(devices: Vec<DeviceRow>, pending: Vec<PendingRow>) -> RosterView {
-        RosterView { name: "main".into(), version: 4, devices, pending }
+        RosterView { name: "main".into(), version: 4, devices, pending, kem_waiting: 0 }
     }
 
     #[test]

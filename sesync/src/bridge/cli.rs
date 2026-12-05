@@ -6,7 +6,7 @@ use super::herdr::{self, Herdr};
 use super::offer::{self, Offer};
 use super::rpc::{self, Ctx};
 use super::turns::{LockTools, Turns};
-use super::{dictation, devices, keys, mailbox, mailbox_key, net, notify, ntfy, push, reach, server, start, transfer, uploads, usage, settings, DEFAULT_ALLOW, DEFAULT_PORT};
+use super::{dictation, devices, keys, mailbox, net, notify, ntfy, push, reach, server, start, transfer, uploads, usage, settings, DEFAULT_ALLOW, DEFAULT_PORT};
 use crate::machines::registry::{Registry, TeamConfig};
 use crate::qr;
 use qrcodegen::QrCode;
@@ -343,13 +343,13 @@ fn mailbox_status(dir: &Path) -> Result<(), Fail> {
     let settings = settings::load(dir).map_err(Fail::Failed)?;
     let timing = settings.mailbox_timing();
     println!("machine: {}", settings.machine_name());
-    let key_path = dir.join(mailbox_key::FILE);
-    if key_path.exists() {
-        let key = mailbox_key::load_or_create(&key_path).map_err(Fail::Failed)?;
-        let digest = <sha2::Sha256 as sha2::Digest>::digest(key.kem_pub());
-        println!("mailbox key: sha256 {}", digest[..8].iter().map(|b| format!("{b:02x}")).collect::<String>());
-    } else {
-        println!("mailbox key: none yet (created when `sesync bridge serve` runs with a team)");
+    let team_dir = dir.parent().unwrap_or(dir);
+    match crate::device_keys::DeviceFile::read(&team_dir.join("device.key")).ok().and_then(|d| d.kem_public()) {
+        Some(kem_pub) => {
+            let digest = <sha2::Sha256 as sha2::Digest>::digest(&kem_pub);
+            println!("mailbox key: sha256 {}", digest[..8].iter().map(|b| format!("{b:02x}")).collect::<String>());
+        }
+        None => println!("mailbox key: none yet (the device's KEM key is made on the first start with a team device key)"),
     }
     let busy = timing.busy.map_or("off".to_string(), |b| format!("{}s", b.as_secs()));
     println!("check: every {}s when idle, {busy} while an agent works or waits, {}s for {}s after activity",
@@ -446,7 +446,7 @@ fn spawn_team(ctx: &Ctx, dir: &Path, settings: &settings::Settings, tracker: Arc
         eprintln!("bridge: summary push off: this machine's join is waiting for the admin, so it has no trust root");
         return Ok(None);
     };
-    let device = crate::device_keys::DeviceFile::read(&team_dir.join("device.key"))
+    let device = crate::device_keys::load_or_create(team_dir)
         .map_err(|e| format!("cannot read this machine's device key: {e}"))?;
     // The mailbox opens envelopes with the device's box key: the key the registry publishes as `box_pub`, which a
     // viewer seals to (design 6.2 names server.key; Phase 1 publishes the device box key, so that is the one).
@@ -457,8 +457,8 @@ fn spawn_team(ctx: &Ctx, dir: &Path, settings: &settings::Settings, tracker: Arc
     // `reach` is the operator's (§13.1 #2): an inbound connection is reported, never adopted here.
     let reach_now = settings.reach();
     let direct_endpoint = settings.direct_endpoint().unwrap_or("").to_string();
-    let mailbox_key = mailbox_key::load_or_create(&dir.join(mailbox_key::FILE))?;
-    let kem_sig = mailbox_key.kem_sig(device.signing_pkcs8(), registry.space(), &machine)?;
+    let (kem_pub, kem_sig) = device.kem_registration(registry.space(), &machine)?;
+    let kem_seed = *device.kem_seed().ok_or("this device has no KEM key yet")?;
     let register = sesync_protocol::registry::RegisterRequest {
         space: registry.space().to_string(),
         machine: machine.clone(),
@@ -469,7 +469,7 @@ fn spawn_team(ctx: &Ctx, dir: &Path, settings: &settings::Settings, tracker: Arc
         capabilities: vec!["sesync.bridge.v1".into(), "sesync.summary.v1".into(), "sesync.mailbox.v1".into()],
         direct_endpoint: direct_endpoint.clone(),
         box_pub: device.public_box().to_vec(),
-        kem_pub: mailbox_key.kem_pub().to_vec(),
+        kem_pub,
         kem_sig,
         inbound_at,
     };
@@ -519,7 +519,7 @@ fn spawn_team(ctx: &Ctx, dir: &Path, settings: &settings::Settings, tracker: Arc
             link: Arc::new(registry.clone()),
             trust: Arc::new(mailbox::CredentialTrust { credential: target.credential.clone() }),
             applier: mailbox::Applier {
-                keys: mailbox_key.machine_keys(crypto_box::SecretKey::from_bytes(box_secret)),
+                keys: super::v3seal::MachineKeys::from_device(crypto_box::SecretKey::from_bytes(box_secret), &kem_seed),
                 space: registry.space().to_string(),
                 machine: machine.clone(),
                 ledger: ledger.clone(),

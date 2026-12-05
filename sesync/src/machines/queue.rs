@@ -16,6 +16,7 @@ use crate::team_join;
 use ring::signature::{Ed25519KeyPair, UnparsedPublicKey, ED25519};
 use sesync_protocol::mailbox::{key_message, MAIL_MAX_ENVELOPE};
 use sesync_protocol::registry::MachineRow;
+use sesync_team::membership::{entry_box, entry_kem};
 use sesync_team::signed_records::Binding;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -121,7 +122,7 @@ impl Team {
         let credential = team_join::load(&cfg.credential)?;
         let trust = team_join::trust_of(&credential)
             .ok_or("this machine's join is waiting for the admin, so it has no trust root yet")?;
-        let device = DeviceFile::read(&config_dir.join("device.key"))
+        let device = crate::device_keys::load_or_create(config_dir)
             .map_err(|e| format!("cannot read this machine's device key: {e}"))?;
         Ok(Team {
             space: registry.space().to_string(),
@@ -142,7 +143,7 @@ impl Team {
             conversation: format!("machine:{machine}"),
             min_sequence: 0,
         };
-        let opened = sealed::open_for_device(&self.device, &self.trust, &binding, &sealed_bytes)
+        let opened = sealed::open_summary_for_device(&self.device, &self.trust, &binding, &sealed_bytes)
             .map_err(|e| format!("the summary of {machine} does not open: {e:?}"))?;
         crate::bridge::push::parse(&opened.content).map(Some)
     }
@@ -208,10 +209,15 @@ fn verify_mailbox_key(trust: &Trust, space: &str, row: &MachineRow) -> Result<()
     let verifier = trust.verifier().map_err(|e| format!("the team list does not verify: {e:?}"))?;
     let (_, entries) = verifier.current_view().ok_or("the team has no list yet")?;
     let entry = entries.iter()
-        .find(|e| e.len() == 64 && e[32..] == row.box_pub[..])
+        .find(|e| entry_box(e) == Some(&row.box_pub[..]))
         .ok_or_else(|| format!("{} is not in the team's signed list; refusing to seal to it", row.machine))?;
+    let listed_kem = entry_kem(entry).ok_or_else(|| format!(
+        "{} has no KEM key in the team's signed list yet; the admin signs the keys in (sesync team sign-keys)", row.machine))?;
     if row.kem_pub.is_empty() || row.kem_sig.is_empty() {
         return Err(format!("{} has no mailbox key yet; it publishes one when its bridge serves", row.machine));
+    }
+    if row.kem_pub != listed_kem {
+        return Err(format!("the mailbox key of {} is not the one the signed list holds; refusing to seal to it", row.machine));
     }
     UnparsedPublicKey::new(&ED25519, &entry[..32])
         .verify(&key_message(space, &row.machine, &row.kem_pub), &row.kem_sig)

@@ -283,7 +283,8 @@ pub struct Joined {
 /// This machine's device fingerprint, as the admin sees it in the roster.
 pub fn own_fingerprint(config_dir: &Path) -> Result<String, String> {
     let device = crate::device_keys::load_or_create(config_dir)?;
-    Ok(sesync_team::membership::fingerprint(&[device.public_signing(), device.public_box()].concat()))
+    let entry = sesync_team::membership::device_entry(&device.device()?);
+    Ok(sesync_team::membership::fingerprint(&entry))
 }
 
 /// Join a team on this machine with the 6-digit code. Sends this machine's device public keys
@@ -298,7 +299,7 @@ pub fn join(base: &str, space: &str, member: &str, machine: &str, code: &str, co
         return Err("the code is 6 digits".into());
     }
     let device = crate::device_keys::load_or_create(config_dir)?;
-    let entry = [device.public_signing(), device.public_box()].concat();
+    let entry = sesync_team::membership::device_entry(&device.device()?);
     // Proves this machine holds the private key of the entry it joins with, so a member who
     // knows another machine's public keys cannot join under its name.
     let pair = ring::signature::Ed25519KeyPair::from_pkcs8(device.signing_pkcs8())

@@ -18,7 +18,8 @@ belongs to configuration files.
 | machine protocol | the `/v1/…` path prefix, plus `X-Sesync-Protocol` | `1` |
 | mux protocol | WebSocket subprotocol `sesync.mux.v1` (a later phase) | `1` |
 | bridge handshake | `e2ee_hello.v` inside a machine's own bridge | `3` |
-| team record | the first bytes of a sealed record | `SR2` |
+| team record | the first bytes of a sealed record | `SR2` (sessions); `SR3` (machine summaries) |
+| member-list device entry | the length of one entry in the admin-signed list | `64` bytes (legacy: signing key, box key); `1248` bytes (signing key, box key, ML-KEM-768 key) |
 
 - **The path is authoritative.** `/v1/…` is protocol 1. A breaking change adds `/v2/…` and keeps
   `/v1/…` alive for a deprecation window.
@@ -116,7 +117,8 @@ team is the revocation (design §13.1 #4), and it drops that machine's queued ma
 - A summary's `version` must be **strictly greater** than the stored one, or `409 stale_summary`.
   That makes the stored list monotone: a replay or a skewed clock can never roll a viewer back.
 - A sealed summary is at most 1 MiB; the route accepts 2 MiB of base64.
-- A mailbox key (`kem_pub`, an ML-KEM-768 encapsulation key of 1184 bytes) is published only with `kem_sig`, the
+- A device KEM key (`kem_pub`, an ML-KEM-768 encapsulation key of 1184 bytes; the device's own key, which its
+  member-list entry carries) is published only with `kem_sig`, the
   device's Ed25519 signature over `"sesync mailbox key v1" ‖ space ‖ machine ‖ kem_pub` (each part length-prefixed).
   A service that swapped the key cannot produce the signature, so a viewer that checks it against the device key in
   the signed list seals only to the real key. A key that does not verify is `400 bad_key`.
@@ -127,10 +129,12 @@ team is the revocation (design §13.1 #4), and it drops that machine's queued ma
 ## The summary
 
 The machine builds a JSON list of its sessions, seals it for the team's listed devices and signs it
-with its own device key using the existing `SR2` record format:
+with its own device key using the `SR3` record format (the `SR2` container, with the data key wrapped per device):
 
 - conversation `machine:<machine id>`, sequence = summary version, space = the team;
-- fresh data key, wrapped to every listed device's X25519 box key, Ed25519 signature by the machine.
+- fresh data key, encapsulated per listed device to its ML-KEM-768 key (SHA-384 KDF, AES-256-GCM), Ed25519 signature by the machine;
+- every listed device must carry a KEM key: a seal to a device without one is refused by name. An `SR2` summary is refused
+  (a client error, not a wire code): the machine re-pushes it as `SR3` at its next change.
 
 The service stores the bytes and enforces only the version guard. A viewer opens it with its own
 device key against the team's trust root (the admin-signed member list it pinned at join), so the

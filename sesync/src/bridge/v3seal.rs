@@ -67,10 +67,17 @@ pub struct Prompt {
     pub sig: Vec<u8>,
 }
 
-/// The machine's static keys: the pinned X25519 key and the mailbox ML-KEM-768 key.
+/// The machine's static keys: the pinned X25519 key and the device's ML-KEM-768 key.
 pub struct MachineKeys {
     pub x25519: SecretKey,
     pub kem: DecapsulationKey<MlKem768>,
+}
+
+impl MachineKeys {
+    /// The keys a device opens envelopes with: its box key and its KEM seed (`device.key`).
+    pub fn from_device(x25519: SecretKey, kem_seed: &[u8; 64]) -> MachineKeys {
+        MachineKeys { x25519, kem: DecapsulationKey::<MlKem768>::from_seed(Seed::from(*kem_seed)) }
+    }
 }
 
 /// The machine's public half of a sealed envelope: what a sender seals to.

@@ -92,6 +92,17 @@ pub struct ListedDevice {
     pub entry: Vec<u8>,
 }
 
+/// A listed device whose entry has no KEM key yet, while its machine has published one. The admin signs the key
+/// into the list after checking `kem_sig` under the entry's signing key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KemPending {
+    pub member: String,
+    pub machine: String,
+    pub entry: Vec<u8>,
+    pub kem_pub: Vec<u8>,
+    pub kem_sig: Vec<u8>,
+}
+
 /// The admin's view of a team: the current signed list, who each listed key belongs to, and the
 /// joins waiting for approval. Admin only; members never see names or requests.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,6 +111,7 @@ pub struct Roster {
     pub signed_list: Vec<u8>,
     pub listed: Vec<ListedDevice>,
     pub pending: Vec<JoinRequest>,
+    pub kem_pending: Vec<KemPending>,
 }
 
 /// Member and machine names travel inside a token whose fields are separated by `|`, so a name
@@ -612,6 +624,11 @@ impl<S: Store> Service<S> {
             if list.list.devices.contains(&entry) {
                 continue;
             }
+            // The same device with its KEM key added: the row takes the new entry, and nothing is re-approved.
+            if let Some(upgraded) = list.list.devices.iter().find(|e| crate::membership::same_device(e, &entry)) {
+                self.store.save_device(space, &machine, upgraded.clone());
+                continue;
+            }
             self.store.remove_device(space, &machine);
             self.store.remove_mail_involving(space, &machine);
             let owner = self.store.load_owner(space, &machine);
@@ -677,12 +694,25 @@ impl<S: Store> Service<S> {
             .map_err(|_| ServiceError::Crypto("trust root unreadable".into()))?;
         self.settle(space, &list, now);
         let bindings = self.store.devices(space);
-        let listed = list.list.devices.iter().map(|entry| {
+        let listed: Vec<ListedDevice> = list.list.devices.iter().map(|entry| {
             let machine = bindings.iter().find(|(_, e)| e == entry).map(|(m, _)| m.clone());
             let member = machine.as_deref().and_then(|m| self.store.load_owner(space, m));
             ListedDevice { member, machine, entry: entry.clone() }
         }).collect();
-        Ok(Roster { version: list.list.version, signed_list: bytes, listed, pending: self.store.requests(space) })
+        // A legacy entry (no KEM key) whose machine has published one: the admin's re-sign picks these up.
+        let kem_pending = listed.iter().filter_map(|d| {
+            if crate::membership::entry_kem(&d.entry).is_some() {
+                return None;
+            }
+            let (machine, member) = (d.machine.clone()?, d.member.clone()?);
+            let row = self.store.load_machine(space, &machine)?;
+            (!row.kem_pub.is_empty() && !row.kem_sig.is_empty()).then(|| KemPending {
+                member, machine, entry: d.entry.clone(), kem_pub: row.kem_pub, kem_sig: row.kem_sig,
+            })
+        }).collect();
+        Ok(Roster {
+            version: list.list.version, signed_list: bytes, listed, pending: self.store.requests(space), kem_pending,
+        })
     }
 
     /// Decline a join request: its key is tombstoned, so it is refused at every later join, and
@@ -825,7 +855,17 @@ impl<S: Store> Service<S> {
         self.store.save_trust_list(space, bytes.to_vec());
         let before: Vec<Vec<u8>> = previous.map(|p| p.list.devices).unwrap_or_default();
         let after = &signed.list.devices;
-        for gone in before.iter().filter(|e| !after.contains(e)) {
+        // A device whose entry gained its KEM key is the same device: its row takes the new entry, and its old
+        // entry is not tombstoned.
+        for (machine, entry) in self.store.devices(space) {
+            if let Some(upgraded) = after.iter().find(|a| crate::membership::same_device(a, &entry)) {
+                if upgraded != &entry {
+                    self.store.save_device(space, &machine, upgraded.clone());
+                }
+            }
+        }
+        let replaced = |e: &Vec<u8>| after.iter().any(|a| crate::membership::same_device(a, e));
+        for gone in before.iter().filter(|e| !after.contains(e) && !replaced(e)) {
             self.store.save_tombstone(space, gone);
             for (machine, entry) in self.store.devices(space) {
                 if &entry == gone {
@@ -988,10 +1028,10 @@ impl<S: Store> Service<S> {
         registry::check_machine_id(&reg.machine)?;
         let entry = self.store.load_device(&reg.space, &reg.machine)
             .ok_or_else(|| ServiceError::NotMember(reg.machine.clone()))?;
-        if entry.len() != 64 {
+        let Some(box_half) = crate::membership::entry_box(&entry) else {
             return Err(ServiceError::BadKey("the device entry is not a signing key and a box key".into()));
-        }
-        if reg.box_pub.len() != 32 || reg.box_pub.as_slice() != &entry[32..64] {
+        };
+        if reg.box_pub.len() != 32 || reg.box_pub.as_slice() != box_half {
             return Err(ServiceError::BadKey(
                 "the published box_pub is not this machine's device box key".into()));
         }

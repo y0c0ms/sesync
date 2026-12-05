@@ -85,6 +85,7 @@ fn latest_by_is_this_machine_the_teammates_fingerprint_or_the_admins_member_at_m
         version: 1,
         devices: vec![DeviceRow { member: Some("alice".into()), machine: Some("laptop".into()), fingerprint: "fp-same".into(), admin: false }],
         pending: Vec::new(),
+        kem_waiting: 0,
     })));
     assert_eq!(row(&a, SAME).from, "alice@laptop");
     assert_eq!(row(&a, BEHIND).from, "fp-behind", "a fingerprint the roster does not map stays a fingerprint");
