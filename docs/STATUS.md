@@ -4,6 +4,18 @@ Snapshot, not truth. When this file disagrees with the code or the tests, the co
 tests win, and you fix this file. Update it at the end of every work session. The history of
 earlier sessions is in `git log`.
 
+## State (bridge chat mapping; branch `bridge/chat-mapping`, PR open, not merged)
+
+| Item | What changed |
+|---|---|
+| **Pane mapping** | A tab's Open-in-herdr tag is evidence only for the agent that runs the tagged conversation's harness. A spidair pane in a tab that once opened an omp conversation was shown as that omp conversation ("omp: Main agent", "can't find this conversation"). Now it is a pane-only worktree, shown as `spidair`. Several claims on one pane: the pane's own session before a mirror copy before a fallback, then the harness equal to the pane's agent, then the newer (`terminals::claim_rank`). |
+| **`worktree.show`** | The `worktree.ps` row of the selector (conversation or pane-only); `worktree_not_found` otherwise. Was `method_not_found` (47 calls in the live log). |
+| **`session.tabs.activate`** | `{tabId, focused:false}` for a terminal of the worktree; `tab_not_found` otherwise. Does not focus the pane (the desktop focus is the operator's). Was `method_not_found` (8 calls). |
+| **Notifications burst** | The ntfy publish sends `Cache: no` (ntfy otherwise keeps each push 12 h and sends it to every new subscriber). A catch-up with an untrusted cursor (none, zero, or another process's epoch) returns only the last 5 minutes, the latest per worktree. A trusted cursor's repeats collapse to the latest per (kind, pane). The in-app stream applies the 60 s (kind, pane) dedupe too (`Hub::raise`). |
+| **Suites** | `sh build-test.sh` passes: protocol 9, lock 22, sesync-conv 128, daemon 1275, team-server 244; 0 failed. |
+
+Not verified: the operator's live catalog with the bridge restarted (the diagnosis read the real state from a copy and the live herdr socket, read-only). The spidair pane's own session (bab93cd6) is not visible to the bridge: its process argv is the bare `spidair` and spidair reports no session to herdr, so that pane stays a pane-only worktree until spidair names its session. The 43 notifications: the bridge sends no history on subscribe (tested); the likeliest source is ntfy's cache of the pushes sent before #72, which the app reads on a new subscription. To confirm: count the cached messages on the topic (`GET <ntfy>/<topic>/json?poll=1&since=all`, with the token).
+
 ## State (bridge machine-page fixes; branch `bridge/machine-page-fixes`, not merged)
 
 | Item | What changed |

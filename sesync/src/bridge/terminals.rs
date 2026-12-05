@@ -180,7 +180,9 @@ fn assign_fallbacks(panes: &mut [Running], conversations: &[Conversation], label
     }
 }
 
-/// The one conversation a pane's tag or title names, when exactly one fits.
+/// The one conversation a pane's tag or title names, when exactly one fits. A tag is evidence only for the agent
+/// that runs the conversation's harness: a tab keeps its tag after its shell started another agent (a spidair run in
+/// a tab that once opened an omp conversation), and that pane is not the tagged conversation.
 fn fallback_conversation(r: &Running, conversations: &[Conversation], labels: &HashMap<String, String>) -> Option<usize> {
     let agent = r.pane.agent.as_deref()?;
     if let Some(label) = labels.get(&r.pane.tab_id) {
@@ -191,7 +193,7 @@ fn fallback_conversation(r: &Running, conversations: &[Conversation], labels: &H
             .map(|(i, _)| i)
             .collect();
         match tagged.as_slice() {
-            [only] => return Some(*only),
+            [only] => return (conversations[*only].harness == agent).then_some(*only),
             [] => {}
             _ => return None,
         }
@@ -274,10 +276,27 @@ pub fn panes_of<'a>(panes: &'a [Running], conv: &Conversation) -> Vec<&'a Runnin
     panes.iter().filter(|r| runs(r, conv)).collect()
 }
 
-/// The first conversation that claims `pane`. Conversations are newest first, so a pane both could
-/// match goes to the newer one.
+/// The conversation a pane runs, when one claims it. Of the conversations that claim it, the best claim wins
+/// (`claim_rank`); equal claims go to the newer one, as conversations are listed newest first.
 pub fn conversation_of<'a>(pane: &Running, conversations: &'a [Conversation]) -> Option<&'a Conversation> {
-    conversations.iter().find(|c| runs(pane, c))
+    conversations.iter().filter(|c| runs(pane, c)).min_by_key(|c| claim_rank(pane, c))
+}
+
+/// How strongly a pane claims a conversation, lowest first: the pane's own session (its argument or report, or the
+/// bridge's owner record) before a mirror copy of it, before a fallback by tag or title; then a conversation whose
+/// harness is the pane's agent before one whose harness is not. So a mirror copy of another harness never takes a pane
+/// from the conversation whose session the pane runs.
+fn claim_rank(r: &Running, conv: &Conversation) -> (u8, bool) {
+    let owned = r.owner.as_deref() == Some(conv.worktree_id().as_str());
+    let own = owned || conv.idents.first().is_some_and(|parent| names_session(r, parent));
+    let direct = if own {
+        0
+    } else if conv.idents.iter().any(|ident| names_session(r, ident)) {
+        1
+    } else {
+        2
+    };
+    (direct, r.pane.agent.as_deref() != Some(conv.harness.as_str()))
 }
 
 /// Whether `r` runs `conv`: directly (see `runs_directly`), or by the fallback rules.
@@ -289,10 +308,12 @@ fn runs(r: &Running, conv: &Conversation) -> bool {
 /// Whether `r` runs `conv` by what herdr reports: the bridge opened the pane for `worktree`, a foreground argument
 /// carries one of `conv`'s session ids, or, when no argument names a session, the agent reported one of them to herdr.
 fn runs_directly(r: &Running, conv: &Conversation, worktree: &str) -> bool {
-    r.owner.as_deref() == Some(worktree)
-        || conv.idents.iter().any(|ident| {
-            herdr_open::argv_carries(&r.argvs, ident) || r.reported.as_deref().is_some_and(|s| herdr::same_session(s, ident))
-        })
+    r.owner.as_deref() == Some(worktree) || conv.idents.iter().any(|ident| names_session(r, ident))
+}
+
+/// Whether a foreground argument of `r` carries the session `ident`, or the agent reported it to herdr.
+fn names_session(r: &Running, ident: &str) -> bool {
+    herdr_open::argv_carries(&r.argvs, ident) || r.reported.as_deref().is_some_and(|s| herdr::same_session(s, ident))
 }
 /// What a worktree, its tabs and its terminal rows name: the conversation a pane runs, or, for a pane no conversation
 /// claims, the worktree it is shown under (`pane_worktree_id`). A pane-only worktree has no session: its harness is the
@@ -885,6 +906,50 @@ mod tests {
         assert_eq!(pane_title_name("opencode", "OC | DoppleClankerMain").as_deref(), Some("DoppleClankerMain"));
         assert_eq!(pane_title_name("opencode", "DoppleClankerMain"), None);
         assert_eq!(pane_title_name("pi", "π > Main agent"), None);
+    }
+
+    #[test]
+    fn a_spidair_pane_in_a_tab_tagged_for_an_omp_conversation_runs_no_conversation() {
+        // Live case (2026-12-05): the spidair session ran in a tab whose label still carried the tag of an omp
+        // conversation it was opened for. The pane is not that omp conversation.
+        let omp = conv("omp", "Main agent", "/s/-a/main.jsonl", "/work/a");
+        let tag = crate::herdr_open::session_tag(&omp.key);
+        let labels = HashMap::from([("w1:t1".to_string(), format!("omp: Main agent · {tag}"))]);
+        let mut panes = vec![titled("w5:p2J", "term_a", "spidair", "spidair - /work/a", "/work/a", &["spidair"])];
+        assign_fallbacks(&mut panes, std::slice::from_ref(&omp), &labels);
+        assert_eq!(panes[0].fallback, None);
+        assert!(conversation_of(&panes[0], std::slice::from_ref(&omp)).is_none());
+    }
+
+    #[test]
+    fn a_parent_session_match_beats_a_mirror_copy_that_is_newer() {
+        // A newer omp conversation keeps a spidair copy of the session an older spidair conversation is.
+        let mut newer = conv("omp", "Main agent", "/s/-a/main.jsonl", "/work/a");
+        newer.idents.push("/s/spidair/copy.jsonl".into());
+        newer.updated = 9.0;
+        let older = conv("spidair", "Main agent", "/s/spidair/copy.jsonl", "/work/a");
+        let convs = vec![newer.clone(), older.clone()];
+        let pane = pane("w5:p2J", "term_a", "working", true, Some("spidair"), &["spidair", "--session", "/s/spidair/copy.jsonl"]);
+        assert_eq!(conversation_of(&pane, &convs).unwrap().harness, "spidair", "the parent session, not the mirror");
+        let mirror_only = pane_with_argv(&["spidair", "--session", "/s/spidair/other.jsonl"]);
+        assert!(conversation_of(&mirror_only, &convs).is_none());
+    }
+
+    #[test]
+    fn among_conversations_that_claim_a_pane_the_pane_agents_harness_wins() {
+        let omp = conv("omp", "Shared", "uuid-1", "/w");
+        let spidair = conv("spidair", "Shared", "uuid-1", "/w");
+        let newest_omp = Conversation { updated: 9.0, ..omp.clone() };
+        let convs = vec![newest_omp, spidair];
+        let pane = pane("w1:p1", "term_a", "idle", false, Some("spidair"), &["spidair", "--session", "uuid-1"]);
+        assert_eq!(conversation_of(&pane, &convs).unwrap().harness, "spidair");
+        let omp_pane = self::pane("w1:p2", "term_b", "idle", false, Some("omp"), &["omp", "--resume", "uuid-1"]);
+        assert_eq!(conversation_of(&omp_pane, &convs).unwrap().harness, "omp");
+    }
+
+    /// A pane whose foreground argv is `argv` and whose agent is unknown.
+    fn pane_with_argv(argv: &[&str]) -> Running {
+        pane("w9:p9", "term_z", "idle", false, None, argv)
     }
 
     /// herdr answering a pane listing, each pane's foreground argv, and the sessions agents reported.

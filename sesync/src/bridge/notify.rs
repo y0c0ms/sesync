@@ -9,7 +9,7 @@
 //! announce every agent that was already running. A pane that disappears is forgotten silently.
 
 use super::catalog::Conversation;
-use super::ntfy;
+use super::ntfy::{self, DEDUPE_WINDOW};
 use super::rpc::{Ctx, Failure};
 use super::stream::{self, Conn, Sink, CATALOG_REFRESH};
 use super::herdr::{self, Change, StatusSource};
@@ -26,6 +26,10 @@ use std::time::{Duration, Instant};
 pub const HISTORY: usize = 200;
 /// How often a subscription checks its stop flag while no event is due.
 const FEED_POLL: Duration = Duration::from_millis(250);
+/// How far back a catch-up reaches when its cursor is not trusted (none, zero, or from another process): only what
+/// happened in the last few minutes is told again, so a reinstalled or newly paired phone is not flooded with the
+/// history the bridge still holds.
+pub const CATCH_UP_WINDOW_MS: f64 = 5.0 * 60.0 * 1000.0;
 
 /// The event kinds the watcher raises.
 pub const FINISHED: &str = "finished";
@@ -161,6 +165,8 @@ struct State {
     test_seq: u64,
     events: VecDeque<Event>,
     subscribers: Vec<Subscriber>,
+    /// When each (kind, pane) was last raised, in ms: a repeat within `DEDUPE_WINDOW` is not raised again.
+    last_raised: HashMap<String, f64>,
 }
 
 struct Inner {
@@ -181,6 +187,23 @@ impl Hub {
     pub fn new(push: Option<ntfy::Config>) -> Hub {
         let epoch = format!("notify-{}-{}", terminals::now_ms() as u64, std::process::id());
         Hub { inner: Arc::new(Inner { epoch, push: push.map(|config| Arc::new(ntfy::Pusher::new(config))), state: Mutex::new(State::default()) }) }
+    }
+
+    /// Raise a transition the watcher found, unless the same kind for the same pane was raised within `DEDUPE_WINDOW`:
+    /// a pane whose status flips raises the same event again and again, and one notification says it. The ntfy push
+    /// has the same window (`ntfy::Pusher`); this one keeps the in-app stream and the history to the same count.
+    pub fn raise(&self, kind: &'static str, conversation: &Conversation, terminal_id: &str, at: f64) -> Option<Event> {
+        let key = format!("{kind}:{terminal_id}");
+        {
+            let mut state = self.inner.state.lock();
+            let window = DEDUPE_WINDOW.as_millis() as f64;
+            if state.last_raised.get(&key).is_some_and(|prev| at - prev < window) {
+                return None;
+            }
+            state.last_raised.retain(|_, prev| at - *prev < window);
+            state.last_raised.insert(key, at);
+        }
+        Some(self.emit(kind, conversation, terminal_id, at))
     }
 
     /// Record a transition: assign the next sequence number, keep it in the history, send it to every
@@ -222,12 +245,21 @@ impl Hub {
         self.inner.epoch.clone()
     }
 
-    /// The retained events after `last_seen`. A different `epoch` means the cursor belongs to an
-    /// earlier process, so every retained event is returned. Returns the events and this epoch.
-    pub fn missed_since(&self, last_seen: u64, epoch: Option<&str>) -> (Vec<Event>, String) {
+    /// The events a catch-up reports, and this process's epoch. A cursor is trusted when it names this process's epoch
+    /// and a sequence above zero: the retained events after it come back, with repeats of one (kind, pane) collapsed
+    /// to the latest. Any other cursor (none, zero, or an earlier process's) is not trusted: only the events of the
+    /// last `CATCH_UP_WINDOW_MS` come back, and of those only the latest per worktree. So a phone that has never seen
+    /// the history is not told it again as a burst of notifications.
+    pub fn missed_since(&self, last_seen: u64, epoch: Option<&str>, now: f64) -> (Vec<Event>, String) {
         let state = self.inner.state.lock();
-        let stale = epoch.is_some_and(|e| e != self.inner.epoch);
-        let events: Vec<Event> = state.events.iter().filter(|e| stale || e.seq > last_seen).cloned().collect();
+        let trusted = last_seen > 0 && epoch == Some(self.inner.epoch.as_str());
+        let events: Vec<Event> = if trusted {
+            let after: Vec<Event> = state.events.iter().filter(|e| e.seq > last_seen).cloned().collect();
+            latest_per(after, |e| format!("{}:{}", e.kind, e.terminal_id))
+        } else {
+            let recent: Vec<Event> = state.events.iter().filter(|e| now - e.at <= CATCH_UP_WINDOW_MS).cloned().collect();
+            latest_per(recent, |e| e.worktree_id.clone())
+        };
         (events, self.inner.epoch.clone())
     }
 
@@ -253,6 +285,14 @@ impl Hub {
         });
         delivered
     }
+}
+
+/// The last event of each key, in sequence order: a repeat replaces the earlier event it repeats.
+fn latest_per(events: Vec<Event>, key: impl Fn(&Event) -> String) -> Vec<Event> {
+    let mut seen = std::collections::HashSet::new();
+    let mut kept: Vec<Event> = events.into_iter().rev().filter(|e| seen.insert(key(e))).collect();
+    kept.reverse();
+    kept
 }
 
 /// ntfy's priority and tags for each event kind. The title and body are `heading` and `body_of`.
@@ -331,7 +371,7 @@ fn missed_reply(hub: &Hub, params: &Value) -> Result<Value, Failure> {
         None | Some(Value::Null) => None,
         Some(value) => Some(value.as_str().ok_or_else(|| ("bad_request", "epoch must be a string".to_string()))?),
     };
-    let (events, current) = hub.missed_since(last_seen, epoch);
+    let (events, current) = hub.missed_since(last_seen, epoch, terminals::now_ms());
     let mut reply = json!({
         "notifications": events.iter().map(|e| e.to_json(&current)).collect::<Vec<Value>>(),
         "epoch": current,
@@ -551,7 +591,7 @@ fn watch(ctx: &Ctx, every: Duration) {
 
 fn emit_raised(ctx: &Ctx, raised: Vec<Raised<'_>>) {
     for r in raised {
-        ctx.notify.emit(r.kind, r.conversation, &r.terminal_id, terminals::now_ms());
+        ctx.notify.raise(r.kind, r.conversation, &r.terminal_id, terminals::now_ms());
     }
 }
 
@@ -704,13 +744,24 @@ mod tests {
         hub
     }
 
+    /// The epoch of this hub's process: a cursor that names it is trusted.
+    fn epoch_of(hub: &Hub) -> String {
+        hub.inner.epoch.clone()
+    }
+
+    /// The retained events, newest last, as the history keeps them.
+    fn history(hub: &Hub) -> Vec<Event> {
+        hub.inner.state.lock().events.iter().cloned().collect()
+    }
+
     fn seqs(hub: &Hub, cursor: u64) -> Vec<u64> {
-        hub.missed_since(cursor, None).0.iter().map(|e| e.seq).collect()
+        hub.missed_since(cursor, Some(&epoch_of(hub)), 0.0).0.iter().map(|e| e.seq).collect()
     }
 
     #[test]
     fn sequence_numbers_are_monotonic_from_one() {
-        assert_eq!(seqs(&hub_with_three(), 0), vec![1, 2, 3]);
+        let hub = hub_with_three();
+        assert_eq!(history(&hub).iter().map(|e| e.seq).collect::<Vec<_>>(), vec![1, 2, 3]);
     }
 
     #[test]
@@ -723,14 +774,72 @@ mod tests {
     }
 
     #[test]
-    fn a_different_epoch_returns_the_whole_history() {
-        let hub = hub_with_three();
-        let (all, epoch) = hub.missed_since(3, Some("an-old-process"));
-        assert_eq!(all.len(), 3);
+    fn a_cursor_from_another_process_is_not_trusted_and_reaches_only_the_last_minutes() {
+        let hub = Hub::new(None);
+        let c = conversation("t", "s1");
+        let now = terminals::now_ms();
+        hub.emit(FINISHED, &c, "term_a", now - 2.0 * CATCH_UP_WINDOW_MS);
+        hub.emit(NEEDS_INPUT, &c, "term_b", now - 1000.0);
+        let (recent, epoch) = hub.missed_since(1, Some("an-old-process"), now);
+        assert_eq!(recent.iter().map(|e| e.seq).collect::<Vec<_>>(), vec![2], "the event of two windows ago is not told again");
         assert_ne!(epoch, "an-old-process");
-        let (same, current) = hub.missed_since(3, Some(&epoch));
+        let (none, _) = hub.missed_since(0, None, now);
+        assert_eq!(none.iter().map(|e| e.seq).collect::<Vec<_>>(), vec![2], "a missing cursor is not trusted either");
+        let (same, current) = hub.missed_since(2, Some(&epoch), now);
         assert!(same.is_empty(), "the current epoch honours the cursor");
         assert_eq!(current, epoch);
+    }
+
+    #[test]
+    fn an_untrusted_catch_up_sends_only_the_latest_event_per_worktree() {
+        let hub = Hub::new(None);
+        let now = terminals::now_ms();
+        let mine = conversation("mine", "s1");
+        let other = conversation("other", "s2");
+        for i in 0..43 {
+            let pane = format!("term_{}", i % 3);
+            hub.emit(FINISHED, &mine, &pane, now - 60_000.0 + i as f64);
+        }
+        hub.emit(NEEDS_INPUT, &other, "term_x", now - 1.0);
+        let (events, _) = hub.missed_since(0, None, now);
+        assert_eq!(events.len(), 2, "one per worktree, not 43 notifications: {events:?}");
+        assert_eq!(events[0].seq, 43, "the latest of the first worktree");
+        assert_eq!(events[1].worktree_id, other.worktree_id());
+    }
+
+    #[test]
+    fn a_trusted_catch_up_collapses_repeats_of_one_kind_and_pane_to_the_latest() {
+        let hub = Hub::new(None);
+        let c = conversation("t", "s1");
+        for at in [1.0, 2.0, 3.0] {
+            hub.emit(FINISHED, &c, "term_a", at);
+        }
+        hub.emit(NEEDS_INPUT, &c, "term_a", 4.0);
+        let epoch = epoch_of(&hub);
+        let (events, _) = hub.missed_since(1, Some(&epoch), 0.0);
+        assert_eq!(events.iter().map(|e| e.seq).collect::<Vec<_>>(), vec![3, 4], "the repeat of finished on term_a keeps its latest");
+    }
+
+    #[test]
+    fn a_repeat_of_the_same_kind_on_the_same_pane_is_raised_once_per_window() {
+        let hub = Hub::new(None);
+        let c = conversation("t", "s1");
+        assert!(hub.raise(FINISHED, &c, "term_a", 1000.0).is_some());
+        assert!(hub.raise(FINISHED, &c, "term_a", 1000.0 + 59_000.0).is_none(), "a flip inside the window");
+        assert!(hub.raise(NEEDS_INPUT, &c, "term_a", 1000.0 + 59_000.0).is_some(), "another kind is another event");
+        assert!(hub.raise(FINISHED, &c, "term_b", 1000.0 + 59_000.0).is_some(), "another pane is another event");
+        assert!(hub.raise(FINISHED, &c, "term_a", 1000.0 + 61_000.0).is_some(), "after the window it raises again");
+        assert_eq!(history(&hub).len(), 4, "a suppressed repeat takes no sequence number and is kept nowhere");
+    }
+
+    #[test]
+    fn a_new_subscriber_gets_no_history_and_a_test_push_is_the_only_frame_it_sees() {
+        let hub = Hub::new(None);
+        let c = conversation("t", "s1");
+        hub.raise(FINISHED, &c, "term_a", terminals::now_ms());
+        let (tx, rx) = mpsc::channel();
+        let _ = hub.attach(tx, Arc::new(AtomicBool::new(false)));
+        assert!(rx.try_recv().is_err(), "no OS notification burst on subscribe");
     }
 
     #[test]
@@ -740,7 +849,7 @@ mod tests {
         for i in 0..(HISTORY as u64 + 5) {
             hub.emit(FINISHED, &c, "term_a", i as f64);
         }
-        let (kept, _) = hub.missed_since(0, None);
+        let kept = history(&hub);
         assert_eq!(kept.len(), HISTORY);
         assert_eq!(kept[0].seq, 6, "the five oldest were dropped");
         assert_eq!(kept.last().unwrap().seq, HISTORY as u64 + 5);
@@ -751,7 +860,7 @@ mod tests {
         let hub = Hub::new(None);
         let c = conversation("Fix the parser", "s1");
         let event = hub.emit(NEEDS_INPUT, &c, "term_a", 42.0);
-        let epoch = hub.missed_since(0, None).1;
+        let epoch = epoch_of(&hub);
         assert_eq!(
             event.to_json(&epoch),
             json!({
@@ -779,7 +888,7 @@ mod tests {
     #[test]
     fn get_missed_since_reads_the_cursor_and_reports_the_epoch() {
         let hub = hub_with_three();
-        let reply = missed_reply(&hub, &json!({ "lastSeenSeq": 1 })).unwrap();
+        let reply = missed_reply(&hub, &json!({ "lastSeenSeq": 1, "epoch": epoch_of(&hub) })).unwrap();
         let got: Vec<u64> = reply["notifications"].as_array().unwrap().iter().map(|n| n["notificationSeq"].as_u64().unwrap()).collect();
         assert_eq!(got, vec![2, 3]);
         assert!(reply["epoch"].as_str().is_some_and(|e| !e.is_empty()));
@@ -826,7 +935,7 @@ mod tests {
         let hub = hub_with_three();
         let (tx, rx) = mpsc::channel();
         let epoch = hub.attach(tx, Arc::new(AtomicBool::new(false)));
-        assert_eq!(epoch, hub.missed_since(0, None).1);
+        assert_eq!(epoch, epoch_of(&hub));
         assert!(rx.try_recv().is_err(), "history is served by getMissedSince, not the stream");
     }
 
@@ -841,7 +950,7 @@ mod tests {
         assert_eq!(frame["source"], "test");
         assert_eq!(frame["notificationId"], format!("test:{epoch}:1"));
         assert!(frame.get("notificationSeq").is_none(), "a test takes no place in the event sequence");
-        assert!(hub.missed_since(0, None).0.is_empty());
+        assert!(history(&hub).is_empty());
     }
 
     #[test]

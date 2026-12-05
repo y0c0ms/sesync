@@ -881,6 +881,28 @@ mod tests {
         assert_eq!(journal_for(&catalog, &dir, &conv("pi", "/x.jsonl", &[]), None).unwrap(), PathBuf::from("/x.jsonl"));
     }
 
+    /// spidair writes Pi's journal format and is read in place, as omp and Pi are: the chat of a spidair session
+    /// (live, 2026-12-05) is its own file's rows, read through `nativeChat.readSession` by the session id the
+    /// conversation's worktree row carries.
+    #[test]
+    fn a_spidair_session_is_read_in_place_as_its_own_journal() {
+        let s = scratch("spidair");
+        let file = s.0.join("2026-12-05T10-33-01-211Z_bab93cd6-b154-4459-b17b-282e9638f758.jsonl");
+        let lines = [
+            r#"{"type":"session","version":3,"id":"bab93cd6-b154-4459-b17b-282e9638f758","timestamp":"2026-12-05T10:33:01.211Z","cwd":"/home/u/SkillsOutlie","title":"Main agent","titleSource":"user"}"#,
+            r#"{"type":"message","id":"m1","parentId":null,"timestamp":"2026-12-05T10:33:02.000Z","message":{"role":"user","content":[{"type":"text","text":"hello"}]}}"#,
+            r#"{"type":"message","id":"m2","parentId":"m1","timestamp":"2026-12-05T10:33:03.000Z","message":{"role":"assistant","content":[{"type":"text","text":"hi there"}],"model":"m1","provider":"p1","stopReason":"stop"}}"#,
+        ];
+        fs::write(&file, lines.join("\n") + "\n").unwrap();
+        let key = file.display().to_string();
+        let ctx = crate::bridge::testkit::ctx_with(vec![conv("spidair", &key, &[&key])], &s.0);
+        let reply = read_session(&json!({ "sessionId": key, "limit": 50 }), &ctx).unwrap();
+        assert!(reply.get("error").is_none(), "{reply}");
+        let messages = reply["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 2, "the two messages of the file: {reply}");
+        assert_eq!(reply["hasMore"], false);
+    }
+
     /// A catalog whose converter writes `text` into the scratch directory and counts its runs.
     struct Converter {
         stamp: parking_lot::Mutex<String>,
