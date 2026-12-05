@@ -20,7 +20,7 @@ use super::catalog::{Catalog, Conversation};
 use super::e2ee::Channel;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use super::herdr::{self, Herdr};
+use super::herdr::{self, Herdr, PaneSizeLease};
 use super::terminals::{self, Running};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -256,6 +256,9 @@ pub struct Conn {
     pub sink: Sink,
     id: u64,
     streams: Mutex<Vec<Open>>,
+    /// The pane sizes this connection holds, by stream key. A size lives until its key is unsubscribed or the
+    /// connection closes; the lease's drop is what clears it in herdr.
+    sizes: Mutex<Vec<(String, Arc<Mutex<Box<dyn PaneSizeLease>>>)>>,
     next_stream: AtomicU32,
 }
 
@@ -265,7 +268,7 @@ static NEXT_CONN_ID: AtomicU64 = AtomicU64::new(1);
 impl Conn {
     pub fn new(sink: Sink) -> Conn {
         let id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
-        Conn { sink, id, streams: Mutex::new(Vec::new()), next_stream: AtomicU32::new(0) }
+        Conn { sink, id, streams: Mutex::new(Vec::new()), sizes: Mutex::new(Vec::new()), next_stream: AtomicU32::new(0) }
     }
 
     /// This connection's id, unique in the process.
@@ -295,18 +298,39 @@ impl Conn {
         stop
     }
 
-    /// Stop the streams named by `key` or started by `request_id`. False when none matched.
+    /// Stop the streams named by `key` or started by `request_id`, and release the pane sizes held under their keys.
+    /// False when none matched.
     pub fn stop(&self, key: Option<&str>, request_id: Option<&Value>) -> bool {
         let mut found = false;
+        let mut stopped_keys: Vec<String> = Vec::new();
         self.streams.lock().retain(|o| {
             let hit = key.is_some_and(|k| o.key == k) || request_id.is_some_and(|r| &o.request_id == r);
             if hit {
                 o.stop.store(true, Ordering::Relaxed);
                 found = true;
+                stopped_keys.push(o.key.clone());
             }
             !hit
         });
+        if let Some(k) = key {
+            stopped_keys.push(k.to_string());
+        }
+        self.sizes.lock().retain(|(held, _)| !stopped_keys.contains(held));
         found
+    }
+
+    /// Hold `lease` under `key`, replacing any size held under it (the replaced lease's drop releases it).
+    pub fn hold_size(&self, key: &str, lease: Box<dyn PaneSizeLease>) {
+        let mut sizes = self.sizes.lock();
+        sizes.retain(|(held, _)| held != key);
+        sizes.push((key.to_string(), Arc::new(Mutex::new(lease))));
+    }
+
+    /// Resize the pane size held under `key`. None when no size is held under it.
+    pub fn resize_held(&self, key: &str, cols: u32, rows: u32) -> Option<Result<(), String>> {
+        let lease = self.sizes.lock().iter().find(|(held, _)| held == key).map(|(_, lease)| Arc::clone(lease))?;
+        let result = lease.lock().resize(cols, rows);
+        Some(result)
     }
 }
 
@@ -333,6 +357,8 @@ pub struct Terminal {
     pub rows: u32,
     /// The display mode announced with the size: `desktop` for the pane's real size, `auto` for the phone's viewport.
     pub display_mode: &'static str,
+    /// True while the pane is held at the phone's viewport: the layout's size is then not the pane's, so it is not read.
+    pub held_size: bool,
     pub stop: Arc<AtomicBool>,
     /// The screen already sent (in the subscribe reply, or as the binary snapshot).
     pub shown: String,
@@ -456,7 +482,7 @@ pub fn run_terminal(mut t: Terminal) {
             },
         };
         let screen = screen_text(&raw);
-        if size_checked.elapsed() >= SIZE_POLL {
+        if !t.held_size && size_checked.elapsed() >= SIZE_POLL {
             size_checked = Instant::now();
             if let Some((cols, rows)) = herdr::pane_size(t.herdr.as_ref(), &t.pane_id) {
                 if (cols, rows) != (t.cols, t.rows) || t.display_mode != DESKTOP {
@@ -803,6 +829,7 @@ mod tests {
                 cols: size.0,
                 rows: size.1,
                 display_mode,
+                held_size: false,
                 stop: Arc::clone(&stop),
                 shown: screen_text(screen),
                 mark: HistoryMark::after(&history),

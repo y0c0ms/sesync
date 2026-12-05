@@ -60,8 +60,50 @@ pub trait Herdr: Send + Sync {
     fn status_events(&self, _pane_ids: &[String]) -> Result<Box<dyn StatusSource>, String> {
         Err("herdr status events are not available here".into())
     }
+
+    /// Holds `pane_id`'s PTY at `cols` x `rows` (herdr's pane size override) for as long as the lease lives. The
+    /// canned answers and a herdr without the override refuse, so the pane keeps the size herdr lays it out at.
+    fn hold_pane_size(&self, _pane_id: &str, _cols: u32, _rows: u32) -> Result<Box<dyn PaneSizeLease>, String> {
+        Err("herdr cannot size a pane here".into())
+    }
 }
 
+
+/// A pane size held in herdr. herdr keeps the override while the connection that set it stays open and clears it
+/// when that connection closes, so dropping the lease releases the pane.
+pub trait PaneSizeLease: Send {
+    /// Sets the held size to `cols` x `rows`.
+    fn resize(&mut self, cols: u32, rows: u32) -> Result<(), String>;
+}
+
+/// A size held over its own socket connection, which stays open for the lease's life.
+struct SocketPaneSize {
+    conn: Conn,
+    pane_id: String,
+}
+
+impl SocketPaneSize {
+    fn set(&mut self, cols: u32, rows: u32) -> Result<(), String> {
+        let method = "pane.size_override.set";
+        let request = json!({
+            "id": "sesync-size",
+            "method": method,
+            "params": { "pane_id": self.pane_id, "cols": cols, "rows": rows },
+        });
+        self.conn.send(&request).map_err(|e| format!("herdr did not take {method} ({e})"))?;
+        match self.conn.line(CALL_TIMEOUT) {
+            Ok(Some(line)) => reply(method, &line).map(|_| ()),
+            Ok(None) => Err(format!("herdr did not answer {method} within {} s", CALL_TIMEOUT.as_secs())),
+            Err(e) => Err(format!("herdr did not answer {method} ({e})")),
+        }
+    }
+}
+
+impl PaneSizeLease for SocketPaneSize {
+    fn resize(&mut self, cols: u32, rows: u32) -> Result<(), String> {
+        self.set(cols, rows)
+    }
+}
 /// One change on a status stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
@@ -345,6 +387,12 @@ impl Herdr for Socket {
 
     fn status_events(&self, pane_ids: &[String]) -> Result<Box<dyn StatusSource>, String> {
         StatusEvents::open(&self.path, pane_ids).map(|events| Box::new(events) as Box<dyn StatusSource>)
+    }
+
+    fn hold_pane_size(&self, pane_id: &str, cols: u32, rows: u32) -> Result<Box<dyn PaneSizeLease>, String> {
+        let mut lease = SocketPaneSize { conn: Conn::open(&self.path)?, pane_id: pane_id.to_string() };
+        lease.set(cols, rows)?;
+        Ok(Box::new(lease))
     }
 }
 
