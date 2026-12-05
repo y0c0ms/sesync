@@ -1,13 +1,15 @@
 import { useCallback, useState } from 'react'
+import type { RpcClient } from '../transport/rpc-client'
 import { useHostClient } from '../transport/host-client-hooks'
 import { requestMobileSessionTerminalCreate } from '../session/mobile-session-terminal-create-request'
 import { sessionTabCreateTerminal } from '../session/mobile-session-write-operations'
-import { machineTerminalSend } from './machine-page-operations'
+import { machineCatalogRead, machineTerminalSend } from './machine-page-operations'
+import { waitForPaneAgentReady } from './machine-agent-readiness'
 import { planStartAgent, type StartAgentInput } from './machine-start-plan'
 
 export type StartAgentResult = { ok: true; handle: string } | { ok: false; error: string }
 
-// Opens a host terminal tab in the folder, starts the agent there, then types any lines the plan names.
+// Opens a host terminal tab in the folder, starts the agent there, types its startup lines, then sends the first prompt once the agent is ready.
 export function useStartAgent(hostId: string | undefined): {
   start: (input: StartAgentInput) => Promise<StartAgentResult>
   busy: boolean
@@ -24,7 +26,7 @@ export function useStartAgent(hostId: string | undefined): {
       if (!planned.ok) {
         return planned
       }
-      const { worktreeId, agent, typedLines } = planned.plan
+      const { worktreeId, agent, startupLines, promptLine } = planned.plan
       setBusy(true)
       try {
         const clientMutationId = `machine-start:${Date.now().toString(36)}-${Math.random()
@@ -39,10 +41,23 @@ export function useStartAgent(hostId: string | undefined): {
           })
         )
         const handle = created.terminal ?? created.id
-        for (const line of typedLines) {
-          machineTerminalSend.interpret(
-            await machineTerminalSend.request(client, { terminal: handle, text: line, enter: true })
-          )
+        await typeLine(client, handle, startupLines)
+        if (promptLine !== null) {
+          const ready = await waitForPaneAgentReady({
+            readRows: async () =>
+              machineCatalogRead.interpret(
+                await machineCatalogRead.request(client, { limit: 10000 })
+              ).worktrees,
+            handle
+          })
+          if (!ready) {
+            return {
+              ok: false,
+              error:
+                'The agent did not report ready within 20 seconds, so the first prompt was not sent. The pane is open.'
+            }
+          }
+          await typeLine(client, handle, [promptLine])
         }
         return { ok: true, handle }
       } catch (error) {
@@ -58,4 +73,16 @@ export function useStartAgent(hostId: string | undefined): {
   )
 
   return { start, busy }
+}
+
+async function typeLine(
+  client: RpcClient,
+  handle: string,
+  lines: readonly string[]
+): Promise<void> {
+  for (const line of lines) {
+    machineTerminalSend.interpret(
+      await machineTerminalSend.request(client, { terminal: handle, text: line, enter: true })
+    )
+  }
 }

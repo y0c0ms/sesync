@@ -1,11 +1,14 @@
 import { useCallback, useState } from 'react'
 import { FlatList, Pressable, Text, View } from 'react-native'
+import { useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useOpenHostStackRoute } from '../navigation/use-open-host-stack-route'
 import { useRouteHandoff } from '../navigation/route-handoff'
 import { leaveHostRoute } from '../host-route-exit'
 import { useOpenMobileSession } from '../session/use-open-mobile-session'
-import { useHostClient } from '../transport/host-client-hooks'
+import { useForceReconnect, useHostClient } from '../transport/host-client-hooks'
+import { useOpenMobileHostEdit } from '../transport/use-open-mobile-host-edit'
+import { AuthFailedBanner } from '../components/AuthFailedBanner'
 import { useHostDescriptor } from '../transport/host-descriptor-store'
 import { useNow } from '../hooks/use-now'
 import { MachineHeader } from './machine-header'
@@ -31,6 +34,9 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
   const { state: connState } = useHostClient(hostId)
   const machineName = useHostDescriptor(hostId)?.machineName ?? hostId
   const openSession = useOpenMobileSession()
+  const openHostEdit = useOpenMobileHostEdit()
+  const forceReconnect = useForceReconnect()
+  const expoRouter = useRouter()
   const openHostStackRoute = useOpenHostStackRoute()
   const live = useHerdrPanes(hostId)
   const [harness, setHarness] = useState<string | null>(null)
@@ -107,7 +113,7 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
   )
 
   return (
-    <View testID="machine-page" style={styles.container}>
+    <View testID="e2e-host-list" style={styles.container}>
       <SafeAreaView edges={['top']}>
         <MachineHeader
           machineName={machineName}
@@ -119,6 +125,18 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
           }}
         />
       </SafeAreaView>
+      {connState === 'auth-failed' ? (
+        <AuthFailedBanner
+          canRetry={forceReconnect !== null}
+          onRetry={() => {
+            if (forceReconnect !== null) {
+              void forceReconnect(hostId)
+            }
+          }}
+          onRepair={() => expoRouter.push('/pair-scan')}
+          onRemove={() => openHostEdit(hostId)}
+        />
+      ) : null}
       <FlatList
         data={history.items}
         keyExtractor={(item) => item.key}

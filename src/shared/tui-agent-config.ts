@@ -134,13 +134,10 @@ const TUI_AGENT_CONFIG_SOURCE: Record<TuiAgent, TuiAgentConfigSource> = {
     // Why: Pi decodes CSI-u; Esc+CR submits after tool subprocesses reset live KKP state (#9703).
     windowsShiftEnterEncoding: 'csi-u'
   },
-  omp: {
-    detectCmd: 'omp',
-    promptInjectionMode: 'argv',
-    draftPromptEnvVar: 'ORCA_OMP_PREFILL',
-    // OMP embeds Pi’s CSI-u reader; preserve newline encoding after live Kitty state resets.
-    windowsShiftEnterEncoding: 'csi-u'
-  },
+  spidair: { detectCmd: 'spidair', promptInjectionMode: 'argv' },
+  // OMP embeds Pi’s CSI-u reader; preserve newline encoding after live Kitty state resets.
+  // prettier-ignore
+  omp: { detectCmd: 'omp', promptInjectionMode: 'argv', draftPromptEnvVar: 'ORCA_OMP_PREFILL', windowsShiftEnterEncoding: 'csi-u' },
   'prime-agent': {
     detectCmd: 'prime-agent',
     promptInjectionMode: 'argv',

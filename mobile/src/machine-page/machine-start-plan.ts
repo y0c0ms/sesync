@@ -17,8 +17,10 @@ export type StartAgentPlan = {
   worktreeId: string
   /** The host agent kind to start; absent for a shell, which takes typed lines instead. */
   agent?: TuiAgent
-  /** Typed into the new pane after it opens, one line each, in order. */
-  typedLines: string[]
+  /** Typed into the new pane as soon as it opens, one line each, in order. */
+  startupLines: string[]
+  /** Typed once the agent in the pane reports ready; null when there is no first prompt. */
+  promptLine: string | null
 }
 
 export type StartAgentPlanResult = { ok: true; plan: StartAgentPlan } | { ok: false; error: string }
@@ -53,16 +55,14 @@ export function planStartAgent(input: StartAgentInput): StartAgentPlanResult {
     return { ok: false, error: 'The first prompt is too large.' }
   }
   const agent = HOST_AGENT_BY_HARNESS[input.harness]
-  const typedLines = [
-    ...(input.harness === 'spidair' ? [SPIDAIR_COMMAND] : []),
-    ...(prompt === '' ? [] : [prompt])
-  ]
+  const startupLines = input.harness === 'spidair' ? [SPIDAIR_COMMAND] : []
   return {
     ok: true,
     plan: {
       worktreeId: repoId,
       ...(agent === undefined ? {} : { agent }),
-      typedLines
+      startupLines,
+      promptLine: prompt === '' ? null : prompt
     }
   }
 }

@@ -33,7 +33,11 @@ export function MachineLiveSection({
       <View style={styles.sectionHeading}>
         <Text style={styles.sectionTitle}>Live on herdr</Text>
         {panes ? (
-          <Text style={styles.sectionMeta}>{`${agentCount} agents · ${shellCount} shells`}</Text>
+          <Text style={styles.sectionMeta}>
+            {shellCount > 0
+              ? `${agentCount} agents · ${shellCount} shells`
+              : `${agentCount} agents`}
+          </Text>
         ) : null}
       </View>
       {status === 'error' ? (

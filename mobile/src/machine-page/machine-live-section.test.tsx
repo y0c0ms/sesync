@@ -89,6 +89,17 @@ describe('MachineLiveSection', () => {
     expect(onOpenPane).toHaveBeenCalledWith({ worktreeId: 'wt-work-agent', handle: 'work-agent' })
   })
 
+  it('hides the shells row when no pane is a plain shell', () => {
+    const renderer = tree.mount(MachineLiveSection, {
+      status: 'ready',
+      panes: buildLivePanes([terminal('only-agent', { agentIdentity: 'pi' })], new Map()),
+      errorMessage: null,
+      onOpenPane: () => {},
+      onRetry: () => {}
+    })
+    expect(textOf(renderer)).not.toContain('shell')
+  })
+
   it('shows the loading state before the first read', () => {
     const renderer = tree.mount(MachineLiveSection, {
       status: 'loading',

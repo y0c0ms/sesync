@@ -1,11 +1,10 @@
 import { View, Text, Pressable } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { ChevronLeft, Folder, GitBranch, MoreHorizontal, PanelLeftOpen } from 'lucide-react-native'
+import { ChevronLeft, Folder, GitBranch, MoreHorizontal } from 'lucide-react-native'
 import { MobileSessionHeaderIconButton } from './MobileSessionHeaderIconButton'
 import { MobileSessionTabStrip } from './MobileSessionTabStrip'
 import { StatusDot } from '../components/StatusDot'
 import { styles } from './mobile-session-styles'
-import { useHostSidebarReveal } from '../layout/host-sidebar-reveal'
 import { useResponsiveLayout } from '../layout/responsive-layout'
 import { agentHubFeatureShown } from '../agent-hub/unsupported-features'
 import type { MobileSessionController } from './use-mobile-session-controller'
@@ -27,7 +26,6 @@ export function MobileSessionHeader({ controller }: { controller: MobileSessionC
     handlePanelTap,
     showHeaderMoreButton
   } = controller
-  const revealSidebar = useHostSidebarReveal()
   const filesShown = agentHubFeatureShown('session.files')
   const sourceControlShown = agentHubFeatureShown('session.sourceControl')
   // Why: a sideways phone is ~390pt tall, so the tabs share the top bar instead of taking a second row.
@@ -39,13 +37,6 @@ export function MobileSessionHeader({ controller }: { controller: MobileSessionC
   return (
     <SafeAreaView style={styles.sessionChrome} edges={['top']}>
       <View style={styles.sessionTopBar}>
-        {revealSidebar ? (
-          <MobileSessionHeaderIconButton
-            accessibilityLabel="Show sidebar"
-            icon={PanelLeftOpen}
-            onPress={revealSidebar}
-          />
-        ) : null}
         <MobileSessionHeaderIconButton
           accessibilityLabel="Back to worktrees"
           icon={ChevronLeft}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { View, StyleSheet, PanResponder, Platform } from 'react-native'
 import { useGlobalSearchParams, usePathname } from 'expo-router'
 import { colors } from '../../src/theme/mobile-theme'
@@ -13,7 +13,6 @@ import {
 import { HostProtocolGate } from '../../src/components/HostProtocolGate'
 import { HostScreen } from '../../src/host-screen/HostScreen'
 import { HostStack } from '../../src/navigation/host-stack'
-import { HostSidebarRevealContext } from '../../src/layout/host-sidebar-reveal'
 import { HostAreaServingContext } from '../../src/mobile-web-shell/host-area-serving'
 import { usePageOwnsHostArea } from '../../src/mobile-web-shell/page-owns-host-area'
 import { isOverlayPageRoute } from '../../src/new-workspace/overlay-page-route'
@@ -41,7 +40,6 @@ export default function HostGroupLayout() {
   useHostDesktopNotifications(hostId)
   const pathname = usePathname()
   const overlayRoute = isOverlayPageRoute(pathname)
-  const [sidebarOpen, setSidebarOpen] = useState(true)
   const [sidebarWidth, setSidebarWidth] = useState(HOST_SIDEBAR_DEFAULT_WIDTH)
 
   // Refs keep once-created PanResponder handlers reading current widths.
@@ -68,23 +66,12 @@ export default function HostGroupLayout() {
     setSidebarWidth((current) => clampSidebarToWindow(current, windowWidth))
   }, [windowWidth])
 
-  const hideSidebar = useCallback(() => setSidebarOpen(false), [])
-  const revealSidebar = useCallback(() => setSidebarOpen(true), [])
   const [hostAreaServing, setHostAreaServing] = useState(false)
   const pageOwnsHostArea = usePageOwnsHostArea()
   // One owner: the page only with its init fact; natively all but a host route its page is serving.
   const sidebarDrawnHere =
     Platform.OS === 'web' ? pageOwnsHostArea : !(pathname === `/h/${hostId}` && hostAreaServing)
   const showSidebar = isWideLayout && !!hostId && sidebarDrawnHere
-  const detailHasContent = !!hostId && pathname !== `/h/${hostId}`
-  const canCollapseSidebar = showSidebar && detailHasContent
-
-  // Base host detail is a placeholder; hiding its sidebar would leave nothing useful.
-  useEffect(() => {
-    if (showSidebar && !detailHasContent) {
-      setSidebarOpen(true)
-    }
-  }, [detailHasContent, showSidebar])
 
   // Use an overlaid leaf drag handle: Android ScrollView/FlatList captures touches before a parent PanResponder.
   // Claim start/capture because nothing lies beneath the handle; keep it off the sidebar container.
@@ -114,24 +101,16 @@ export default function HostGroupLayout() {
   return (
     <HostProtocolGate hostId={hostId} transparentWhilePending={overlayRoute}>
       <View style={[styles.row, overlayRoute && styles.transparent]}>
-        {showSidebar && sidebarOpen ? (
+        {showSidebar ? (
           <View style={[styles.sidebar, { width: sidebarWidth }]}>
-            <HostScreen
-              embedded
-              hostId={hostId}
-              onHideSidebar={canCollapseSidebar ? hideSidebar : undefined}
-            />
+            <HostScreen hostId={hostId} />
             {/* Edge drag handle captures Android gestures above the list. */}
             <View style={styles.resizeHandle} {...resizer.panHandlers} />
           </View>
         ) : null}
         <View style={styles.detail}>
           <HostAreaServingContext.Provider value={setHostAreaServing}>
-            <HostSidebarRevealContext.Provider
-              value={showSidebar && !sidebarOpen ? revealSidebar : null}
-            >
-              <HostStack animation={showSidebar ? 'none' : 'default'} />
-            </HostSidebarRevealContext.Provider>
+            <HostStack animation={showSidebar ? 'none' : 'default'} />
           </HostAreaServingContext.Provider>
         </View>
       </View>

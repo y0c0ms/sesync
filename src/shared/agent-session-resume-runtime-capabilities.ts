@@ -9,6 +9,8 @@ export const AGENT_SESSION_DSH_RESUME_RUNTIME_CAPABILITY = 'agent-session.dsh-re
 export const AGENT_SESSION_KIRO_RESUME_RUNTIME_CAPABILITY = 'agent-session.kiro-resume.v1' as const
 export const AGENT_SESSION_HERMES_RESUME_RUNTIME_CAPABILITY =
   'agent-session.hermes-resume.v1' as const
+export const AGENT_SESSION_SPIDAIR_RESUME_RUNTIME_CAPABILITY =
+  'agent-session.spidair-resume.v1' as const
 export const AGENT_SESSION_CODEBUDDY_RESUME_RUNTIME_CAPABILITY =
   'agent-session.codebuddy-resume.v1' as const
 export const AGENT_SESSION_QODER_CN_RESUME_RUNTIME_CAPABILITY =

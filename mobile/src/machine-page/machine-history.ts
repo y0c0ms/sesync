@@ -20,12 +20,17 @@ export type HistoryListItem =
 // The page's chip order; harnesses this list does not name follow alphabetically.
 const HARNESS_ORDER: readonly string[] = ['spidair', 'opencode', 'omp', 'claude', 'pi']
 
+// The conversation's harness: conversationAgent, else the row's harness; blank when neither is set.
+export function conversationHarness(row: MachineCatalogRow): string {
+  return (row.conversationAgent?.trim() || row.harness?.trim()) ?? ''
+}
+
 // Not-live conversations only: a conversation with a live pane is listed in the live section, never here.
 // Without a harness it cannot be resumed, so it has no chip and stays out of the list.
 export function historySessions(rows: readonly MachineCatalogRow[]): HistorySession[] {
   const sessions: HistorySession[] = []
   for (const row of rows) {
-    const harness = row.conversationAgent?.trim() ?? ''
+    const harness = conversationHarness(row)
     if (row.liveTerminalCount > 0 || row.isArchived || harness === '') {
       continue
     }

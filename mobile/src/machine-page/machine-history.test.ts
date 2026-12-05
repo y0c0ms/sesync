@@ -47,6 +47,19 @@ describe('historySessions', () => {
   })
 })
 
+describe('conversationHarness', () => {
+  it('falls back to the row harness when the host omits conversationAgent', () => {
+    const sessions = historySessions([
+      row({ worktreeId: 'a', conversationAgent: undefined, harness: 'pi' }),
+      row({ worktreeId: 'b', conversationAgent: '  ', harness: 'claude' })
+    ])
+    expect(sessions.map((session) => [session.worktreeId, session.harness])).toEqual([
+      ['a', 'pi'],
+      ['b', 'claude']
+    ])
+  })
+})
+
 describe('harnessChips', () => {
   it('counts only harnesses with sessions, in the page order', () => {
     const sessions = historySessions([

@@ -18,6 +18,7 @@ export const TUI_AGENT_DISPLAY_NAMES: Record<TuiAgent, string> = {
   opencode2: 'OpenCode 2',
   'mimo-code': 'MiMo Code',
   pi: 'Pi',
+  spidair: 'Spidair',
   omp: 'OMP',
   'prime-agent': 'Prime Agent',
   qoder: 'Qoder CLI',

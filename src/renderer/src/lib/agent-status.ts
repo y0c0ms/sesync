@@ -106,6 +106,7 @@ const ICONABLE_AGENT_TYPES: Record<TerminalAgent, true> = {
   opencode2: true,
   'mimo-code': true,
   pi: true,
+  spidair: true,
   omp: true,
   'prime-agent': true,
   qoder: true,

@@ -14,6 +14,7 @@ export const SKILLS_CLI_AGENT_KEY_BY_TUI_AGENT = {
   opencode2: 'opencode',
   'mimo-code': null,
   pi: 'pi',
+  spidair: null,
   omp: null,
   'prime-agent': null,
   qoder: 'qoder',

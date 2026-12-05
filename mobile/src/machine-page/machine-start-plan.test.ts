@@ -7,21 +7,21 @@ describe('planStartAgent', () => {
   it('starts a host agent kind in the folder with no typed lines', () => {
     expect(planStartAgent({ harness: 'opencode', folder: FOLDER, prompt: '' })).toEqual({
       ok: true,
-      plan: { worktreeId: 'repo-1', agent: 'opencode', typedLines: [] }
+      plan: { worktreeId: 'repo-1', agent: 'opencode', startupLines: [], promptLine: null }
     })
   })
 
-  it('types spidair into a plain shell, since the host has no spidair agent kind', () => {
+  it('types spidair into a plain shell first, then holds the prompt for it to be ready', () => {
     expect(planStartAgent({ harness: 'spidair', folder: FOLDER, prompt: 'build it' })).toEqual({
       ok: true,
-      plan: { worktreeId: 'repo-1', typedLines: ['spidair', 'build it'] }
+      plan: { worktreeId: 'repo-1', startupLines: ['spidair'], promptLine: 'build it' }
     })
   })
 
   it('opens a shell with nothing typed for the shell harness', () => {
     expect(planStartAgent({ harness: 'shell', folder: FOLDER, prompt: '' })).toEqual({
       ok: true,
-      plan: { worktreeId: 'repo-1', typedLines: [] }
+      plan: { worktreeId: 'repo-1', startupLines: [], promptLine: null }
     })
   })
 

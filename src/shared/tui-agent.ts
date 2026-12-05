@@ -9,6 +9,7 @@ export type TuiAgent =
   | 'opencode2' // OpenCode 2 beta
   | 'mimo-code'
   | 'pi' // Pi (pi.dev)
+  | 'spidair' // Spidair (Pi-format sessions)
   | 'omp' // OMP (omp.sh)
   | 'qoder'
   | 'qoder-cn' // Qoder CLI China

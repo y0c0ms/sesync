@@ -9,6 +9,7 @@ const NOW = 1_800_000_000_000
 
 const host = vi.hoisted(() => ({
   client: null as RpcClient | null,
+  state: 'connected' as 'connected' | 'auth-failed',
   openSession: vi.fn(),
   openHostStackRoute: vi.fn(),
   leaveHostRoute: vi.fn()
@@ -51,8 +52,11 @@ vi.mock('react-native', async () => {
 })
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }))
 vi.mock('../transport/host-client-hooks', () => ({
-  useHostClient: () => ({ client: host.client, clientId: 'client-1', state: 'connected' })
+  useHostClient: () => ({ client: host.client, clientId: 'client-1', state: host.state }),
+  useForceReconnect: () => null
 }))
+vi.mock('expo-router', () => ({ useRouter: () => ({ push: () => {} }) }))
+vi.mock('../transport/use-open-mobile-host-edit', () => ({ useOpenMobileHostEdit: () => () => {} }))
 vi.mock('../transport/host-descriptor-store', () => ({
   useHostDescriptor: () => ({ machineName: 'yocomsMain' })
 }))
@@ -146,15 +150,40 @@ function respond(result: unknown): RpcResponse {
   return { id: 'reply', ok: true, result }
 }
 
+// A pane the host opened shows up in the catalog as an agent that has settled into waiting.
+let paneOpened = false
+const OPENED_PANE_ROW = {
+  worktreeId: 'wt-new',
+  repoId: 'repo-skills',
+  path: '/w/SkillsOutlie',
+  displayName: 'new',
+  isArchived: false,
+  liveTerminalCount: 1,
+  conversationAgent: 'spidair',
+  agents: [
+    {
+      paneKey: 'term_new',
+      state: 'waiting',
+      interrupted: false,
+      stateStartedAt: NOW,
+      updatedAt: NOW
+    }
+  ],
+  lastActivityAt: NOW
+}
+
 function answer(method: string): RpcResponse {
   switch (method) {
     case 'terminal.list':
       return respond(TERMINALS)
     case 'worktree.ps':
-      return respond(CATALOG)
+      return respond({
+        worktrees: paneOpened ? [...CATALOG.worktrees, OPENED_PANE_ROW] : CATALOG.worktrees
+      })
     case 'repo.list':
       return respond(REPOS)
     case 'session.tabs.createTerminal':
+      paneOpened = true
       return respond({
         tab: { type: 'terminal', id: 'term_new', title: 'new', terminal: 'term_new' }
       })
@@ -184,9 +213,11 @@ function requestsFor(method: string) {
 }
 
 beforeEach(() => {
+  paneOpened = false
   sendRequest = vi.fn<SendRequest>(async (method) => answer(method))
   host.client = stubRpcClient({ sendRequest })
   host.openSession.mockReset()
+  host.state = 'connected'
   host.openHostStackRoute.mockReset()
   host.leaveHostRoute.mockReset()
 })
@@ -203,6 +234,12 @@ async function mountPage(): Promise<ReactTestRenderer> {
 }
 
 describe('machine page with a host', () => {
+  it('shows the auth-failed banner while the host refuses this phone', async () => {
+    host.state = 'auth-failed'
+    const renderer = await mountPage()
+    expect(textOf(renderer)).toContain('Authentication failed')
+  })
+
   it('shows the live agents and the not-running sessions of the first harness', async () => {
     const renderer = await mountPage()
     const text = textOf(renderer)
@@ -250,12 +287,16 @@ describe('machine page with a host', () => {
     ])
   })
 
-  it('reports that a spidair session cannot be resumed from the phone yet', async () => {
+  it('resumes a spidair session with its own agent kind in its folder', async () => {
     const renderer = await mountPage()
     await pressAsync(renderer, 'Night run, SkillsOutlie')
     await pressAsync(renderer, 'Resume in a new herdr pane')
-    expect(textOf(renderer)).toContain('spidair sessions cannot be resumed from the phone yet.')
-    expect(requestsFor('session.tabs.createTerminal')).toHaveLength(0)
+    expect(requestsFor('session.tabs.createTerminal')).toEqual([
+      [
+        'session.tabs.createTerminal',
+        expect.objectContaining({ worktree: 'id:wt-old', agent: 'spidair' })
+      ]
+    ])
   })
 
   it('starts a host agent in a project folder', async () => {

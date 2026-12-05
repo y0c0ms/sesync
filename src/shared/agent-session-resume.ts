@@ -17,6 +17,7 @@ export const RESUMABLE_TUI_AGENTS = [
   'opencode',
   'opencode2',
   'pi',
+  'spidair',
   'mimo-code',
   'droid',
   'grok',

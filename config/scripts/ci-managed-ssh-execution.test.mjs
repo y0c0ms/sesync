@@ -66,8 +66,8 @@ it('keeps shared SSH fixtures on the full suite but excludes the experimental si
     expect(selectPrE2eSpecs([file])).toContain(MANAGED_SSH_E2E_SPEC_PREFIX)
   }
   for (const file of [
-    'tests/e2e/ssh-orcad-phone-feed-list.spec.ts',
-    'tests/e2e/helpers/phone-feed-list.ts',
+    'tests/e2e/machine-page-ssh-lists.spec.ts',
+    'tests/e2e/helpers/machine-page-lists.ts',
     'tests/e2e/helpers/sidebar-inputs-build.ts',
     'src/shared/sidebar-list/sidebar-feed-list.ts'
   ]) {

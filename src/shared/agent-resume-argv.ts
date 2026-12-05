@@ -42,6 +42,10 @@ export function getAgentResumeArgv(
       return providerSession.key === 'session_id' && providerSession.transcriptPath
         ? ['pi', '--session', providerSession.transcriptPath]
         : null
+    case 'spidair':
+      return providerSession.key === 'session_id' && providerSession.transcriptPath
+        ? ['spidair', '--session', providerSession.transcriptPath]
+        : null
     case 'prime-agent':
       return providerSession.key === 'session_id' && providerSession.transcriptPath
         ? ['prime-agent', '--resume', providerSession.transcriptPath]

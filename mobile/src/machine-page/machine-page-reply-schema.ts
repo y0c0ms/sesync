@@ -33,6 +33,8 @@ const machineCatalogRowSchema = z.looseObject({
   lastActivityAt: z.number().optional().catch(undefined),
   liveTerminalCount: z.number().catch(0),
   conversationAgent: z.string().nullable().optional().catch(undefined),
+  // Read when the host omits conversationAgent; the harness id the conversation resumes in.
+  harness: z.string().nullable().optional().catch(undefined),
   agents: salvagingArray(machineAgentRowSchema).catch([])
 })
 

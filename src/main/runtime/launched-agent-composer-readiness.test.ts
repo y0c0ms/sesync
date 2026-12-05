@@ -38,6 +38,7 @@ const EXPECTED_LANES: Record<TuiAgent, LaunchedAgentReadinessLane> = {
   codex: 'tui-idle',
   cursor: 'tui-idle',
   pi: 'tui-idle',
+  spidair: 'tui-idle',
   omp: 'tui-idle',
   droid: 'tui-idle',
   hermes: 'tui-idle',

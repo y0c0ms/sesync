@@ -16,6 +16,7 @@ import {
 } from '../../../shared/protocol-version'
 import {
   AGENT_SESSION_HERMES_RESUME_RUNTIME_CAPABILITY,
+  AGENT_SESSION_SPIDAIR_RESUME_RUNTIME_CAPABILITY,
   AGENT_SESSION_KIRO_RESUME_RUNTIME_CAPABILITY
 } from '../../../shared/agent-session-resume-runtime-capabilities'
 
@@ -34,6 +35,7 @@ const RESUME_HOST_AUTHORITY_CAPABILITY_BY_AGENT = {
   opencode: undefined,
   opencode2: AGENT_SESSION_OPENCODE2_RESUME_RUNTIME_CAPABILITY,
   pi: undefined,
+  spidair: AGENT_SESSION_SPIDAIR_RESUME_RUNTIME_CAPABILITY,
   'mimo-code': undefined,
   droid: undefined,
   grok: undefined,
