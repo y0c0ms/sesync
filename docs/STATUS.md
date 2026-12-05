@@ -17,10 +17,13 @@ earlier sessions is in `git log`.
 
 ### Remaining gaps, named (not silently skipped)
 
-1. **Summary wrap, option A (decided 2026-12-05, not built).** Summary records (`machine:<id>`) are still `SR2`, wrapped
-   classically to each listed device. The target is `SR3` (ML-KEM-768 per recipient device, SHA-384, AES-256-GCM),
-   which needs each device's ML-KEM key in its entry in the admin-signed member list. That is a member-list format
-   change with an admin re-sign path for existing devices. It is the next work item for this branch.
+1. **Summary wrap, option A: built (2026-12-05).** Summary records are `SR3`: the data key is wrapped per listed device
+   to its ML-KEM-768 key (SHA-384, AES-256-GCM). Every device's entry carries its KEM key (1248 bytes; legacy 64-byte
+   entries still parse). Shared vectors: `sesync-team/tests/fixtures/sr3/vectors.json`, opened by both crates.
+   **Upgrade note (format change for existing teams):** after this build, each device makes its KEM key on its first
+   start and publishes it at its next registration. The admin then runs `sesync team sign-keys <team>` once, which
+   signs every published key into the list (checked against the device's signature). Until then a machine's summary
+   push is refused, naming the device with no KEM key, and viewers refuse an `SR2` summary.
 2. **Summary wrap, option B (Phase 2b, scheduled).** Team session records are `SR2` and stay classical. The re-seal
    migration and the `SR2` refusal are in the design (§11 Phase 2b).
 3. **TUI "queue a prompt" row** (Machines tab): not built. It needs an input mode, a key handler, and a worker thread,
