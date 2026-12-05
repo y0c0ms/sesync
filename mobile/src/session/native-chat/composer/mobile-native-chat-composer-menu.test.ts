@@ -20,9 +20,13 @@ describe('mobileComposerSlashItems', () => {
       structured: undefined,
       query: 'mod'
     })
-    expect(items.map((item) => [item.kind, item.token, item.description ?? null])).toEqual([
-      ['command', '/model', 'Select the model']
+    // The filter also matches descriptions ("swarm mode"), so the exact name ranks first rather than alone.
+    expect([items[0]?.kind, items[0]?.token, items[0]?.description ?? null]).toEqual([
+      'command',
+      '/model',
+      'Select the model'
     ])
+    expect(items.every((item) => item.kind === 'command')).toBe(true)
   })
 
   it("offers the host's commands, then the session's own and its skills with their descriptions", () => {
