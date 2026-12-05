@@ -33,6 +33,8 @@ fn registration(machine: &str, entry: &[u8]) -> MachineRegistration {
         capabilities: vec!["sesync.bridge.v1".into(), "sesync.summary.v1".into()],
         direct_endpoint: String::new(),
         box_pub: entry[32..64].to_vec(),
+        kem_pub: vec![],
+        kem_sig: vec![],
         inbound_at: 0,
     }
 }
@@ -92,20 +94,18 @@ fn register_refuses_two_way_without_an_endpoint() {
 }
 
 #[test]
-fn reach_flips_to_two_way_on_the_first_inbound() {
+fn an_inbound_connection_is_reported_and_never_flips_reach() {
+    // §13.1 #2: `reach` becomes two-way only by an explicit operator action. An inbound report keeps the row.
     let (mut s, _device, _token, entry) = setup();
     let (row, _) = s.register_machine(registration("box-1", &entry), T0).unwrap();
     assert_eq!((row.reach, row.reach_source), (Reach::OutboundOnly, ReachSource::Default));
-    let flipped = s.set_reach("team-a", "box-1", Reach::TwoWay, "ws://box-1.example:6768",
+    let report = s.set_reach("team-a", "box-1", Reach::TwoWay, "ws://box-1.example:6768",
         ReachSource::Inbound, T0 + 1).unwrap();
-    assert_eq!((flipped.reach, flipped.reach_source), (Reach::TwoWay, ReachSource::Inbound));
-    assert_eq!(flipped.revision, 2);
-    // A later report flips nothing more; the row is already two-way from an inbound connection.
-    let again = s.set_reach("team-a", "box-1", Reach::TwoWay, "ws://box-1.example:6768",
-        ReachSource::Inbound, T0 + 2).unwrap();
-    assert_eq!((again.reach, again.reach_source), (Reach::TwoWay, ReachSource::Inbound));
-    assert!(s.set_reach("team-a", "box-1", Reach::OutboundOnly, "", ReachSource::Inbound, T0 + 3).is_err(),
-        "an inbound connection never marks a machine outbound-only");
+    assert_eq!((report.reach, report.reach_source), (Reach::OutboundOnly, ReachSource::Default));
+    assert_eq!(report.revision, 1, "a report changes nothing, so it bumps nothing");
+    let op = s.set_reach("team-a", "box-1", Reach::TwoWay, "ws://box-1.example:6768",
+        ReachSource::Operator, T0 + 2).unwrap();
+    assert_eq!((op.reach, op.reach_source), (Reach::TwoWay, ReachSource::Operator));
 }
 
 #[test]

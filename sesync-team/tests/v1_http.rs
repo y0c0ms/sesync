@@ -79,13 +79,13 @@ fn box_pub(entry: &[u8]) -> String {
 
 
 #[tokio::test]
-async fn the_protocol_route_is_open_and_declares_only_phase_one() {
+async fn the_protocol_route_is_open_and_declares_only_the_features_it_ships() {
     let app = app();
     let (status, body) = get(&app, "/v1/protocol").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["protocol"], 1);
     assert_eq!(body["min"], 1);
-    assert_eq!(body["features"], json!(["registry", "summary"]));
+    assert_eq!(body["features"], json!(["registry", "summary", "mailbox"]));
     assert!(body["server_version"].as_str().unwrap().len() > 0);
 }
 

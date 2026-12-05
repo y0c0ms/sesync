@@ -21,6 +21,9 @@ pub enum ErrorCode {
     BodyTooLarge,
     FeatureDisabled,
     StoreUnavailable,
+    BadEnvelope,
+    MailboxFull,
+    RateLimited,
 }
 
 impl ErrorCode {
@@ -40,6 +43,9 @@ impl ErrorCode {
             ErrorCode::BodyTooLarge => "body_too_large",
             ErrorCode::FeatureDisabled => "feature_disabled",
             ErrorCode::StoreUnavailable => "store_unavailable",
+            ErrorCode::BadEnvelope => "bad_envelope",
+            ErrorCode::MailboxFull => "mailbox_full",
+            ErrorCode::RateLimited => "rate_limited",
         }
     }
 }
@@ -56,6 +62,13 @@ pub struct ErrorBody {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mailbox_codes_are_their_wire_names() {
+        assert_eq!(ErrorCode::MailboxFull.as_str(), "mailbox_full");
+        assert_eq!(ErrorCode::RateLimited.as_str(), "rate_limited");
+        assert_eq!(ErrorCode::BadEnvelope.as_str(), "bad_envelope");
+    }
 
     #[test]
     fn error_body_decodes_with_and_without_code() {
