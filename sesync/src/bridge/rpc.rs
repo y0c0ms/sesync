@@ -23,7 +23,7 @@ use super::devices::Kind;
 use super::grants;
 use super::start;
 use super::stream::{self, Conn};
-use super::terminals::{self, Running};
+use super::terminals::{self, Place, Running};
 use super::transcript;
 use super::turns::{LockTools, Turns};
 use super::uploads;
@@ -34,6 +34,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
+use std::time::Instant;
 
 pub const RUNTIME_ID: &str = "sesync-bridge";
 /// Orca's `MOBILE_PROTOCOL_VERSION` (mobile/src/transport/protocol-version.ts). The phone refuses a
@@ -87,6 +88,31 @@ pub type Failure = (&'static str, String);
 /// frame was authenticated with (`server.rs`). The reply carries the request's `id`, as the app matches on it.
 /// `None` means a stream took the request over: its first frame was already sent on `conn`.
 pub fn dispatch(request: &Value, ctx: &Ctx, conn: &Conn, caller: Kind) -> Option<Value> {
+    let started = Instant::now();
+    let method = request.get("method").and_then(Value::as_str).unwrap_or("").to_string();
+    let target: String = request["params"]["worktree"]
+        .as_str()
+        .or_else(|| request["params"]["terminal"].as_str())
+        .unwrap_or("-")
+        .chars()
+        .take(80)
+        .collect();
+    let reply = answer(request, ctx, conn, caller);
+    log_call(&method, &target, reply.as_ref(), started);
+    reply
+}
+
+/// The one info line a phone call leaves in the journal: its method, the worktree or terminal it names, its outcome
+/// and its time. A stream that started is `ok`. No message or prompt text is logged, so a failing tap shows here.
+fn log_call(method: &str, target: &str, reply: Option<&Value>, started: Instant) {
+    let outcome = match reply.and_then(|r| r["error"]["code"].as_str()) {
+        Some(code) => format!("error {code}"),
+        None => "ok".to_string(),
+    };
+    eprintln!("sesync bridge: rpc {method} {target} {outcome} {}ms", started.elapsed().as_millis());
+}
+
+fn answer(request: &Value, ctx: &Ctx, conn: &Conn, caller: Kind) -> Option<Value> {
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     let method = request.get("method").and_then(Value::as_str).unwrap_or("");
     let params = request.get("params").cloned().unwrap_or(Value::Null);
@@ -220,17 +246,18 @@ fn handle_param(params: &Value) -> Result<String, Failure> {
         .ok_or(("bad_request", "missing terminal handle".to_string()))
 }
 
-/// The conversation a worktree id names, and the herdr panes now. Fails when the conversation is not
-/// listed, or herdr cannot be read: an empty tab list would then claim nothing is open.
-fn resolve(ctx: &Ctx, worktree: &str) -> Result<(Conversation, Vec<Running>), Failure> {
+/// The conversation a worktree id names, and the herdr panes now. Fails when the worktree is not listed (no
+/// conversation, no pane-only worktree), or herdr cannot be read: an empty tab list would then claim nothing is open.
+fn resolve(ctx: &Ctx, worktree: &str) -> Result<(Place, Vec<Running>), Failure> {
     let conversations = ctx.catalog.conversations().map_err(|m| ("unavailable", m))?;
-    let conversation = conversations
-        .iter()
-        .find(|c| c.worktree_id() == worktree)
-        .cloned()
-        .ok_or_else(|| ("worktree_not_found", format!("no conversation {worktree}")))?;
-    let panes = terminals::running_panes(ctx.herdr.as_ref(), &conversations).map_err(|m| ("herdr_unavailable", m))?;
-    Ok((conversation, panes))
+    let not_found = || ("worktree_not_found", format!("no worktree {worktree}"));
+    match terminals::running_panes(ctx.herdr.as_ref(), &conversations) {
+        Ok(panes) => terminals::worktree_view(&conversations, &panes, worktree).ok_or_else(not_found),
+        // Herdr cannot say which panes a worktree has. A conversation is still known to be listed, so its refusal says
+        // herdr is down; an unknown worktree is not found whatever herdr says.
+        Err(m) if conversations.iter().any(|c| c.worktree_id() == worktree) => Err(("herdr_unavailable", m)),
+        Err(_) => Err(not_found()),
+    }
 }
 
 /// The conversation a request's `worktree` selector names. Fails when it is not listed.
@@ -268,37 +295,43 @@ fn worktree_ps(ctx: &Ctx) -> Result<Value, Failure> {
         eprintln!("sesync bridge: {m}");
         Default::default()
     });
-    let rows: Vec<Value> = conversations
+    let mut rows: Vec<Value> = conversations
         .iter()
         .map(|c| {
-            let mut row = worktree_row(c, &terminals::panes_of(&panes, c), now);
+            let mut row = worktree_row(&terminals::place_of_conversation(c), &terminals::panes_of(&panes, c), now);
             row["isPinned"] = json!(pinned.contains(&c.worktree_id()));
             row
         })
         .collect();
+    // The panes no conversation claims are worktrees of their own (`pane_worktrees`): the phone opens one and sees its panes.
+    for (place, mine) in terminals::pane_worktrees(&panes, &conversations) {
+        let mut row = worktree_row(&place, &mine, now);
+        row["isPinned"] = json!(pinned.contains(&place.worktree_id));
+        rows.push(row);
+    }
     Ok(json!({ "worktrees": rows, "totalCount": rows.len(), "truncated": false }))
 }
 
-/// One `RuntimeWorktreePsSummary`: a conversation, its repo, its status, and one agent row per pane.
-fn worktree_row(c: &Conversation, panes: &[&Running], now: f64) -> Value {
-    let repo = c.repo_id();
-    let name = catalog::project_name(&c.dir);
-    let updated_ms = (c.updated * 1000.0).round();
+/// One `RuntimeWorktreePsSummary`: a worktree, its repo, its status, and one agent row per pane.
+fn worktree_row(place: &terminals::Place, panes: &[&Running], now: f64) -> Value {
+    let repo = catalog::repo_id(&place.dir);
+    let name = catalog::project_name(&place.dir);
+    let updated_ms = (place.updated * 1000.0).round();
     let live = panes.len();
-    let preview = if live == 0 {
-        format!("{} session", c.harness)
-    } else {
-        format!("{} session · {live} open in herdr", c.harness)
+    let preview = match (&place.session_id, live) {
+        (None, _) => format!("{live} open in herdr"),
+        (Some(_), 0) => format!("{} session", place.harness),
+        (Some(_), _) => format!("{} session · {live} open in herdr", place.harness),
     };
-    let agents: Vec<Value> = panes.iter().map(|r| terminals::agent_row(r, c, now)).collect();
+    let agents: Vec<Value> = panes.iter().map(|r| terminals::agent_row(r, place, now)).collect();
     json!({
-        "worktreeId": c.worktree_id(),
+        "worktreeId": place.worktree_id,
         // The journal session id `nativeChat.readSession` reads by, also when no pane runs the conversation.
-        "sessionId": super::transcript::session_id(c),
-        "conversationAgent": c.harness,
+        "sessionId": place.session_id,
+        "conversationAgent": place.session_id.as_ref().map(|_| place.harness.clone()),
         "repoId": repo,
         "repo": name,
-        "path": c.dir,
+        "path": place.dir,
         "branch": "",
         "workspaceKind": "folder-workspace",
         "isArchived": false,
@@ -306,7 +339,7 @@ fn worktree_row(c: &Conversation, panes: &[&Running], now: f64) -> Value {
         "hasHostSidebarActivity": false,
         "parentWorktreeId": null,
         "childWorktreeIds": [],
-        "displayName": c.title,
+        "displayName": place.title,
         "workspaceStatus": "in-progress",
         "sortOrder": updated_ms,
         "lastActivityAt": updated_ms,
@@ -346,21 +379,16 @@ fn repo_row(p: &Project) -> Value {
 
 fn tabs_list(params: &Value, ctx: &Ctx) -> Result<Value, Failure> {
     let worktree = worktree_param(params)?;
-    let (conv, panes) = resolve(ctx, &worktree)?;
-    let mine = terminals::panes_of(&panes, &conv);
-    Ok(terminals::tabs_result(&worktree, &conv, &mine, terminals::publication_epoch(), terminals::next_version()))
+    let (place, panes) = resolve(ctx, &worktree)?;
+    let mine: Vec<&Running> = panes.iter().collect();
+    Ok(terminals::tabs_result(&worktree, &place, &mine, terminals::publication_epoch(), terminals::next_version()))
 }
 
 fn tabs_subscribe(params: &Value, ctx: &Ctx, conn: &Conn, id: &Value) -> Result<(), Failure> {
     let worktree = worktree_param(params)?;
-    let (conv, panes) = resolve(ctx, &worktree)?;
-    let snapshot = terminals::tabs_result(
-        &worktree,
-        &conv,
-        &terminals::panes_of(&panes, &conv),
-        terminals::publication_epoch(),
-        terminals::next_version(),
-    );
+    let (place, panes) = resolve(ctx, &worktree)?;
+    let mine: Vec<&Running> = panes.iter().collect();
+    let snapshot = terminals::tabs_result(&worktree, &place, &mine, terminals::publication_epoch(), terminals::next_version());
     let mut first = snapshot.clone();
     first["type"] = json!("snapshot");
     let stop = conn.register(format!("tabs:{worktree}"), id.clone());
@@ -382,18 +410,16 @@ fn terminal_list(params: &Value, ctx: &Ctx) -> Result<Value, Failure> {
     let handles: Option<Vec<String>> = params["handles"]
         .as_array()
         .map(|list| list.iter().filter_map(|h| h.as_str().map(str::to_string)).collect());
+    // Every herdr pane is listed: one a conversation runs under its worktree, the others under their own (`place_of`).
     let rows: Vec<Value> = match params["worktree"].as_str().filter(|s| !s.is_empty()) {
         Some(selector) => {
-            let (conv, panes) = resolve(ctx, terminals::worktree_from_selector(selector))?;
-            terminals::panes_of(&panes, &conv).into_iter().map(|r| terminals::terminal_row(r, &conv)).collect()
+            let (place, panes) = resolve(ctx, terminals::worktree_from_selector(selector))?;
+            panes.iter().map(|r| terminals::terminal_row(r, &place)).collect()
         }
         None => {
             let conversations = ctx.catalog.conversations().map_err(|m| ("unavailable", m))?;
             let panes = terminals::running_panes(ctx.herdr.as_ref(), &conversations).map_err(|m| ("herdr_unavailable", m))?;
-            panes
-                .iter()
-                .filter_map(|r| terminals::conversation_of(r, &conversations).map(|c| terminals::terminal_row(r, c)))
-                .collect()
+            panes.iter().map(|r| terminals::terminal_row(r, &terminals::place_of(r, &conversations))).collect()
         }
     };
     let rows: Vec<Value> = rows
@@ -859,6 +885,64 @@ mod tests {
         assert_eq!(all["terminals"][0]["worktreeId"], c_.worktree_id().as_str());
         let filtered = dispatch(&req("l", "terminal.list", json!({"handles": ["term_zzz"]})), &c, &conn).unwrap();
         assert_eq!(filtered["result"]["terminals"], json!([]));
+    }
+
+    #[test]
+    fn terminal_list_names_every_herdr_pane_and_each_handle_reads() {
+        let herdr = crate::bridge::testkit::FakeHerdr::new();
+        let login = crate::bridge::testkit::conversation("login", "/work/a");
+        let refactor = crate::bridge::testkit::conversation("refactor", "/work/a");
+        let a = herdr.open_tab("w-main", "omp: login", "/work/a", &["omp", "--resume", "ident-login"]);
+        let b = herdr.open_tab("w-main", "omp: refactor", "/work/a", &["omp", "--resume", "ident-refactor"]);
+        let fresh = herdr.open_tab("w-main", "omp: new", "/work/new", &["omp"]);
+        let other = herdr.open_tab("w-main", "claude: x", "/other/tree", &["claude"]);
+        let shell = herdr.open_tab("w-main", "terminal: a", "/work/a", &[]);
+        let c = crate::bridge::testkit::ctx_on(
+            vec![login.clone(), refactor.clone()],
+            herdr.clone(),
+            crate::bridge::start::Launch::default(),
+            &crate::bridge::testkit::sandbox("terminal-list-all"),
+        );
+        let (conn, _rx) = conn();
+        let listed = dispatch(&req("l", "terminal.list", json!({})), &c, &conn).unwrap()["result"]["terminals"].clone();
+        let rows = listed.as_array().unwrap();
+        assert_eq!(rows.len(), 5, "every herdr pane is listed: {listed}");
+        let row = |terminal: &str| rows.iter().find(|r| r["handle"] == terminal).expect("listed").clone();
+        assert_eq!(row(&a.terminal_id)["worktreeId"], login.worktree_id().as_str());
+        assert_eq!(row(&b.terminal_id)["worktreeId"], refactor.worktree_id().as_str());
+        assert_eq!(row(&fresh.terminal_id)["worktreeId"], crate::bridge::catalog::repo_id("/work/new").as_str());
+        assert_eq!(row(&fresh.terminal_id)["agent"], "omp");
+        assert_eq!(row(&other.terminal_id)["cwd"], "/other/tree");
+        assert_eq!(row(&shell.terminal_id)["agent"], Value::Null);
+        for pane in [&a, &b, &fresh, &other, &shell] {
+            let read = dispatch(&req("r", "terminal.read", json!({"terminal": pane.terminal_id})), &c, &conn).unwrap();
+            assert_eq!(read["ok"], true, "{} reads: {read}", pane.terminal_id);
+        }
+    }
+
+    #[test]
+    fn a_folder_started_pane_is_its_own_worktree_with_its_pane_as_the_tab() {
+        let herdr = crate::bridge::testkit::FakeHerdr::new();
+        let pane = herdr.open_tab("w-main", "omp: new", "/work/new", &["omp"]);
+        let repo = crate::bridge::catalog::repo_id("/work/new");
+        crate::bridge::terminals::remember_pane(&*herdr, &pane.terminal_id, &repo);
+        let c = crate::bridge::testkit::ctx_on(
+            vec![],
+            herdr.clone(),
+            crate::bridge::start::Launch::default(),
+            &crate::bridge::testkit::sandbox("folder-pane-worktree"),
+        );
+        let (conn, _rx) = conn();
+        let worktrees = dispatch(&req("w", "worktree.ps", json!({})), &c, &conn).unwrap()["result"]["worktrees"].clone();
+        let row = worktrees.as_array().unwrap().iter().find(|w| w["worktreeId"] == repo.as_str());
+        let row = row.expect("the folder's pane is a worktree row");
+        assert_eq!(row["liveTerminalCount"], 1);
+        assert_eq!(row["sessionId"], Value::Null);
+        let tabs = dispatch(&req("t", "session.tabs.list", json!({"worktree": format!("id:{repo}")})), &c, &conn).unwrap();
+        assert_eq!(tabs["result"]["tabs"][0]["terminal"], pane.terminal_id.as_str());
+        assert_eq!(tabs["result"]["tabs"].as_array().unwrap().len(), 1);
+        let read = dispatch(&req("r", "terminal.read", json!({"terminal": pane.terminal_id})), &c, &conn).unwrap();
+        assert_eq!(read["ok"], true);
     }
 
     #[test]

@@ -85,6 +85,11 @@ pub fn conversation_id(harness: &str, key: &str) -> String {
     format!("conv-{}", hex16(format!("{harness}\0{key}").as_bytes()))
 }
 
+/// A stable id for a pane that no conversation claims and that has no known folder, from its herdr terminal id.
+pub fn pane_id(terminal_id: &str) -> String {
+    format!("pane-{}", hex16(terminal_id.as_bytes()))
+}
+
 fn hex16(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     Sha256::digest(bytes).iter().take(8).flat_map(|b| [HEX[usize::from(b >> 4)], HEX[usize::from(b & 15)]]).map(char::from).collect()

@@ -538,12 +538,12 @@ pub fn run_tabs(mut t: Tabs) {
             }
             refreshed = Instant::now();
         }
-        let Some(c) = convs.iter().find(|c| c.worktree_id() == t.worktree) else { break };
         let Ok(panes) = terminals::running_panes(t.herdr.as_ref(), &convs) else { continue };
-        let mine = terminals::panes_of(&panes, c);
+        let Some((place, panes_of_worktree)) = terminals::worktree_view(&convs, &panes, &t.worktree) else { break };
+        let mine: Vec<&Running> = panes_of_worktree.iter().collect();
         let mut snapshot = terminals::tabs_result(
             &t.worktree,
-            c,
+            &place,
             &mine,
             terminals::publication_epoch(),
             terminals::next_version(),
@@ -566,7 +566,7 @@ pub fn run_tabs(mut t: Tabs) {
 pub fn sessions(panes: &[Running], conversations: &[Conversation], now: f64) -> Vec<Value> {
     panes
         .iter()
-        .filter_map(|r| terminals::conversation_of(r, conversations).map(|c| terminals::agent_session(r, c, now)))
+        .filter_map(|r| terminals::conversation_of(r, conversations).map(|c| terminals::agent_session(r, &terminals::place_of_conversation(c), now)))
         .collect()
 }
 

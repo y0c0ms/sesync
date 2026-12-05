@@ -166,7 +166,7 @@ struct State {
 struct Inner {
     /// Identifies this process's counter. A restart changes it, so a stale cursor is never trusted.
     epoch: String,
-    push: Option<ntfy::Config>,
+    push: Option<Arc<ntfy::Pusher>>,
     state: Mutex<State>,
 }
 
@@ -180,7 +180,7 @@ impl Hub {
     /// A hub that keeps the in-app stream only (`None`) or also pushes every event to ntfy.
     pub fn new(push: Option<ntfy::Config>) -> Hub {
         let epoch = format!("notify-{}-{}", terminals::now_ms() as u64, std::process::id());
-        Hub { inner: Arc::new(Inner { epoch, push, state: Mutex::new(State::default()) }) }
+        Hub { inner: Arc::new(Inner { epoch, push: push.map(|config| Arc::new(ntfy::Pusher::new(config))), state: Mutex::new(State::default()) }) }
     }
 
     /// Record a transition: assign the next sequence number, keep it in the history, send it to every
@@ -205,14 +205,10 @@ impl Hub {
             state.subscribers.retain(|s| !s.stop.load(Ordering::Relaxed) && s.tx.send(event.clone()).is_ok());
             event
         };
-        if let Some(config) = self.inner.push.clone() {
+        if let Some(pusher) = &self.inner.push {
             let (title, priority, tags) = push_shape(kind);
-            let body = body_of(&event.title).to_string();
-            thread::spawn(move || {
-                if let Err(e) = ntfy::publish(&config, title, &body, priority, tags) {
-                    eprintln!("sesync bridge: ntfy push failed: {e}");
-                }
-            });
+            let key = format!("{kind}:{terminal_id}");
+            pusher.push(&key, title, body_of(&event.title), priority, tags);
         }
         event
     }

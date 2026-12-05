@@ -4,6 +4,16 @@ Snapshot, not truth. When this file disagrees with the code or the tests, the co
 tests win, and you fix this file. Update it at the end of every work session. The history of
 earlier sessions is in `git log`.
 
+## State (bridge machine-page fixes; branch `bridge/machine-page-fixes`, not merged)
+
+| Item | What changed |
+|---|---|
+| **Every herdr pane listed** | `terminal.list` (no selector) returns every pane, agent or shell, each with its worktree id, folder, agent and state. A pane no conversation claims is a pane-only worktree (`terminals::Place`, `pane_worktree_id`): `worktree.ps` lists it and `session.tabs.list` answers with its panes. `terminal.read`/`send`/`subscribe` accept every handle returned. |
+| **Folder-started panes** | A tab from `session.tabs.createTerminal` on a project appears at once under the project id it was asked with, with its agent status. |
+| **ntfy flood** | Pushes are deduplicated per event kind and pane for 60 s, and a refusal holds all pushes for `Retry-After` (else exponential, up to 15 min); one failure line per hold (`ntfy::Pusher`). The in-app stream is not deduplicated. |
+| **RPC log** | One stderr line per phone call: method, worktree or terminal, `ok`/`error <code>`, ms. |
+| **Suites** | `sh build-test.sh`: 1667 passed, 0 failed. |
+
 ## State on 2026-12-05 (the mailbox, Phase 2; branch `sesync/mailbox`, not merged)
 
 | Area | State |
