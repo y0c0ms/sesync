@@ -105,11 +105,14 @@ fn header_text(text: &str) -> String {
 /// ntfy's emoji shortcodes. Blocking, with a 5 s timeout: call it off the request path.
 pub fn publish(config: &Config, title: &str, body: &str, priority: u8, tags: &[&str]) -> Result<(), Refusal> {
     let agent = crate::http_agent::agent(TIMEOUT);
+    // `Cache: no`: ntfy keeps a message for its cache window (12 h by default) and sends it to every subscriber that
+    // joins, so an app installed or re-subscribed later would be shown each push it missed as a fresh notification.
     let mut request = agent
         .post(&endpoint(config))
         .set("Authorization", &format!("Bearer {}", config.token))
         .set("Title", &header_text(title))
-        .set("Priority", &priority.to_string());
+        .set("Priority", &priority.to_string())
+        .set("Cache", "no");
     if !tags.is_empty() {
         request = request.set("Tags", &tags.join(","));
     }
@@ -309,6 +312,7 @@ mod tests {
         assert!(request.contains("Title: Agent finished\r\n"));
         assert!(request.contains("Priority: 3\r\n"));
         assert!(request.contains("Tags: white_check_mark\r\n"));
+        assert!(request.contains("Cache: no\r\n"), "a push is not kept for a later subscriber: {request}");
         assert!(request.ends_with("\r\n\r\nfix the parser"), "body: {request}");
     }
 

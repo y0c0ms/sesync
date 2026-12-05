@@ -125,8 +125,10 @@ fn answer(request: &Value, ctx: &Ctx, conn: &Conn, caller: Kind) -> Option<Value
         "accounts.subscribe" => return stream_or_error(&id, usage::accounts_subscribe(&params, ctx, conn, &id)),
         "status.get" => Ok(status(&ctx.host)),
         "worktree.ps" => worktree_ps(ctx),
+        "worktree.show" => worktree_show(&params, ctx),
         "repo.list" => repo_list(ctx),
         "session.tabs.list" => tabs_list(&params, ctx),
+        "session.tabs.activate" => tabs_activate(&params, ctx),
         "session.tabs.unsubscribe" | "terminal.unsubscribe" | "nativeChat.unsubscribe"
         | "notifications.unsubscribe" | "accounts.unsubscribe" => Ok(unsubscribe(&params, conn)),
         "terminal.list" => terminal_list(&params, ctx),
@@ -287,6 +289,24 @@ fn find_terminal(ctx: &Ctx, handle: &str) -> Result<herdr::Pane, Failure> {
 }
 
 fn worktree_ps(ctx: &Ctx) -> Result<Value, Failure> {
+    let rows = worktree_rows(ctx)?;
+    Ok(json!({ "worktrees": rows, "totalCount": rows.len(), "truncated": false }))
+}
+
+/// `worktree.show {worktree}`: the one `worktree.ps` row the selector names, a conversation's or a pane-only worktree's.
+/// The phone reads its display name and repo from it, so it carries the same row.
+fn worktree_show(params: &Value, ctx: &Ctx) -> Result<Value, Failure> {
+    let selector = params["worktree"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| ("bad_request", "worktree is required".to_string()))?;
+    let id = terminals::worktree_from_selector(selector);
+    worktree_rows(ctx)?
+        .into_iter()
+        .find(|row| row["worktreeId"].as_str() == Some(id))
+        .map(|worktree| json!({ "worktree": worktree }))
+        .ok_or_else(|| ("worktree_not_found", format!("no worktree {id} on this machine")))
+}
+
+/// The `worktree.ps` rows: one per conversation, then one per pane-only worktree.
+fn worktree_rows(ctx: &Ctx) -> Result<Vec<Value>, Failure> {
     let conversations = ctx.catalog.conversations().map_err(|m| ("unavailable", m))?;
     // Live state is best-effort: without herdr every conversation shows as not open, and the list still loads.
     let panes = terminals::running_panes(ctx.herdr.as_ref(), &conversations).unwrap_or_default();
@@ -309,7 +329,7 @@ fn worktree_ps(ctx: &Ctx) -> Result<Value, Failure> {
         row["isPinned"] = json!(pinned.contains(&place.worktree_id));
         rows.push(row);
     }
-    Ok(json!({ "worktrees": rows, "totalCount": rows.len(), "truncated": false }))
+    Ok(rows)
 }
 
 /// One `RuntimeWorktreePsSummary`: a worktree, its repo, its status, and one agent row per pane.
@@ -382,6 +402,20 @@ fn tabs_list(params: &Value, ctx: &Ctx) -> Result<Value, Failure> {
     let (place, panes) = resolve(ctx, &worktree)?;
     let mine: Vec<&Running> = panes.iter().collect();
     Ok(terminals::tabs_result(&worktree, &place, &mine, terminals::publication_epoch(), terminals::next_version()))
+}
+
+/// `session.tabs.activate {worktree, tabId}`: the phone's tap on a tab. The tab must be one of the worktree's panes
+/// (`tab_not_found` otherwise, which the phone reads as proof the tab is gone). The bridge does not move the desktop's
+/// focus: herdr's focused pane is the operator's, so the tap is answered without focusing the pane. `tab` is
+/// herdr's terminal id, the same id `session.tabs.list` lists.
+fn tabs_activate(params: &Value, ctx: &Ctx) -> Result<Value, Failure> {
+    let worktree = worktree_param(params)?;
+    let tab = params["tabId"].as_str().filter(|t| !t.is_empty()).ok_or_else(|| ("bad_request", "tabId is required".to_string()))?;
+    let (_place, panes) = resolve(ctx, &worktree)?;
+    if !panes.iter().any(|r| r.pane.terminal_id == tab) {
+        return Err(("tab_not_found", format!("no tab {tab} in worktree {worktree}")));
+    }
+    Ok(json!({ "tabId": tab, "focused": false }))
 }
 
 fn tabs_subscribe(params: &Value, ctx: &Ctx, conn: &Conn, id: &Value) -> Result<(), Failure> {
@@ -753,6 +787,70 @@ mod tests {
         assert_eq!(result["capabilities"], json!([FILE_TRANSFER_CAPABILITY]));
         assert_eq!(FILE_TRANSFER_CAPABILITY, "sesync.file-transfer.v1");
         assert!(result["appVersion"].is_string());
+    }
+
+    #[test]
+    fn worktree_show_answers_the_worktree_ps_row_of_its_selector() {
+        let a = conv("fix the login", "uuid-1", "/home/u/work/alpha", 200.0);
+        let panes = json!({"type":"pane_list","panes":[{
+            "pane_id":"w1:p1","terminal_id":"term_a","tab_id":"w1:t1","focused":true,"agent_status":"working","agent":"omp"
+        }]});
+        let argvs = json!({"process_info":{"foreground_processes":[{"argv":["omp","--resume","uuid-1"]}]}});
+        let c = ctx(Arc::new(Fixed(vec![a.clone()])), herdr_with(panes, argvs));
+        let (conn, _rx) = conn();
+        let listed = dispatch(&req("w", "worktree.ps", json!({})), &c, &conn).unwrap()["result"]["worktrees"][0].clone();
+        let shown = dispatch(&req("s", "worktree.show", json!({"worktree": format!("id:{}", a.worktree_id())})), &c, &conn).unwrap();
+        // The same row worktree.ps lists; the agent rows carry the time they were read, so they are compared by pane.
+        assert_eq!(shown["result"]["worktree"]["worktreeId"], listed["worktreeId"], "the same row worktree.ps lists");
+        assert_eq!(shown["result"]["worktree"]["agents"][0]["paneKey"], listed["agents"][0]["paneKey"]);
+        assert_eq!(shown["result"]["worktree"]["displayName"], "fix the login");
+        assert_eq!(shown["result"]["worktree"]["sessionId"], a.idents[0].as_str(), "the session nativeChat reads by");
+        let bare = dispatch(&req("s", "worktree.show", json!({"worktree": a.worktree_id()})), &c, &conn).unwrap();
+        assert_eq!(bare["result"]["worktree"]["worktreeId"], a.worktree_id().as_str(), "a bare id names it too");
+        let missing = dispatch(&req("s", "worktree.show", json!({"worktree": "id:sesync-x::conv-y"})), &c, &conn).unwrap();
+        assert_eq!(missing["error"]["code"], "worktree_not_found");
+        let empty = dispatch(&req("s", "worktree.show", json!({})), &c, &conn).unwrap();
+        assert_eq!(empty["error"]["code"], "bad_request");
+    }
+
+    #[test]
+    fn worktree_show_answers_a_pane_only_worktree_as_its_row() {
+        let panes = json!({"type":"pane_list","panes":[{
+            "pane_id":"w3:p1","terminal_id":"term_s","tab_id":"w3:t1","focused":false,"agent_status":"unknown","agent":null
+        }]});
+        let argvs = json!({"process_info":{"foreground_processes":[{"argv":["bash"]}]}});
+        let c = ctx(Arc::new(Fixed(vec![])), herdr_with(panes, argvs));
+        let (conn, _rx) = conn();
+        let listed = dispatch(&req("w", "worktree.ps", json!({})), &c, &conn).unwrap()["result"]["worktrees"][0].clone();
+        let id = listed["worktreeId"].as_str().unwrap().to_string();
+        assert!(id.starts_with("pane-"), "a shell with no conversation: {id}");
+        let shown = dispatch(&req("s", "worktree.show", json!({"worktree": format!("id:{id}")})), &c, &conn).unwrap();
+        assert_eq!(shown["result"]["worktree"]["worktreeId"], listed["worktreeId"]);
+        assert_eq!(shown["result"]["worktree"]["displayName"], listed["displayName"]);
+        assert_eq!(shown["result"]["worktree"]["sessionId"], Value::Null, "no session to read");
+    }
+
+    #[test]
+    fn session_tabs_activate_checks_the_tab_and_does_not_move_the_desktop_focus() {
+        let a = conv("fix the login", "uuid-1", "/home/u/work/alpha", 200.0);
+        let panes = json!({"type":"pane_list","panes":[{
+            "pane_id":"w1:p1","terminal_id":"term_a","tab_id":"w1:t1","focused":true,"agent_status":"working","agent":"omp"
+        }]});
+        let argvs = json!({"process_info":{"foreground_processes":[{"argv":["omp","--resume","uuid-1"]}]}});
+        let herdr = herdr_with(panes, argvs);
+        let c = ctx(Arc::new(Fixed(vec![a.clone()])), herdr.clone());
+        let (conn, _rx) = conn();
+        let worktree = format!("id:{}", a.worktree_id());
+        let reply = dispatch(&req("t", "session.tabs.activate", json!({"worktree": worktree, "tabId": "term_a", "leafId": "term_a"})), &c, &conn).unwrap();
+        assert_eq!(reply["result"]["tabId"], "term_a", "{reply}");
+        let unknown = dispatch(&req("t", "session.tabs.activate", json!({"worktree": worktree, "tabId": "term_zz"})), &c, &conn).unwrap();
+        assert_eq!(unknown["error"]["code"], "tab_not_found");
+        let gone = dispatch(&req("t", "session.tabs.activate", json!({"worktree": "id:sesync-x::conv-y", "tabId": "term_a"})), &c, &conn).unwrap();
+        assert_eq!(gone["error"]["code"], "worktree_not_found");
+        let no_tab = dispatch(&req("t", "session.tabs.activate", json!({"worktree": worktree})), &c, &conn).unwrap();
+        assert_eq!(no_tab["error"]["code"], "bad_request");
+        let calls: Vec<String> = herdr.calls.lock().iter().map(|(m, _)| m.clone()).collect();
+        assert!(calls.iter().all(|m| !m.contains("focus")), "the desktop focus is the operator's: {calls:?}");
     }
 
     #[test]
