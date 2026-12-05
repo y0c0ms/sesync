@@ -44,17 +44,21 @@ pub struct MachineSource {
     pub herdr: Arc<dyn super::herdr::Herdr>,
     pub machine: String,
     pub reach: sesync_protocol::registry::Reach,
+    /// The prompts the mailbox finished, carried in the summary so a viewer sees what became of them.
+    pub ledger: Arc<super::mailbox::Ledger>,
 }
 
 impl SummarySource for MachineSource {
     fn build(&self) -> Result<Summary, String> {
         let conversations = self.catalog.conversations()?;
         let panes = super::terminals::running_panes(self.herdr.as_ref(), &conversations)?;
-        Ok(summary::build_from(&conversations, &panes, &self.machine, self.reach, now()))
+        let mut built = summary::build_from(&conversations, &panes, &self.machine, self.reach, now());
+        built.acks = self.ledger.recent();
+        Ok(built)
     }
 }
 
-/// The real sealer: an `SR2` record for `machine:<id>` at `version`, sealed to the team's listed
+/// The real sealer: an `SR3` record for `machine:<id>` at `version`, sealed to the team's listed
 /// devices and signed by this device. The service enforces only that `version` moves forward.
 pub struct TeamSealer {
     pub device: Arc<DeviceFile>,
@@ -66,7 +70,7 @@ pub struct TeamSealer {
 impl SummarySealer for TeamSealer {
     fn seal(&self, version: u64, summary: &Summary) -> Result<Vec<u8>, String> {
         let plain = serde_json::to_vec(summary).map_err(|e| e.to_string())?;
-        sealed::seal_for_devices(&self.device, &self.trust, &self.space, &format!("machine:{}", self.machine),
+        sealed::seal_summary_for_devices(&self.device, &self.trust, &self.space, &format!("machine:{}", self.machine),
             version, &plain)
             .map_err(|e| format!("cannot seal the summary: {e:?}"))
     }
@@ -239,7 +243,7 @@ pub fn held_state(registry: &Registry, device: &DeviceFile, space: &str, machine
                 conversation: format!("machine:{machine}"),
                 min_sequence: 0,
             };
-            let fingerprint = crate::sealed::open_own_for_device(device, &binding, &sealed).ok()
+            let fingerprint = crate::sealed::open_own_summary_for_device(device, &binding, &sealed).ok()
                 .and_then(|plain| parse(&plain).ok())
                 .map(|summary| summary::fingerprint(&summary));
             (version, fingerprint)
@@ -307,6 +311,7 @@ mod tests {
                 id: "conv-a".into(), title: title.into(), harness: "omp".into(),
                 state: "closed".into(), open: false, updated: 1,
             }],
+            acks: Vec::new(),
         }
     }
 

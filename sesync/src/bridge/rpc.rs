@@ -453,14 +453,22 @@ fn terminal_clear(params: &Value, ctx: &Ctx) -> Result<Value, Failure> {
     Ok(json!({ "terminal": { "handle": handle, "cleared": true } }))
 }
 
-/// A prompt submission. When the pane runs a conversation, the conversation is claimed in sesync-lock
+/// A prompt submission from the phone. See `submit_prompt`.
+fn submit(ctx: &Ctx, pane: &herdr::Pane, text: &str) -> Result<(), Failure> {
+    submit_prompt(ctx.catalog.as_ref(), &ctx.herdr, &ctx.turns, &ctx.locks, pane, text)
+}
+
+/// A prompt submission, shared by the phone (`terminal.send` with `enter`) and the mailbox applier, so one
+/// turn rule covers both. When the pane runs a conversation, the conversation is claimed in sesync-lock
 /// first and released when the agent's turn ends. A pane with a detected agent gets the prompt through
 /// herdr's agent API, which orders the text before Enter; any other pane gets the text, then Enter.
 /// A conversation's pane that no longer runs its agent (the agent quit, and the shell is left) takes no
 /// prompt, and a pane waiting on a prompt is answered in the pane itself, never by a prompt the phone sends.
-fn submit(ctx: &Ctx, pane: &herdr::Pane, text: &str) -> Result<(), Failure> {
-    let h = ctx.herdr.as_ref();
-    let conversations = ctx.catalog.conversations().map_err(|m| ("unavailable", m))?;
+pub fn submit_prompt(catalog: &dyn Catalog, herdr: &Arc<dyn Herdr>, turns: &Turns, locks: &LockTools,
+    pane: &herdr::Pane, text: &str) -> Result<(), Failure>
+{
+    let h = herdr.as_ref();
+    let conversations = catalog.conversations().map_err(|m| ("unavailable", m))?;
     let panes = terminals::running_panes(h, &conversations).map_err(|m| ("herdr_unavailable", m))?;
     let conv = panes
         .iter()
@@ -477,7 +485,7 @@ fn submit(ctx: &Ctx, pane: &herdr::Pane, text: &str) -> Result<(), Failure> {
         return Err(("agent_waiting_on_prompt", "that pane is waiting on a prompt; answer it in the pane first".into()));
     }
     let turn = match &conv {
-        Some(c) => Some(ctx.turns.begin(&ctx.locks, &c.lock_id(), &pane.terminal_id).map_err(|m| ("conversation_locked", m))?),
+        Some(c) => Some(turns.begin(locks, &c.lock_id(), &pane.terminal_id).map_err(|m| ("conversation_locked", m))?),
         None => None,
     };
     let sent = if pane.agent.is_some() {
@@ -487,13 +495,13 @@ fn submit(ctx: &Ctx, pane: &herdr::Pane, text: &str) -> Result<(), Failure> {
     };
     match (sent, conv.zip(turn)) {
         (Ok(()), Some((c, turn))) => {
-            ctx.turns.watch(ctx.locks.clone(), Arc::clone(&ctx.herdr), c.lock_id(), pane.pane_id.clone(), turn);
+            turns.watch(locks.clone(), Arc::clone(herdr), c.lock_id(), pane.pane_id.clone(), turn);
             Ok(())
         }
         (Ok(()), None) => Ok(()),
         (Err(message), held) => {
             if let Some((c, turn)) = held {
-                ctx.turns.end(&ctx.locks, &c.lock_id(), turn);
+                turns.end(locks, &c.lock_id(), turn);
             }
             Err(("send_failed", message))
         }

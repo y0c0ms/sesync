@@ -4,7 +4,9 @@
 
 use crate::backup::{BackupPolicy, Retention};
 use crate::lease::{Lease, LeaseError, LeaseTable};
-use crate::registry::{self, MachineRecord, MachineRegistration, MAX_SUMMARY_BYTES};
+use crate::registry::{self, MachineRecord, MachineRegistration, MailRecord, MAX_SUMMARY_BYTES};
+use sesync_protocol::mailbox::{CheckReply, MailItem, CHECK_BATCH, CHECK_BATCH_BYTES, FAST_CHECK_MS, MAIL_MAX_BYTES,
+    MAIL_MAX_ENVELOPE, MAIL_MAX_ITEMS, MAIL_TTL_SECS, PUBLISH_PER_MACHINE_PER_MIN, PUBLISH_PER_VIEWER_PER_MIN};
 use sesync_protocol::registry::{Reach, ReachSource};
 use crate::spaces::{Space, SpaceError};
 use crate::totp::{JoinError, JoinGate, MemberAttempts};
@@ -41,6 +43,14 @@ pub enum ServiceError {
     StaleSummary { have: u64, got: u64 },
     /// A sealed summary or envelope above the size the registry accepts.
     TooLarge(String),
+    /// A sealed envelope that is empty, above 64 KiB, or not a prompt-sized message.
+    BadEnvelope(String),
+    /// The machine's queue is full (its item or byte cap).
+    MailboxFull(String),
+    /// A viewer or a machine is queueing faster than the publish rate.
+    RateLimited(String),
+    /// The target machine has no mailbox key to seal to.
+    NoMailbox(String),
 }
 
 /// A join waiting for the admin: a device that proved the team code with a key the signed list
@@ -82,6 +92,17 @@ pub struct ListedDevice {
     pub entry: Vec<u8>,
 }
 
+/// A listed device whose entry has no KEM key yet, while its machine has published one. The admin signs the key
+/// into the list after checking `kem_sig` under the entry's signing key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KemPending {
+    pub member: String,
+    pub machine: String,
+    pub entry: Vec<u8>,
+    pub kem_pub: Vec<u8>,
+    pub kem_sig: Vec<u8>,
+}
+
 /// The admin's view of a team: the current signed list, who each listed key belongs to, and the
 /// joins waiting for approval. Admin only; members never see names or requests.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,6 +111,7 @@ pub struct Roster {
     pub signed_list: Vec<u8>,
     pub listed: Vec<ListedDevice>,
     pub pending: Vec<JoinRequest>,
+    pub kem_pending: Vec<KemPending>,
 }
 
 /// Member and machine names travel inside a token whose fields are separated by `|`, so a name
@@ -174,6 +196,17 @@ pub trait Store {
     fn put_summary(&mut self, space: &str, machine: &str, version: u64, sealed: &[u8], updated: u64);
     /// The stored summary's version and sealed bytes.
     fn summary(&self, space: &str, machine: &str) -> Option<(u64, Vec<u8>)>;
+    /// The next sequence number for a machine's mail: one above the last, never reused.
+    fn next_mail_seq(&mut self, space: &str, machine: &str) -> u64;
+    fn save_mail(&mut self, mail: &MailRecord);
+    /// Every envelope queued for `machine` (live or expired, delivered or not), in `seq` order.
+    fn mail_for(&self, space: &str, machine: &str) -> Vec<MailRecord>;
+    /// Remove the named envelopes of `machine`; returns how many were there.
+    fn remove_mail(&mut self, space: &str, machine: &str, seqs: &[u64]) -> usize;
+    /// Mark the named envelopes as handed to the machine, so the sender can no longer drop them.
+    fn mark_mail_delivered(&mut self, space: &str, machine: &str, seqs: &[u64]);
+    /// Remove every envelope addressed to `machine` or sent by it: its device left the team.
+    fn remove_mail_involving(&mut self, space: &str, machine: &str);
 }
 
 #[derive(Default)]
@@ -191,6 +224,8 @@ pub struct MemoryStore {
     tombstones: HashSet<(String, Vec<u8>)>,
     machines: HashMap<(String, String), MachineRecord>,
     summaries: HashMap<(String, String), (u64, Vec<u8>)>,
+    mail: Vec<MailRecord>,
+    mail_seqs: HashMap<(String, String), u64>,
 }
 
 impl Store for MemoryStore {
@@ -305,6 +340,36 @@ impl Store for MemoryStore {
     fn summary(&self, space: &str, machine: &str) -> Option<(u64, Vec<u8>)> {
         self.summaries.get(&(space.to_string(), machine.to_string())).cloned()
     }
+    fn next_mail_seq(&mut self, space: &str, machine: &str) -> u64 {
+        let seq = self.mail_seqs.entry((space.to_string(), machine.to_string())).or_insert(0);
+        *seq += 1;
+        *seq
+    }
+    fn save_mail(&mut self, mail: &MailRecord) {
+        self.mail.retain(|m| !(m.space == mail.space && m.machine == mail.machine && m.seq == mail.seq));
+        self.mail.push(mail.clone());
+    }
+    fn mail_for(&self, space: &str, machine: &str) -> Vec<MailRecord> {
+        let mut out: Vec<MailRecord> = self.mail.iter()
+            .filter(|m| m.space == space && m.machine == machine)
+            .cloned()
+            .collect();
+        out.sort_by_key(|m| m.seq);
+        out
+    }
+    fn remove_mail(&mut self, space: &str, machine: &str, seqs: &[u64]) -> usize {
+        let before = self.mail.len();
+        self.mail.retain(|m| !(m.space == space && m.machine == machine && seqs.contains(&m.seq)));
+        before - self.mail.len()
+    }
+    fn mark_mail_delivered(&mut self, space: &str, machine: &str, seqs: &[u64]) {
+        for m in self.mail.iter_mut().filter(|m| m.space == space && m.machine == machine && seqs.contains(&m.seq)) {
+            m.delivered = true;
+        }
+    }
+    fn remove_mail_involving(&mut self, space: &str, machine: &str) {
+        self.mail.retain(|m| !(m.space == space && (m.machine == machine || m.sender == machine)));
+    }
 }
 
 /// Token lifetime: 24 hours. After that the machine must confirm the authenticator again.
@@ -328,6 +393,26 @@ pub const MAX_REQUESTS_PER_TEAM: usize = 20;
 /// keeps working; the admin revokes it first if the machine really has a new key.
 const MACHINE_TAKEN: &str = "machine name already in the team";
 
+/// Envelopes queued in the last minute, per key (a sending viewer, or a target machine). In memory, like
+/// the leases: a restart forgives a minute of queueing and never a stored envelope.
+#[derive(Default)]
+struct Publishes {
+    by_key: HashMap<String, Vec<u64>>,
+}
+
+impl Publishes {
+    /// Count one envelope against `key` and say whether `limit` per minute still allows it.
+    fn admit(&mut self, key: String, now: u64, limit: usize) -> bool {
+        let times = self.by_key.entry(key).or_default();
+        times.retain(|&at| now.saturating_sub(at) < 60);
+        if times.len() >= limit {
+            return false;
+        }
+        times.push(now);
+        true
+    }
+}
+
 pub struct Service<S: Store> {
     store: S,
     /// Leases are in-memory by design: they are short-lived and a restart ends them safely
@@ -336,11 +421,13 @@ pub struct Service<S: Store> {
     /// Wrong join codes per (space, member), across machine names. In memory like the leases:
     /// the per-machine gate is the stored one, this only stops guessing under fresh machine names.
     attempts: HashMap<(String, String), MemberAttempts>,
+    /// Envelopes queued in the last minute, per sending viewer and per target machine.
+    publishes: Publishes,
 }
 
 impl<S: Store> Service<S> {
     pub fn new(store: S) -> Self {
-        Service { store, leases: LeaseTable::default(), attempts: HashMap::new() }
+        Service { store, leases: LeaseTable::default(), attempts: HashMap::new(), publishes: Publishes::default() }
     }
 
     /// Create a space. Refused if it already exists: replacing one would replace its secret and
@@ -537,7 +624,13 @@ impl<S: Store> Service<S> {
             if list.list.devices.contains(&entry) {
                 continue;
             }
+            // The same device with its KEM key added: the row takes the new entry, and nothing is re-approved.
+            if let Some(upgraded) = list.list.devices.iter().find(|e| crate::membership::same_device(e, &entry)) {
+                self.store.save_device(space, &machine, upgraded.clone());
+                continue;
+            }
             self.store.remove_device(space, &machine);
+            self.store.remove_mail_involving(space, &machine);
             let owner = self.store.load_owner(space, &machine);
             if let Some(member) = owner {
                 if !self.store.is_tombstoned(space, &entry) {
@@ -577,16 +670,17 @@ impl<S: Store> Service<S> {
         Ok(member)
     }
 
-    /// Check a token without the request naming its machine, and return the member it was issued
-    /// to. Used by viewer routes that read another machine's data (`/v1/machines/list`, a summary):
-    /// the token's own machine must still be a listed device.
-    pub fn authenticate_any(&self, space: &str, token: &str, now: u64) -> Result<String, ServiceError> {
+    /// Check a token without the request naming its machine. Returns the member it was issued to and
+    /// the machine it was issued for. Used by viewer routes that read another machine's data
+    /// (`/v1/machines/list`, a summary) and by the mailbox's sender: the token's own machine must still
+    /// be a listed device.
+    pub fn authenticate_any(&self, space: &str, token: &str, now: u64) -> Result<(String, String), ServiceError> {
         self.check_store()?;
         let key = self.store.load_token_key(space).ok_or_else(|| ServiceError::NoSpace(space.into()))?;
         let (member, machine) = crate::auth::check_token_any(&key, token, now)
             .map_err(|e| ServiceError::Auth(format!("{e:?}")))?;
         self.device_listed(space, &machine)?;
-        Ok(member)
+        Ok((member, machine))
     }
 
     /// The admin's view of a team: the current signed list, the member and machine bound to each
@@ -600,12 +694,25 @@ impl<S: Store> Service<S> {
             .map_err(|_| ServiceError::Crypto("trust root unreadable".into()))?;
         self.settle(space, &list, now);
         let bindings = self.store.devices(space);
-        let listed = list.list.devices.iter().map(|entry| {
+        let listed: Vec<ListedDevice> = list.list.devices.iter().map(|entry| {
             let machine = bindings.iter().find(|(_, e)| e == entry).map(|(m, _)| m.clone());
             let member = machine.as_deref().and_then(|m| self.store.load_owner(space, m));
             ListedDevice { member, machine, entry: entry.clone() }
         }).collect();
-        Ok(Roster { version: list.list.version, signed_list: bytes, listed, pending: self.store.requests(space) })
+        // A legacy entry (no KEM key) whose machine has published one: the admin's re-sign picks these up.
+        let kem_pending = listed.iter().filter_map(|d| {
+            if crate::membership::entry_kem(&d.entry).is_some() {
+                return None;
+            }
+            let (machine, member) = (d.machine.clone()?, d.member.clone()?);
+            let row = self.store.load_machine(space, &machine)?;
+            (!row.kem_pub.is_empty() && !row.kem_sig.is_empty()).then(|| KemPending {
+                member, machine, entry: d.entry.clone(), kem_pub: row.kem_pub, kem_sig: row.kem_sig,
+            })
+        }).collect();
+        Ok(Roster {
+            version: list.list.version, signed_list: bytes, listed, pending: self.store.requests(space), kem_pending,
+        })
     }
 
     /// Decline a join request: its key is tombstoned, so it is refused at every later join, and
@@ -748,11 +855,22 @@ impl<S: Store> Service<S> {
         self.store.save_trust_list(space, bytes.to_vec());
         let before: Vec<Vec<u8>> = previous.map(|p| p.list.devices).unwrap_or_default();
         let after = &signed.list.devices;
-        for gone in before.iter().filter(|e| !after.contains(e)) {
+        // A device whose entry gained its KEM key is the same device: its row takes the new entry, and its old
+        // entry is not tombstoned.
+        for (machine, entry) in self.store.devices(space) {
+            if let Some(upgraded) = after.iter().find(|a| crate::membership::same_device(a, &entry)) {
+                if upgraded != &entry {
+                    self.store.save_device(space, &machine, upgraded.clone());
+                }
+            }
+        }
+        let replaced = |e: &Vec<u8>| after.iter().any(|a| crate::membership::same_device(a, e));
+        for gone in before.iter().filter(|e| !after.contains(e) && !replaced(e)) {
             self.store.save_tombstone(space, gone);
             for (machine, entry) in self.store.devices(space) {
                 if &entry == gone {
                     self.store.remove_device(space, &machine);
+                    self.store.remove_mail_involving(space, &machine);
                 }
             }
         }
@@ -780,6 +898,7 @@ impl<S: Store> Service<S> {
             for (machine, _) in self.store.devices(space) {
                 if self.store.load_owner(space, &machine).map_or(false, |o| removed_members.contains(&o)) {
                     self.store.remove_device(space, &machine);
+                    self.store.remove_mail_involving(space, &machine);
                 }
             }
         }
@@ -901,7 +1020,7 @@ impl<S: Store> Service<S> {
     /// it lost the argument (it gets the unchanged row back).
     ///
     /// Returns the stored row and whether this call created it.
-    pub fn register_machine(&mut self, reg: MachineRegistration, now: u64)
+    pub fn register_machine(&mut self, mut reg: MachineRegistration, now: u64)
         -> Result<(MachineRecord, bool), ServiceError>
     {
         self.check_store()?;
@@ -909,22 +1028,34 @@ impl<S: Store> Service<S> {
         registry::check_machine_id(&reg.machine)?;
         let entry = self.store.load_device(&reg.space, &reg.machine)
             .ok_or_else(|| ServiceError::NotMember(reg.machine.clone()))?;
-        if entry.len() != 64 {
+        let Some(box_half) = crate::membership::entry_box(&entry) else {
             return Err(ServiceError::BadKey("the device entry is not a signing key and a box key".into()));
-        }
-        if reg.box_pub.len() != 32 || reg.box_pub.as_slice() != &entry[32..64] {
+        };
+        if reg.box_pub.len() != 32 || reg.box_pub.as_slice() != box_half {
             return Err(ServiceError::BadKey(
                 "the published box_pub is not this machine's device box key".into()));
         }
         registry::check_reach(reg.reach, &reg.direct_endpoint)?;
-        if reg.reach_source == ReachSource::Inbound && reg.reach != Reach::TwoWay {
-            return Err(ServiceError::BadReach("an inbound connection makes a machine two-way, not outbound-only".into()));
-        }
+        registry::check_mailbox_key(&entry[..32], &reg.space, &reg.machine, &reg.kem_pub, &reg.kem_sig)?;
         let capabilities = registry::normalize_capabilities(&reg.capabilities)?;
         let existing = self.store.load_machine(&reg.space, &reg.machine);
         if let Some(old) = &existing {
             if old.reach_source == ReachSource::Operator && reg.reach_source != ReachSource::Operator {
                 return Ok((old.clone(), false));
+            }
+        }
+        // An inbound connection is a report, never a change of `reach` (§13.1): it keeps the row's reach.
+        if reg.reach_source == ReachSource::Inbound {
+            match &existing {
+                Some(old) => {
+                    reg.reach = old.reach;
+                    reg.reach_source = old.reach_source;
+                    reg.direct_endpoint = old.direct_endpoint.clone();
+                }
+                None => {
+                    reg.reach = Reach::OutboundOnly;
+                    reg.reach_source = ReachSource::Default;
+                }
             }
         }
         let (created, revision, created_at) = match &existing {
@@ -941,6 +1072,8 @@ impl<S: Store> Service<S> {
             capabilities,
             direct_endpoint: reg.direct_endpoint.trim().to_string(),
             box_pub: reg.box_pub,
+            kem_pub: reg.kem_pub,
+            kem_sig: reg.kem_sig,
             inbound_at: reg.inbound_at,
             last_seen: now,
             revision,
@@ -974,8 +1107,10 @@ impl<S: Store> Service<S> {
         self.store.load_space(space).ok_or_else(|| ServiceError::NoSpace(space.into()))?;
         registry::check_machine_id(machine)?;
         registry::check_reach(reach, direct_endpoint)?;
-        if source == ReachSource::Inbound && reach != Reach::TwoWay {
-            return Err(ServiceError::BadReach("an inbound connection makes a machine two-way, not outbound-only".into()));
+        if source == ReachSource::Inbound {
+            // A report, never a change (§13.1): `reach` moves only by an operator's action.
+            return self.store.load_machine(space, machine)
+                .ok_or_else(|| ServiceError::NoSuchMachine(machine.to_string()));
         }
         let mut row = self.store.load_machine(space, machine)
             .ok_or_else(|| ServiceError::NoSuchMachine(machine.to_string()))?;
@@ -1027,6 +1162,131 @@ impl<S: Store> Service<S> {
         }
         self.store.summary(space, machine)
             .ok_or_else(|| ServiceError::NoSummary(machine.to_string()))
+    }
+
+    // --- the mailbox: sealed prompts queued for an outbound-only machine ---
+
+    /// Queue one sealed envelope for `target`, sent by the machine `sender`. Idempotent on `client_id`:
+    /// a retry returns the first envelope's `seq` with `duplicate` set, and is never counted twice.
+    /// Refused for a target with no registry row or no mailbox key, when the target's queue is full, or
+    /// when the sender or the target is past its publish rate. Expired envelopes do not count.
+    pub fn queue_mail(&mut self, space: &str, sender: &str, target: &str, client_id: &str, envelope: &[u8], now: u64)
+        -> Result<(u64, bool), ServiceError>
+    {
+        self.check_store()?;
+        self.store.load_space(space).ok_or_else(|| ServiceError::NoSpace(space.into()))?;
+        registry::check_machine_id(target)?;
+        check_client_id(client_id)?;
+        if envelope.is_empty() || envelope.len() > MAIL_MAX_ENVELOPE {
+            return Err(ServiceError::BadEnvelope(format!("an envelope is 1 to {MAIL_MAX_ENVELOPE} bytes")));
+        }
+        let row = self.store.load_machine(space, target).ok_or_else(|| ServiceError::NotMember(target.to_string()))?;
+        if row.kem_pub.is_empty() {
+            return Err(ServiceError::NoMailbox(format!("'{target}' has no mailbox key to seal to")));
+        }
+        let queued = self.store.mail_for(space, target);
+        if let Some(first) = queued.iter().find(|m| m.client_id == client_id) {
+            return Ok((first.seq, true));
+        }
+        let live: Vec<&MailRecord> = queued.iter().filter(|m| m.expires > now).collect();
+        let bytes: usize = live.iter().map(|m| m.envelope.len()).sum();
+        if !self.publishes.admit(format!("viewer:{space}:{sender}"), now, PUBLISH_PER_VIEWER_PER_MIN)
+            || !self.publishes.admit(format!("machine:{space}:{target}"), now, PUBLISH_PER_MACHINE_PER_MIN)
+        {
+            return Err(ServiceError::RateLimited("too many prompts a minute; wait and retry".into()));
+        }
+        if live.len() >= MAIL_MAX_ITEMS || bytes + envelope.len() > MAIL_MAX_BYTES {
+            return Err(ServiceError::MailboxFull(format!("'{target}' has its queue full; retry later")));
+        }
+        let seq = self.store.next_mail_seq(space, target);
+        self.store.save_mail(&MailRecord {
+            space: space.to_string(),
+            machine: target.to_string(),
+            seq,
+            client_id: client_id.to_string(),
+            sender: sender.to_string(),
+            envelope: envelope.to_vec(),
+            created: now,
+            expires: now.saturating_add(MAIL_TTL_SECS),
+            delivered: false,
+        });
+        Ok((seq, false))
+    }
+
+    /// Cancel an envelope `sender` queued for `target`. False once the machine has received it, or when
+    /// this sender queued no such envelope. Idempotent.
+    pub fn drop_mail(&mut self, space: &str, sender: &str, target: &str, client_id: &str) -> Result<bool, ServiceError> {
+        self.check_store()?;
+        let found = self.store.mail_for(space, target).into_iter()
+            .find(|m| m.client_id == client_id && m.sender == sender && !m.delivered);
+        match found {
+            Some(mail) => Ok(self.store.remove_mail(space, target, &[mail.seq]) == 1),
+            None => Ok(false),
+        }
+    }
+
+    /// A machine's check: record its inbound report and what it finished, drop what expired, and hand
+    /// out the next batch of mail in `seq` order. Delivered envelopes stay queued until they are acked.
+    pub fn check(&mut self, space: &str, machine: &str, inbound_at: u64, acks: &[u64], now: u64)
+        -> Result<CheckReply, ServiceError>
+    {
+        self.check_store()?;
+        let mut row = self.store.load_machine(space, machine)
+            .ok_or_else(|| ServiceError::NoSuchMachine(machine.to_string()))?;
+        if inbound_at > 0 && row.inbound_at == 0 {
+            row.inbound_at = inbound_at;
+        }
+        row.last_seen = now;
+        self.store.save_machine(&row);
+        self.store.remove_mail(space, machine, acks);
+        let queued = self.store.mail_for(space, machine);
+        let expired: Vec<u64> = queued.iter().filter(|m| m.expires <= now).map(|m| m.seq).collect();
+        self.store.remove_mail(space, machine, &expired);
+        let live: Vec<MailRecord> = queued.into_iter().filter(|m| m.expires > now).collect();
+        let mut batch: Vec<&MailRecord> = Vec::new();
+        let mut bytes = 0;
+        for mail in &live {
+            if batch.len() == CHECK_BATCH || (!batch.is_empty() && bytes + mail.envelope.len() > CHECK_BATCH_BYTES) {
+                break;
+            }
+            bytes += mail.envelope.len();
+            batch.push(mail);
+        }
+        let seqs: Vec<u64> = batch.iter().map(|m| m.seq).collect();
+        self.store.mark_mail_delivered(space, machine, &seqs);
+        Ok(CheckReply {
+            mail: batch.iter().map(|m| MailItem {
+                seq: m.seq,
+                client_id: m.client_id.clone(),
+                envelope: m.envelope.clone(),
+            }).collect(),
+            expired,
+            next_check_ms: (live.len() > seqs.len()).then_some(FAST_CHECK_MS),
+            server_time: now,
+        })
+    }
+
+    /// Acknowledge envelopes the machine finished with, outside a check. Idempotent; the count is what
+    /// was still queued.
+    pub fn ack_mail(&mut self, space: &str, machine: &str, seqs: &[u64]) -> Result<u64, ServiceError> {
+        self.check_store()?;
+        self.store.load_machine(space, machine).ok_or_else(|| ServiceError::NoSuchMachine(machine.to_string()))?;
+        Ok(self.store.remove_mail(space, machine, seqs) as u64)
+    }
+}
+
+/// A client id is a UUID in its canonical lower-case text form, version 4.
+fn check_client_id(id: &str) -> Result<(), ServiceError> {
+    let shaped = id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            14 => b == b'4',
+            _ => b.is_ascii_digit() || (b'a'..=b'f').contains(&b),
+        });
+    if shaped {
+        Ok(())
+    } else {
+        Err(ServiceError::Invalid("the client_id is a version 4 UUID in lower case".into()))
     }
 }
 

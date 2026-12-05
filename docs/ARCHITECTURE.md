@@ -734,8 +734,12 @@ enforced (see above).
   the admin's approval, and the list, verified with the pinned admin key, is stored and the team
   syncs from the same step. A token that ran out while waiting is renewed first.
 - **Roster** (`sesync team roster`): `/admin/roster` returns the signed list and its version, the
-  member and machine bound to each listed key, and the open requests with their entries; the CLI
-  verifies the list with the admin key on this machine and shows fingerprints it computes itself.
+  member and machine bound to each listed key, the open requests with their entries, and `kem_pending`: each listed
+  legacy entry whose machine has published a KEM key. The CLI verifies the list with the admin key on this machine and
+  shows fingerprints it computes itself, and says when KEM keys are waiting.
+- **Sign keys** (`sesync team sign-keys <name>`): for each pending key, checks `kem_sig` under the entry's own signing
+  key and the key's size, then signs list v+1 with the entry extended by its KEM key. Nothing is signed unless every
+  pending key checks. The admin's own entry is upgraded the same way.
 - **Approve, revoke, remove** (`sesync team approve|revoke|remove`): each builds list v+1 from
   the list v the CLI just fetched and verified with its own admin key (never from what devices
   sent at join), signs it on the admin machine and posts it to `/admin/list`. Approve adds the
@@ -976,10 +980,11 @@ is sticky. Loopback never counts: a bridge listening on `127.0.0.1` for debuggin
 a machine nothing can dial. **Nothing about correctness depends on `reach`**: it selects a preferred
 transport and the machine's timing, and a mislabelled machine still works.
 
-The summary is one sealed, signed `SR2` record per machine (conversation `machine:<id>`, sequence =
+The summary is one sealed, signed `SR3` record per machine (conversation `machine:<id>`, sequence =
 version). The machine builds JSON — the sessions' ids, titles, harnesses, pane states and update
-times — seals it for every device in the admin-signed list, signs it with its own device key, and
-posts it. The service stores bytes it cannot open and enforces one rule: the version must move
+times — seals it for every device in the admin-signed list (the data key is wrapped to each device's ML-KEM-768
+key: SHA-384 KDF, AES-256-GCM), signs it with its own device key, and posts it. A device with no KEM key in the list
+refuses the seal, naming it; an `SR2` summary is refused as the classical wrap. The service stores bytes it cannot open and enforces one rule: the version must move
 forward. A viewer opens it with its own device key against the trust root it pinned at join, so the
 service can neither read nor forge it. The machine remembers the version and fingerprint the service
 already holds across a restart (`Pusher::resume_from`), so a restart neither rewrites version 1 nor
@@ -1048,6 +1053,20 @@ one-use per machine.
 All integers big-endian. `sig` is Ed25519 over every byte except the 64 signature bytes.
 `sequence` is the lease version. A record that does not start with `SR2` is refused as
 `UnsupportedFormat`; v1 is not converted. There is no production v1 data.
+
+### Summary record v3 (`sesync-team/src/kem_wrap.rs`, `signed_records.rs`)
+
+The `SR2` container with magic `SR3`. Its content is `count(4) | count × (fingerprint(8) | ML-KEM-768 ciphertext(1088)
+| wrapped data key(48)) | body`: one encapsulation per listed device, the wrap key from HKDF-SHA384 (the salt names
+the format; the info binds the device fingerprint and the ciphertext), the data key sealed with AES-256-GCM under it,
+and the body is the session AEAD under the data key. Opened by `open_summary_record`; `open_record` refuses `SR3`.
+
+### Member-list device entries (`sesync-team/src/membership.rs`)
+
+A device entry is its signing key (32), its box key (32), and, for a device with a KEM key, its ML-KEM-768 public key
+(1184). The length is the version: 64 bytes is a legacy entry (no KEM key), 1248 is current. Both parse for the box
+key (`entry_box`); only the current one carries a KEM key (`entry_kem`, `Verifier::kem_keys`). The admin re-signs a
+legacy entry with its KEM key appended (`sesync team sign-keys`); `same_device` treats the two as one device.
 
 ### Record content (`sesync/src/sealed.rs`)
 
@@ -1182,6 +1201,8 @@ limits are in [PROTOCOL.md](PROTOCOL.md).
 | `SESYNC_TEAM_TOKEN`, `SESYNC_TEAM_MACHINE`, `SESYNC_TEAM_SPACE` | from credential | optional overrides |
 | `SESYNC_TEAM_ALLOW_HTTP` | unset | `1` allows a token to travel over plain `http://` to a non-loopback team server (a deliberately private network such as a WireGuard mesh); otherwise only `https://` or loopback is accepted (`team_url.rs`) |
 | `SESYNC_TEAM_QUIET` | `120` | team quiet seconds before a push is due |
+| `SESYNC_CHECK_SECONDS` (bridge) | `60` | the mailbox check interval, 30 to 60 (`machine.checkSeconds`) |
+| `SESYNC_FAST_SECONDS` (bridge) | `3` | the mailbox fast-mode interval, 1 to 60 (`machine.fastSeconds`) |
 | `SESYNC_TEAM_URL` (bridge) | unset | the machine's team service (`machine.team.url`); an override between the settings file and a command-line flag |
 | `SESYNC_TEAM_SPACE` (bridge) | the credential's space | `machine.team.space` |
 | `SESYNC_CA_FILE` | unset | **refused** when set: this release trusts the operating system's certificate store only. The refusal names the variable; it is never silently ignored |

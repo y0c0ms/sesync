@@ -11,6 +11,7 @@ use axum::{body::Bytes, extract::{DefaultBodyLimit, State}, http::{HeaderMap, St
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sesync_protocol::error::ErrorCode;
+use sesync_protocol::mailbox::{AckRequest, CheckRequest, DropRequest, PutRequest as MailPutRequest};
 use sesync_protocol::registry::{AdminMachineRequest, ListRequest, ReachRequest, RegisterRequest};
 use sesync_protocol::summary::{GetRequest, PutRequest};
 use sesync_protocol::PROTOCOL_HEADER;
@@ -25,6 +26,10 @@ pub const MAX_SESSION_BODY: usize = 64 * 1024 * 1024;
 
 /// Largest `/v1/machines/summary/{put,get}` body: a 1 MiB sealed summary travels as base64.
 pub const MAX_SUMMARY_ROUTE_BODY: usize = 2 * 1024 * 1024;
+/// `/v1/mail/put`: one envelope of at most 64 KiB, as base64 with its JSON around it.
+pub const MAX_MAIL_ROUTE_BODY: usize = 128 * 1024;
+/// `/v1/machines/check` and `/v1/machines/ack`: a request is a short list of sequence numbers.
+pub const MAX_CHECK_ROUTE_BODY: usize = 8 * 1024;
 
 /// The clock. Production passes the system time; tests pass a fixed or stepped time.
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
@@ -435,6 +440,10 @@ pub fn router<S: Store + Send + 'static>(state: Shared<S>) -> Router {
         .route("/v1/machines/reach", post(v1_reach::<S>).layer(DefaultBodyLimit::max(MAX_CONTROL_BODY)))
         .route("/v1/machines/summary/put", post(v1_summary_put::<S>).layer(DefaultBodyLimit::max(MAX_SUMMARY_ROUTE_BODY)))
         .route("/v1/machines/summary/get", post(v1_summary_get::<S>).layer(DefaultBodyLimit::max(MAX_CONTROL_BODY)))
+        .route("/v1/mail/put", post(v1_mail_put::<S>).layer(DefaultBodyLimit::max(MAX_MAIL_ROUTE_BODY)))
+        .route("/v1/mail/drop", post(v1_mail_drop::<S>).layer(DefaultBodyLimit::max(MAX_CONTROL_BODY)))
+        .route("/v1/machines/check", post(v1_check::<S>).layer(DefaultBodyLimit::max(MAX_CHECK_ROUTE_BODY)))
+        .route("/v1/machines/ack", post(v1_ack::<S>).layer(DefaultBodyLimit::max(MAX_CHECK_ROUTE_BODY)))
         .route("/v1/admin/machines", post(v1_admin_machines::<S>).layer(DefaultBodyLimit::max(MAX_CONTROL_BODY)))
         .with_state(state)
 }
@@ -454,6 +463,10 @@ fn v1_reply(pair: (u16, Value)) -> Response {
 
 /// Set the protocol header on a reply the service already produced, keeping its coded body.
 fn with_protocol_header(mut r: Response) -> Response {
+    // A 429 says when to try again: the publish rate and the queue caps both free up within a minute.
+    if r.status() == StatusCode::TOO_MANY_REQUESTS {
+        r.headers_mut().insert(axum::http::header::RETRY_AFTER, axum::http::HeaderValue::from_static("60"));
+    }
     r.headers_mut().insert(
         axum::http::header::HeaderName::from_static("x-sesync-protocol"),
         axum::http::HeaderValue::from_static("1"));
@@ -543,5 +556,41 @@ async fn v1_admin_machines<S: Store + Send + 'static>(State(s): State<Shared<S>>
     let req: AdminMachineRequest = match v1_parse(&body) { Ok(b) => b, Err(r) => return r };
     let r = run(s.clone(), move |svc, now| http::admin_machine(svc, req, now)).await;
     let r = counted(&s, "v1_admin", r);
+    with_protocol_header(r)
+}
+
+async fn v1_mail_put<S: Store + Send + 'static>(State(s): State<Shared<S>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(r) = v1_protocol(&headers) { return r; }
+    let req: MailPutRequest = match v1_parse(&body) { Ok(b) => b, Err(r) => return r };
+    let auth = auth_header(&headers);
+    let r = run(s.clone(), move |svc, now| http::put_mail(svc, auth.as_deref(), req, now)).await;
+    let r = counted(&s, "v1_mail_put", r);
+    with_protocol_header(r)
+}
+
+async fn v1_mail_drop<S: Store + Send + 'static>(State(s): State<Shared<S>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(r) = v1_protocol(&headers) { return r; }
+    let req: DropRequest = match v1_parse(&body) { Ok(b) => b, Err(r) => return r };
+    let auth = auth_header(&headers);
+    let r = run(s.clone(), move |svc, now| http::drop_mail(svc, auth.as_deref(), req, now)).await;
+    let r = counted(&s, "v1_mail_drop", r);
+    with_protocol_header(r)
+}
+
+async fn v1_check<S: Store + Send + 'static>(State(s): State<Shared<S>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(r) = v1_protocol(&headers) { return r; }
+    let req: CheckRequest = match v1_parse(&body) { Ok(b) => b, Err(r) => return r };
+    let auth = auth_header(&headers);
+    let r = run(s.clone(), move |svc, now| http::check(svc, auth.as_deref(), req, now)).await;
+    let r = counted(&s, "v1_check", r);
+    with_protocol_header(r)
+}
+
+async fn v1_ack<S: Store + Send + 'static>(State(s): State<Shared<S>>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(r) = v1_protocol(&headers) { return r; }
+    let req: AckRequest = match v1_parse(&body) { Ok(b) => b, Err(r) => return r };
+    let auth = auth_header(&headers);
+    let r = run(s.clone(), move |svc, now| http::ack(svc, auth.as_deref(), req, now)).await;
+    let r = counted(&s, "v1_ack", r);
     with_protocol_header(r)
 }

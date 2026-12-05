@@ -10,6 +10,7 @@ use crate::service::{Admission, Service, ServiceError, Store};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sesync_protocol::error::{ErrorBody, ErrorCode};
+use sesync_protocol::mailbox::{AckRequest, CheckRequest, DropRequest, PutRequest as MailPutRequest};
 use sesync_protocol::registry::{
     AdminMachineRequest, ListRequest, ReachRequest, RegisterRequest, ReachSource,
 };
@@ -54,6 +55,10 @@ pub fn error_response(e: &ServiceError) -> (u16, Value) {
         ServiceError::StaleSummary { have, got } =>
             (409, json!({"error": format!("summary version {got} is not newer than the stored {have}")})),
         ServiceError::TooLarge(m) => (413, json!({"error": m})),
+        ServiceError::BadEnvelope(m) => (400, json!({"error": m})),
+        ServiceError::MailboxFull(m) => (429, json!({"error": m})),
+        ServiceError::RateLimited(m) => (429, json!({"error": m})),
+        ServiceError::NoMailbox(m) => (403, json!({"error": m})),
     }
 }
 
@@ -213,8 +218,12 @@ pub fn roster<S: Store>(svc: &mut Service<S>, space: &str, now: u64) -> (u16, Va
         "fingerprint": crate::membership::fingerprint(&p.entry), "entry": hex(&p.entry),
         "requested_at": p.requested_at, "age_secs": now.saturating_sub(p.requested_at),
     })).collect();
+    let kem_pending: Vec<Value> = r.kem_pending.iter().map(|k| json!({
+        "member": k.member, "machine": k.machine, "entry": hex(&k.entry),
+        "kem_pub": hex(&k.kem_pub), "kem_sig": hex(&k.kem_sig),
+    })).collect();
     (200, json!({"space": space, "version": r.version, "signed_list": hex(&r.signed_list),
-                 "listed": listed, "pending": pending}))
+                 "listed": listed, "pending": pending, "kem_pending": kem_pending}))
 }
 
 fn from_hex(s: &str) -> Option<Vec<u8>> {
@@ -299,6 +308,10 @@ pub fn v1_error(e: &ServiceError) -> (u16, Value) {
         ServiceError::StaleSummary { have, got } => refusal(ErrorCode::StaleSummary, 409,
             format!("summary version {got} is not newer than the stored {have}")),
         ServiceError::TooLarge(m) => refusal(ErrorCode::BodyTooLarge, 413, m.clone()),
+        ServiceError::BadEnvelope(m) => refusal(ErrorCode::BadEnvelope, 400, m.clone()),
+        ServiceError::MailboxFull(m) => refusal(ErrorCode::MailboxFull, 429, m.clone()),
+        ServiceError::RateLimited(m) => refusal(ErrorCode::RateLimited, 429, m.clone()),
+        ServiceError::NoMailbox(m) => refusal(ErrorCode::NotAMachine, 403, m.clone()),
         ServiceError::Removed => refusal(ErrorCode::NotMember, 403, "this device was removed from the team"),
         other => {
             let (status, body) = error_response(other);
@@ -373,6 +386,8 @@ pub fn register_machine<S: Store>(svc: &mut Service<S>, auth: Option<&str>, req:
         capabilities: req.capabilities,
         direct_endpoint: req.direct_endpoint,
         box_pub: req.box_pub,
+        kem_pub: req.kem_pub,
+        kem_sig: req.kem_sig,
         inbound_at: req.inbound_at,
     };
     match svc.register_machine(registration, now) {
@@ -391,7 +406,7 @@ pub fn list_machines<S: Store>(svc: &Service<S>, auth: Option<&str>, req: ListRe
         return refusal(ErrorCode::Unauthenticated, 401, "missing bearer token");
     };
     let member = match svc.authenticate_any(req.space.as_str(), token, now) {
-        Ok(member) => member,
+        Ok((member, _)) => member,
         Err(e) => return v1_error(&e),
     };
     match svc.machines(&req.space, &member) {
@@ -434,7 +449,7 @@ pub fn get_summary<S: Store>(svc: &Service<S>, auth: Option<&str>, req: GetReque
         return refusal(ErrorCode::Unauthenticated, 401, "missing bearer token");
     };
     let member = match svc.authenticate_any(&req.space, token, now) {
-        Ok(member) => member,
+        Ok((member, _)) => member,
         Err(e) => return v1_error(&e),
     };
     match svc.summary(&req.space, &req.machine, &member) {
@@ -458,5 +473,61 @@ pub fn admin_machine<S: Store>(svc: &mut Service<S>, req: AdminMachineRequest, n
         }
         sesync_protocol::registry::MachineAction::Revoke =>
             refusal(ErrorCode::FeatureDisabled, 501, "revoking a machine is not part of this release"),
+    }
+}
+
+/// The bearer token of a viewer or machine route that is not bound to one named machine.
+fn any_token(auth: Option<&str>) -> Result<&str, (u16, Value)> {
+    auth.and_then(|h| h.strip_prefix("Bearer "))
+        .ok_or_else(|| refusal(ErrorCode::Unauthenticated, 401, "missing bearer token"))
+}
+
+/// `POST /v1/mail/put`: any listed machine queues one sealed envelope for another machine of its team.
+pub fn put_mail<S: Store>(svc: &mut Service<S>, auth: Option<&str>, req: MailPutRequest, now: u64) -> (u16, Value) {
+    let token = match any_token(auth) { Ok(t) => t, Err(r) => return r };
+    let (_, sender) = match svc.authenticate_any(&req.space, token, now) {
+        Ok(who) => who,
+        Err(e) => return v1_error(&e),
+    };
+    match svc.queue_mail(&req.space, &sender, &req.machine, &req.client_id, &req.envelope, now) {
+        Ok((seq, duplicate)) => (200, json!({"seq": seq, "duplicate": duplicate})),
+        Err(ServiceError::NotMember(m)) =>
+            refusal(ErrorCode::NotAMachine, 403, format!("'{m}' has no registry row in this team")),
+        Err(e) => v1_error(&e),
+    }
+}
+
+/// `POST /v1/mail/drop`: the sending machine cancels an envelope it queued and the target has not received.
+pub fn drop_mail<S: Store>(svc: &mut Service<S>, auth: Option<&str>, req: DropRequest, now: u64) -> (u16, Value) {
+    let token = match any_token(auth) { Ok(t) => t, Err(r) => return r };
+    let (_, sender) = match svc.authenticate_any(&req.space, token, now) {
+        Ok(who) => who,
+        Err(e) => return v1_error(&e),
+    };
+    match svc.drop_mail(&req.space, &sender, &req.machine, &req.client_id) {
+        Ok(dropped) => (200, json!({"dropped": dropped})),
+        Err(e) => v1_error(&e),
+    }
+}
+
+/// `POST /v1/machines/check`: the machine's heartbeat, its acknowledgements and its next envelopes.
+pub fn check<S: Store>(svc: &mut Service<S>, auth: Option<&str>, req: CheckRequest, now: u64) -> (u16, Value) {
+    if let Err(r) = machine_token(svc, &req.space, auth, &req.machine, now) {
+        return r;
+    }
+    match svc.check(&req.space, &req.machine, req.inbound_at, &req.ack, now) {
+        Ok(reply) => (200, serde_json::to_value(reply).unwrap_or_else(|_| json!({"mail": []}))),
+        Err(e) => v1_error(&e),
+    }
+}
+
+/// `POST /v1/machines/ack`: the machine acknowledges envelopes outside a check.
+pub fn ack<S: Store>(svc: &mut Service<S>, auth: Option<&str>, req: AckRequest, now: u64) -> (u16, Value) {
+    if let Err(r) = machine_token(svc, &req.space, auth, &req.machine, now) {
+        return r;
+    }
+    match svc.ack_mail(&req.space, &req.machine, &req.seqs) {
+        Ok(acked) => (200, json!({"acked": acked})),
+        Err(e) => v1_error(&e),
     }
 }

@@ -14,6 +14,7 @@ use crate::team_url;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use sesync_protocol::error::{ErrorBody, ErrorCode};
+use sesync_protocol::mailbox::{AckReply, AckRequest, CheckReply, CheckRequest, DropReply, DropRequest, PutRequest as MailPutRequest, PutReply as MailPutReply};
 use sesync_protocol::registry::{ListReply, ListRequest, MachineRow};
 use sesync_protocol::summary::{GetReply, GetRequest, PutReply, PutRequest};
 use sesync_protocol::{ProtocolInfo, PROTOCOL_HEADER, PROTOCOL_VERSION};
@@ -250,6 +251,37 @@ impl Registry {
             space: self.space.clone(), machine: self.machine.clone(), version, sealed: sealed.to_vec(),
         };
         let _: PutReply = self.post("/v1/machines/summary/put", &req)?;
+        Ok(())
+    }
+
+    /// `POST /v1/mail/put`: queue one sealed envelope for `machine`. Idempotent on `client_id`.
+    pub fn put_mail(&self, machine: &str, client_id: &str, envelope: &[u8]) -> Result<MailPutReply, TransportError> {
+        let req = MailPutRequest {
+            space: self.space.clone(),
+            machine: machine.to_string(),
+            client_id: client_id.to_string(),
+            envelope: envelope.to_vec(),
+        };
+        self.post("/v1/mail/put", &req)
+    }
+
+    /// `POST /v1/mail/drop`: cancel an envelope this machine queued, if it has not been delivered.
+    pub fn drop_mail(&self, machine: &str, client_id: &str) -> Result<bool, TransportError> {
+        let req = DropRequest { space: self.space.clone(), machine: machine.to_string(), client_id: client_id.to_string() };
+        let reply: DropReply = self.post("/v1/mail/drop", &req)?;
+        Ok(reply.dropped)
+    }
+
+    /// `POST /v1/machines/check`: the machine's heartbeat, its finished envelopes and its next mail.
+    pub fn check(&self, req: &CheckRequest) -> Result<CheckReply, TransportError> {
+        let req = CheckRequest { space: self.space.clone(), machine: self.machine.clone(), ..req.clone() };
+        self.post("/v1/machines/check", &req)
+    }
+
+    /// `POST /v1/machines/ack`: acknowledge envelopes the machine finished, outside a check.
+    pub fn ack(&self, seqs: &[u64]) -> Result<(), TransportError> {
+        let req = AckRequest { space: self.space.clone(), machine: self.machine.clone(), seqs: seqs.to_vec() };
+        let _: AckReply = self.post("/v1/machines/ack", &req)?;
         Ok(())
     }
 

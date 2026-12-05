@@ -6,7 +6,7 @@ use super::herdr::{self, Herdr};
 use super::offer::{self, Offer};
 use super::rpc::{self, Ctx};
 use super::turns::{LockTools, Turns};
-use super::{dictation, devices, keys, net, notify, ntfy, push, reach, server, start, transfer, uploads, usage, settings, DEFAULT_ALLOW, DEFAULT_PORT};
+use super::{dictation, devices, keys, mailbox, net, notify, ntfy, push, reach, server, start, transfer, uploads, usage, settings, DEFAULT_ALLOW, DEFAULT_PORT};
 use crate::machines::registry::{Registry, TeamConfig};
 use crate::qr;
 use qrcodegen::QrCode;
@@ -31,6 +31,7 @@ const USAGE: &str = "usage: sesync bridge pair [--endpoint ws://HOST:PORT] [--la
        sesync bridge devices
        sesync bridge revoke <device-id>
        sesync bridge reach <two-way|outbound-only> [--direct-endpoint ws://HOST:PORT]
+       sesync bridge mailbox <status|seen>
        sesync bridge serve [--listen ADDR:PORT] [--allow CIDR,CIDR,...] [--herdr-socket PATH]
                            [--ntfy-url URL] [--ntfy-topic NAME] [--ntfy-token-command CMD] [--no-ntfy]
                            [--usage-every SECONDS] [--omp PATH] [--no-usage]";
@@ -60,6 +61,7 @@ pub fn run(args: &[String], dir: &Path, machines: &Path, locks: LockTools, sessi
         Some("devices") => list_devices(&args[1..], dir),
         Some("revoke") => revoke(&args[1..], dir),
         Some("reach") => reach(&args[1..], dir),
+        Some("mailbox") => mailbox(&args[1..], dir),
         Some("serve") => serve(&args[1..], dir, machines, sessions(), locks),
         _ => Err(Fail::Usage("expected a command".into())),
     };
@@ -327,6 +329,56 @@ fn platform() -> &'static str {
 /// file and, when a team is configured, report it with `reach_source: "operator"`, so the machine's
 /// own inbound reports no longer move it. The registry is the authority; this is the one action
 /// that pins a value from this machine.
+/// `sesync bridge mailbox status|seen`: what this machine's mailbox is doing, read from its files. Neither
+/// command creates a key or contacts the service.
+fn mailbox(args: &[String], dir: &Path) -> Result<(), Fail> {
+    match args.first().map(String::as_str) {
+        Some("status") => mailbox_status(dir),
+        Some("seen") => mailbox_seen(dir),
+        _ => Err(Fail::Usage("mailbox takes status or seen".into())),
+    }
+}
+
+fn mailbox_status(dir: &Path) -> Result<(), Fail> {
+    let settings = settings::load(dir).map_err(Fail::Failed)?;
+    let timing = settings.mailbox_timing();
+    println!("machine: {}", settings.machine_name());
+    let team_dir = dir.parent().unwrap_or(dir);
+    match crate::device_keys::DeviceFile::read(&team_dir.join("device.key")).ok().and_then(|d| d.kem_public()) {
+        Some(kem_pub) => {
+            let digest = <sha2::Sha256 as sha2::Digest>::digest(&kem_pub);
+            println!("mailbox key: sha256 {}", digest[..8].iter().map(|b| format!("{b:02x}")).collect::<String>());
+        }
+        None => println!("mailbox key: none yet (the device's KEM key is made on the first start with a team device key)"),
+    }
+    let busy = timing.busy.map_or("off".to_string(), |b| format!("{}s", b.as_secs()));
+    println!("check: every {}s when idle, {busy} while an agent works or waits, {}s for {}s after activity",
+        timing.check.as_secs(), timing.fast.as_secs(), timing.fast_window.as_secs());
+    println!("link: {}", if settings.link() { "on" } else { "off" });
+    let ledger = mailbox::Ledger::load(dir).map_err(Fail::Failed)?;
+    let (outcomes, checked_at) = ledger.snapshot();
+    if checked_at == 0 {
+        println!("last check: never");
+    } else {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        println!("last check: {}s ago", now.saturating_sub(checked_at));
+    }
+    println!("prompts remembered: {}", outcomes.len());
+    Ok(())
+}
+
+fn mailbox_seen(dir: &Path) -> Result<(), Fail> {
+    let ledger = mailbox::Ledger::load(dir).map_err(Fail::Failed)?;
+    let (outcomes, _) = ledger.snapshot();
+    if outcomes.is_empty() {
+        println!("no prompts yet");
+    }
+    for outcome in outcomes {
+        println!("{} {} {}", outcome.at, outcome.outcome, outcome.id);
+    }
+    Ok(())
+}
+
 pub fn reach(args: &[String], dir: &Path) -> Result<(), Fail> {
     let Some(value) = args.first().filter(|a| !a.starts_with("--")) else {
         return Err(Fail::Usage("reach takes \"two-way\" or \"outbound-only\"".into()));
@@ -394,27 +446,31 @@ fn spawn_team(ctx: &Ctx, dir: &Path, settings: &settings::Settings, tracker: Arc
         eprintln!("bridge: summary push off: this machine's join is waiting for the admin, so it has no trust root");
         return Ok(None);
     };
-    let device = crate::device_keys::DeviceFile::read(&team_dir.join("device.key"))
+    let device = crate::device_keys::load_or_create(team_dir)
         .map_err(|e| format!("cannot read this machine's device key: {e}"))?;
+    // The mailbox opens envelopes with the device's box key: the key the registry publishes as `box_pub`, which a
+    // viewer seals to (design 6.2 names server.key; Phase 1 publishes the device box key, so that is the one).
+    let box_secret = *device.box_secret();
     let registry = Registry::new(&target).map_err(|e| e.describe())?;
     let machine = settings.machine_name();
     let inbound_at = tracker.inbound_at();
-    let reach_now = if inbound_at != 0 { sesync_protocol::registry::Reach::TwoWay } else { settings.reach() };
+    // `reach` is the operator's (§13.1 #2): an inbound connection is reported, never adopted here.
+    let reach_now = settings.reach();
     let direct_endpoint = settings.direct_endpoint().unwrap_or("").to_string();
+    let (kem_pub, kem_sig) = device.kem_registration(registry.space(), &machine)?;
+    let kem_seed = *device.kem_seed().ok_or("this device has no KEM key yet")?;
     let register = sesync_protocol::registry::RegisterRequest {
         space: registry.space().to_string(),
         machine: machine.clone(),
         name: machine.clone(),
         reach: reach_now,
-        reach_source: if inbound_at != 0 {
-            sesync_protocol::registry::ReachSource::Inbound
-        } else {
-            sesync_protocol::registry::ReachSource::Default
-        },
+        reach_source: sesync_protocol::registry::ReachSource::Default,
         platform: platform().to_string(),
-        capabilities: vec!["sesync.bridge.v1".into(), "sesync.summary.v1".into()],
+        capabilities: vec!["sesync.bridge.v1".into(), "sesync.summary.v1".into(), "sesync.mailbox.v1".into()],
         direct_endpoint: direct_endpoint.clone(),
         box_pub: device.public_box().to_vec(),
+        kem_pub,
+        kem_sig,
         inbound_at,
     };
     match registry.register(&register) {
@@ -431,11 +487,13 @@ fn spawn_team(ctx: &Ctx, dir: &Path, settings: &settings::Settings, tracker: Arc
     }
 
     let cancel = push::Cancel::default();
+    let ledger = Arc::new(mailbox::Ledger::load(dir)?);
     let source = Arc::new(push::MachineSource {
         catalog: ctx.catalog.clone(),
         herdr: ctx.herdr.clone(),
         machine: machine.clone(),
         reach: reach_now,
+        ledger: ledger.clone(),
     });
     let sealer = Arc::new(push::TeamSealer {
         device: Arc::new(device),
@@ -454,35 +512,43 @@ fn spawn_team(ctx: &Ctx, dir: &Path, settings: &settings::Settings, tracker: Arc
     let worker_cancel = cancel.clone();
     std::thread::spawn(move || pusher.run(worker_cancel));
 
-    // The first non-loopback inbound connection moves the machine to `two-way`. Reported once, so
-    // a service that keeps an operator's value answers with the unchanged row and the machine
-    // learns it lost the argument without retrying every two seconds.
-    let reporter = registry.clone();
-    let reporter_cancel = cancel.clone();
-    let mut request = sesync_protocol::registry::ReachRequest {
-        space: registry.space().to_string(),
-        machine: machine.clone(),
-        reach: sesync_protocol::registry::Reach::TwoWay,
-        direct_endpoint,
-        reach_source: sesync_protocol::registry::ReachSource::Inbound,
-    };
+    // Outbound-only machines take their prompts from the mailbox (design §3.5): the check loop runs for them.
+    // A two-way machine is dialled directly and runs no loop.
+    if reach_now == sesync_protocol::registry::Reach::OutboundOnly {
+        let checker = mailbox::Checker {
+            link: Arc::new(registry.clone()),
+            trust: Arc::new(mailbox::CredentialTrust { credential: target.credential.clone() }),
+            applier: mailbox::Applier {
+                keys: super::v3seal::MachineKeys::from_device(crypto_box::SecretKey::from_bytes(box_secret), &kem_seed),
+                space: registry.space().to_string(),
+                machine: machine.clone(),
+                ledger: ledger.clone(),
+                ports: mailbox::Ports {
+                    catalog: ctx.catalog.clone(),
+                    herdr: ctx.herdr.clone(),
+                    turns: ctx.turns.clone(),
+                    locks: ctx.locks.clone(),
+                },
+            },
+            activity: Arc::new(mailbox::PaneActivity { catalog: ctx.catalog.clone(), herdr: ctx.herdr.clone() }),
+            inbound: tracker.clone(),
+            timing: settings.mailbox_timing(),
+        };
+        let checker_cancel = cancel.clone();
+        std::thread::spawn(move || checker.run(checker_cancel));
+    }
+
+    // A connection from the network is a notice, never a change: the operator decides `two-way`.
+    let notice_cancel = cancel.clone();
     std::thread::spawn(move || {
-        let mut reported = tracker.inbound_at();
-        while !reporter_cancel.cancelled() {
-            let at = tracker.inbound_at();
-            if at != 0 && at != reported {
-                match reporter.set_reach(&request) {
-                    Ok(row) => {
-                        reported = at;
-                        eprintln!("bridge: reach: reported two-way (inbound connection accepted)");
-                        if let Some(reach) = row.reach {
-                            request.reach = reach;
-                        }
-                    }
-                    Err(e) => eprintln!("bridge: reach: cannot report the inbound connection: {}", e.describe()),
-                }
+        let mut noticed = false;
+        while !notice_cancel.cancelled() {
+            if !noticed && tracker.inbound_at() != 0 {
+                eprintln!("bridge: reach: a connection arrived from the network; reach stays {reach_now}. To accept \
+                           direct connections, run `sesync bridge reach two-way --direct-endpoint ws://ADDRESS`");
+                noticed = true;
             }
-            walk_while(&reporter_cancel, Duration::from_secs(2));
+            walk_while(&notice_cancel, Duration::from_secs(2));
         }
     });
     Ok(Some(cancel))

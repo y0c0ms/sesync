@@ -121,6 +121,17 @@ fn derive(secret: &SecretKey, peer: &PublicKey, transcript: &Transcript, ml_kem:
     Ok(Keys { client_to_bridge: expand(b"client to bridge")?, bridge_to_client: expand(b"bridge to client")? })
 }
 
+/// The keys of a sealed mailbox envelope (`bridge::v3seal`): the handshake's own derivation, with the ML-KEM
+/// half from a static key the receiver holds. `client` is the sender's ephemeral X25519 public key and
+/// `bridge` the receiver's pinned one; `secret` and `peer` are this side's key and the other side's public
+/// half, whichever of the two pairs it holds.
+pub(crate) fn envelope_keys(secret: &SecretKey, peer: &PublicKey, client: &PublicKey, bridge: &PublicKey,
+                           encapsulation_key: &[u8], ciphertext: &[u8], ml_kem: &[u8]) -> Result<Keys, String>
+{
+    let transcript = Transcript { client, bridge, ek: encapsulation_key, ct: ciphertext };
+    derive(secret, peer, &transcript, ml_kem)
+}
+
 struct Len32;
 
 impl hkdf::KeyType for Len32 {

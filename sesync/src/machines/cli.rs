@@ -3,7 +3,7 @@
 //! mistake, 1 on a failure.
 
 use super::store::{self, Machine};
-use super::{attach, client};
+use super::{attach, client, queue};
 use crate::bridge::offer::Offer;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -15,6 +15,7 @@ const USAGE: &str = "usage: sesync machine add <name> <pairing link>   (from `se
        sesync machine endpoint <name> <ws://address> | --clear   (dial that machine here, kept over a new grant)
        sesync machine send <name> <file or folder>   (into that machine's inbox; a folder goes as a zip)
        sesync machine get <name> <path on that machine> [<folder here>]   (a folder comes as a zip; default folder: here)
+       sesync machine prompt <name> <text> [--conversation <id or title>] [--wait[=<seconds>]]   (through the team mailbox)
        sesync machine prompt <name> <conversation title or id> <text | -> [--open] [--wait[=<seconds>]]
                                 (a prompt turn for that conversation's agent; - reads the text from stdin;
                                  --open resumes a closed conversation there; --wait prints the answer, default 600 s)
@@ -41,6 +42,7 @@ pub fn run(args: &[String], path: &Path, config_dir: &Path) -> i32 {
         ["send", name, source] => send(path, name, source),
         ["get", name, remote] => get(path, name, remote, "."),
         ["get", name, remote, into] => get(path, name, remote, into),
+        ["prompt", name, rest @ ..] if queue::is_queue_form(rest) => queue_prompt(config_dir, name, rest),
         ["prompt", name, query, text, flags @ ..] => prompt(path, name, query, text, flags),
         ["read", name, query] => read(path, name, query, "10"),
         ["read", name, query, count] => read(path, name, query, count),
@@ -146,6 +148,14 @@ fn prompt_flags(flags: &[&str]) -> Result<(bool, Option<std::time::Duration>), F
 }
 
 /// `prompt`: a prompt turn for a conversation's agent on that machine; with `--wait`, its answer printed.
+/// `sesync machine prompt <machine> <text>`: queued through the team mailbox (see `queue`).
+fn queue_prompt(config_dir: &Path, name: &str, rest: &[&str]) -> Result<(), Fail> {
+    let args = queue::parse_queue(rest).map_err(Fail::Usage)?;
+    let line = queue::queue(config_dir, name, &args).map_err(Fail::Failed)?;
+    println!("{line}");
+    Ok(())
+}
+
 fn prompt(path: &Path, name: &str, query: &str, text: &str, flags: &[&str]) -> Result<(), Fail> {
     use super::prompt::{self as p, Settled};
     let (open, wait) = prompt_flags(flags)?;

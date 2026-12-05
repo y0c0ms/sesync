@@ -4,7 +4,7 @@
 //! from the database without the master key.
 
 use crate::backup::BackupPolicy;
-use crate::registry::{self, MachineRecord};
+use crate::registry::{self, MachineRecord, MailRecord};
 use crate::service::{JoinRequest, Store};
 use crate::spaces::Space;
 use crate::totp::JoinGate;
@@ -58,7 +58,7 @@ impl PgStore {
 
     /// The schema version this binary understands. A database recorded above it is refused: an
     /// older binary must never read a schema it cannot know.
-    pub const SCHEMA_VERSION: i32 = 2;
+    pub const SCHEMA_VERSION: i32 = 3;
 
     /// Apply every pending migration step, in order, each in its own transaction, recording it in
     /// `schema_migrations`. Idempotent: a step already recorded is skipped. A database created
@@ -111,7 +111,7 @@ impl PgStore {
     pub fn reset(&self) -> Result<(), String> {
         self.client.borrow_mut().batch_execute(
             "DROP TABLE IF EXISTS records, spaces, gates, backups, owners, enrolled, trust, admin_keys,
-                 devices, requests, tombstones, machines, summaries, schema_migrations;",
+                 devices, requests, tombstones, machines, summaries, mail, schema_migrations;",
         ).map_err(db_error)?;
         self.migrate()
     }
@@ -171,6 +171,25 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
           sealed BYTEA NOT NULL,
           updated BIGINT NOT NULL,
           PRIMARY KEY (space, machine));"),
+    // 3: the mailbox. Machines gain their mailbox key and the mail sequence; the queue holds one row per
+    // envelope, unique per (space, machine, client_id) so a retried put is one row.
+    (3, "mailbox",
+     "ALTER TABLE machines ADD COLUMN IF NOT EXISTS kem_pub BYTEA NOT NULL DEFAULT '';
+      ALTER TABLE machines ADD COLUMN IF NOT EXISTS kem_sig BYTEA NOT NULL DEFAULT '';
+      ALTER TABLE machines ADD COLUMN IF NOT EXISTS mail_seq BIGINT NOT NULL DEFAULT 0;
+      CREATE TABLE IF NOT EXISTS mail (
+          space TEXT NOT NULL,
+          machine TEXT NOT NULL,
+          seq BIGINT NOT NULL,
+          client_id TEXT NOT NULL,
+          sender TEXT NOT NULL,
+          envelope BYTEA NOT NULL,
+          created BIGINT NOT NULL,
+          expires BIGINT NOT NULL,
+          delivered BOOLEAN NOT NULL DEFAULT FALSE,
+          PRIMARY KEY (space, machine, seq),
+          UNIQUE (space, machine, client_id));
+      CREATE INDEX IF NOT EXISTS mail_sender ON mail (space, sender);"),
 ];
 
 fn db_error(e: postgres::Error) -> String {
@@ -392,9 +411,7 @@ impl Store for PgStore {
     fn load_machine(&self, space: &str, machine: &str) -> Option<MachineRecord> {
         self.ensure_connected();
         let row = self.client.borrow_mut().query_opt(
-            "SELECT space, machine, name, reach, reach_source, platform, capabilities, direct_endpoint,
-                    box_pub, inbound_at, last_seen, revision, created, updated
-             FROM machines WHERE space = $1 AND machine = $2",
+            &format!("SELECT {MACHINE_COLUMNS} FROM machines WHERE space = $1 AND machine = $2"),
             &[&space, &machine]).ok().flatten()?;
         Some(machine_from_row(&row))
     }
@@ -403,16 +420,18 @@ impl Store for PgStore {
         self.ensure_connected();
         let _ = self.client.borrow_mut().execute(
             "INSERT INTO machines (space, machine, name, reach, reach_source, platform, capabilities,
-                 direct_endpoint, box_pub, inbound_at, last_seen, revision, created, updated)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                 direct_endpoint, box_pub, kem_pub, kem_sig, inbound_at, last_seen, revision, created, updated)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
              ON CONFLICT (space, machine) DO UPDATE SET name = EXCLUDED.name, reach = EXCLUDED.reach,
                  reach_source = EXCLUDED.reach_source, platform = EXCLUDED.platform,
                  capabilities = EXCLUDED.capabilities, direct_endpoint = EXCLUDED.direct_endpoint,
-                 box_pub = EXCLUDED.box_pub, inbound_at = EXCLUDED.inbound_at,
-                 last_seen = EXCLUDED.last_seen, revision = EXCLUDED.revision, updated = EXCLUDED.updated",
+                 box_pub = EXCLUDED.box_pub, kem_pub = EXCLUDED.kem_pub, kem_sig = EXCLUDED.kem_sig,
+                 inbound_at = EXCLUDED.inbound_at, last_seen = EXCLUDED.last_seen,
+                 revision = EXCLUDED.revision, updated = EXCLUDED.updated",
             &[&m.space, &m.machine, &m.name, &registry::reach_stored(m.reach),
               &registry::reach_source_stored(m.reach_source), &m.platform,
               &registry::join_capabilities(&m.capabilities), &m.direct_endpoint, &m.box_pub,
+              &m.kem_pub, &m.kem_sig,
               &(m.inbound_at as i64), &(m.last_seen as i64), &(m.revision as i64),
               &(m.created as i64), &(m.updated as i64)]);
     }
@@ -420,9 +439,7 @@ impl Store for PgStore {
     fn machines(&self, space: &str) -> Vec<MachineRecord> {
         self.ensure_connected();
         let rows = self.client.borrow_mut().query(
-            "SELECT space, machine, name, reach, reach_source, platform, capabilities, direct_endpoint,
-                    box_pub, inbound_at, last_seen, revision, created, updated
-             FROM machines WHERE space = $1 ORDER BY machine",
+            &format!("SELECT {MACHINE_COLUMNS} FROM machines WHERE space = $1 ORDER BY machine"),
             &[&space]).unwrap_or_default();
         rows.iter().map(machine_from_row).collect()
     }
@@ -451,27 +468,93 @@ impl Store for PgStore {
             &[&space, &machine]).ok().flatten()?;
         Some((row.get::<_, i64>(0) as u64, row.get::<_, Vec<u8>>(1)))
     }
+
+    fn next_mail_seq(&mut self, space: &str, machine: &str) -> u64 {
+        self.ensure_connected();
+        self.client.borrow_mut().query_one(
+            "UPDATE machines SET mail_seq = mail_seq + 1 WHERE space = $1 AND machine = $2 RETURNING mail_seq",
+            &[&space, &machine]).map(|row| row.get::<_, i64>(0) as u64).unwrap_or(0)
+    }
+
+    fn save_mail(&mut self, mail: &MailRecord) {
+        self.ensure_connected();
+        let _ = self.client.borrow_mut().execute(
+            "INSERT INTO mail (space, machine, seq, client_id, sender, envelope, created, expires, delivered)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             ON CONFLICT (space, machine, seq) DO UPDATE SET client_id = EXCLUDED.client_id,
+                 sender = EXCLUDED.sender, envelope = EXCLUDED.envelope, created = EXCLUDED.created,
+                 expires = EXCLUDED.expires, delivered = EXCLUDED.delivered",
+            &[&mail.space, &mail.machine, &(mail.seq as i64), &mail.client_id, &mail.sender, &mail.envelope,
+              &(mail.created as i64), &(mail.expires as i64), &mail.delivered]);
+    }
+
+    fn mail_for(&self, space: &str, machine: &str) -> Vec<MailRecord> {
+        self.ensure_connected();
+        let rows = self.client.borrow_mut().query(
+            "SELECT space, machine, seq, client_id, sender, envelope, created, expires, delivered
+             FROM mail WHERE space = $1 AND machine = $2 ORDER BY seq",
+            &[&space, &machine]).unwrap_or_default();
+        rows.iter().map(|row| MailRecord {
+            space: row.get(0),
+            machine: row.get(1),
+            seq: row.get::<_, i64>(2) as u64,
+            client_id: row.get(3),
+            sender: row.get(4),
+            envelope: row.get(5),
+            created: row.get::<_, i64>(6) as u64,
+            expires: row.get::<_, i64>(7) as u64,
+            delivered: row.get(8),
+        }).collect()
+    }
+
+    fn remove_mail(&mut self, space: &str, machine: &str, seqs: &[u64]) -> usize {
+        self.ensure_connected();
+        let seqs: Vec<i64> = seqs.iter().map(|s| *s as i64).collect();
+        self.client.borrow_mut().execute(
+            "DELETE FROM mail WHERE space = $1 AND machine = $2 AND seq = ANY($3)",
+            &[&space, &machine, &seqs]).unwrap_or(0) as usize
+    }
+
+    fn mark_mail_delivered(&mut self, space: &str, machine: &str, seqs: &[u64]) {
+        self.ensure_connected();
+        let seqs: Vec<i64> = seqs.iter().map(|s| *s as i64).collect();
+        let _ = self.client.borrow_mut().execute(
+            "UPDATE mail SET delivered = TRUE WHERE space = $1 AND machine = $2 AND seq = ANY($3)",
+            &[&space, &machine, &seqs]);
+    }
+
+    fn remove_mail_involving(&mut self, space: &str, machine: &str) {
+        self.ensure_connected();
+        let _ = self.client.borrow_mut().execute(
+            "DELETE FROM mail WHERE space = $1 AND (machine = $2 OR sender = $2)", &[&space, &machine]);
+    }
 }
+
+/// The `machines` columns every read names, in the order `machine_from_row` reads them.
+const MACHINE_COLUMNS: &str = "space, machine, name, reach, reach_source, platform, capabilities, direct_endpoint,
+    box_pub, kem_pub, kem_sig, inbound_at, last_seen, revision, created, updated";
 
 /// One `machines` row. A stored value this build does not know falls back to the transport default,
 /// never to a guess that would make a viewer dial a machine that is not dialable.
 fn machine_from_row(row: &postgres::Row) -> MachineRecord {
-    let reach: String = row.get(3);
-    let source: String = row.get(4);
+    let reach: String = row.get("reach");
+    let source: String = row.get("reach_source");
     MachineRecord {
-        space: row.get(0),
-        machine: row.get(1),
-        name: row.get(2),
+        space: row.get("space"),
+        machine: row.get("machine"),
+        name: row.get("name"),
         reach: sesync_protocol::registry::Reach::parse(&reach).unwrap_or_default(),
         reach_source: sesync_protocol::registry::ReachSource::parse(&source).unwrap_or_default(),
-        platform: row.get(5),
-        capabilities: registry::split_capabilities(&row.get::<_, String>(6)),
-        direct_endpoint: row.get(7),
-        box_pub: row.get(8),
-        inbound_at: row.get::<_, i64>(9) as u64,
-        last_seen: row.get::<_, i64>(10) as u64,
-        revision: row.get::<_, i64>(11) as u64,
-        created: row.get::<_, i64>(12) as u64,
-        updated: row.get::<_, i64>(13) as u64,
+        platform: row.get("platform"),
+        capabilities: registry::split_capabilities(&row.get::<_, String>("capabilities")),
+        direct_endpoint: row.get("direct_endpoint"),
+        box_pub: row.get("box_pub"),
+        kem_pub: row.get("kem_pub"),
+        kem_sig: row.get("kem_sig"),
+        inbound_at: row.get::<_, i64>("inbound_at") as u64,
+        last_seen: row.get::<_, i64>("last_seen") as u64,
+        revision: row.get::<_, i64>("revision") as u64,
+        created: row.get::<_, i64>("created") as u64,
+        updated: row.get::<_, i64>("updated") as u64,
     }
 }

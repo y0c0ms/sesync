@@ -91,6 +91,8 @@ pub enum Mode {
     Qr,
     /// Typing a session-list filter at the status line. Enter keeps it, Esc clears it.
     Filter,
+    /// Typing the prompt to queue to a machine (Machines tab, `p`). Enter queues it, Esc cancels.
+    QueuePrompt,
     /// The `?` overlay naming the keys for the current tab.
     Help,
     /// Reading the selected session's file inside the TUI, scrollable.
@@ -758,7 +760,7 @@ impl App {
             Mode::Qr => "scan now · the secret is shown once · esc close".to_string(),
             Mode::Members => "a approve · d refuse · r revoke · m remove · t next team · esc close".to_string(),
             Mode::Filter => "type to filter · enter keep · esc clear".to_string(),
-            Mode::Help => "esc close".to_string(),
+            Mode::QueuePrompt => "type the prompt · enter queue · esc cancel".to_string(),            Mode::Help => "esc close".to_string(),
             Mode::Transcript => "j/k scroll · esc close".to_string(),
             Mode::DeleteConfirm => "ctrl+d delete · any other key cancels".to_string(),
             Mode::SharePick => "space tick · a all · n none · enter keep · esc cancel".to_string(),
@@ -777,7 +779,7 @@ impl App {
                     f
                 }
                 View::Team => "i import · enter resolve · ctrl+r pull · ? help · ctrl+p cmds · tab machines · q quit".to_string(),
-                View::Machines => "enter attach · o attach, opening a closed one · ctrl+r refresh · ? help · ctrl+p cmds · tab settings · q quit".to_string(),
+                View::Machines => "enter attach · o attach, opening a closed one · p queue a prompt · ctrl+r refresh · ? help · ctrl+p cmds · tab settings · q quit".to_string(),
             },
         }
     }
@@ -1458,6 +1460,7 @@ impl App {
             Mode::Qr => self.handle_qr(ev),
             Mode::Members => self.handle_members(ev),
             Mode::Filter => self.handle_filter(ev),
+            Mode::QueuePrompt => self.handle_queue_prompt(ev),
             Mode::Help => self.handle_help(ev),
             Mode::Transcript => self.handle_transcript(ev),
             Mode::DeleteConfirm => self.handle_delete_confirm(ev),
@@ -1545,6 +1548,7 @@ impl App {
                 self.toggle_mark();
             }
             Ev::Char('o') if self.view == View::Machines => self.enter_machine(true),
+            Ev::Char('p') if self.view == View::Machines => self.open_queue_prompt(),
             // o opens the selected session in herdr: its tab if one runs it, else a new tab that resumes it.
             Ev::Char('o') => self.open_in_herdr(),
             // s opens the share picker (explicit team choice); u stops sharing everywhere.
@@ -1786,6 +1790,7 @@ impl App {
             View::Machines => vec![
                 ("enter", "attach to the selected conversation in a new herdr tab (a closed one stays closed)"),
                 ("o", "attach to it, and open a closed conversation there"),
+                ("p", "queue a prompt to its machine: typed once, when its turn allows"),
                 ("ctrl+r", "refresh every machine's conversation list now"),
                 ("tab", "switch to the sessions list"),
                 ("ctrl+p", "open the command list"),

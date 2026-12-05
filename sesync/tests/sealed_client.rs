@@ -16,7 +16,7 @@ fn dir(name: &str) -> std::path::PathBuf {
 }
 
 fn team_device(d: &DeviceFile) -> Device {
-    Device::from_keys(d.signing_pkcs8(), *d.box_secret()).unwrap()
+    d.device().unwrap()
 }
 
 /// The trust root a join would have pinned: the admin's key and an admin-signed list.

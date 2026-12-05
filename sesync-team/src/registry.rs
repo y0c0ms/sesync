@@ -5,6 +5,8 @@
 //! `sesync_protocol::registry`; the design is `sesync-machines.md` §5 and §12.2.
 
 use crate::service::ServiceError;
+use ring::signature::{UnparsedPublicKey, ED25519};
+use sesync_protocol::mailbox::KEM_PUBLIC_LEN;
 use sesync_protocol::registry::{MachineRow, Reach, ReachSource};
 
 /// The longest machine id. It is the registry's key, not a display name.
@@ -29,11 +31,30 @@ pub struct MachineRecord {
     pub direct_endpoint: String,
     /// The device's X25519 public key: bytes 32..64 of its entry in `devices`.
     pub box_pub: Vec<u8>,
+    /// The mailbox key (an ML-KEM-768 encapsulation key), empty until the machine publishes one.
+    pub kem_pub: Vec<u8>,
+    /// The device key's signature over `kem_pub` (`mailbox::key_message`).
+    pub kem_sig: Vec<u8>,
     pub inbound_at: u64,
     pub last_seen: u64,
     pub revision: u64,
     pub created: u64,
     pub updated: u64,
+}
+
+/// One queued envelope, as the store keeps it. `machine` is the target; `sender` is the machine whose
+/// token queued it. `delivered` is set once a check has handed it out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MailRecord {
+    pub space: String,
+    pub machine: String,
+    pub seq: u64,
+    pub client_id: String,
+    pub sender: String,
+    pub envelope: Vec<u8>,
+    pub created: u64,
+    pub expires: u64,
+    pub delivered: bool,
 }
 
 /// The stored value of a `reach`, as the `machines.reach` column keeps it.
@@ -55,6 +76,8 @@ impl MachineRecord {
             capabilities: self.capabilities.clone(),
             direct_endpoint: self.direct_endpoint.clone(),
             box_pub: self.box_pub.clone(),
+            kem_pub: self.kem_pub.clone(),
+            kem_sig: self.kem_sig.clone(),
             inbound_at: self.inbound_at,
             last_seen: self.last_seen,
             revision: self.revision,
@@ -76,6 +99,8 @@ pub struct MachineRegistration {
     pub capabilities: Vec<String>,
     pub direct_endpoint: String,
     pub box_pub: Vec<u8>,
+    pub kem_pub: Vec<u8>,
+    pub kem_sig: Vec<u8>,
     pub inbound_at: u64,
 }
 
@@ -146,6 +171,28 @@ pub fn normalize_capabilities(names: &[String]) -> Result<Vec<String>, ServiceEr
         return Err(ServiceError::Invalid(format!("at most {MAX_CAPABILITIES} capabilities")));
     }
     Ok(out)
+}
+
+/// A mailbox key is published only when the device key vouches for it: a service that swapped
+/// `kem_pub` could not produce `kem_sig`. Empty means no mailbox key, which is allowed (the machine
+/// then receives no mail). The key must be the ML-KEM-768 length.
+pub fn check_mailbox_key(signing_public: &[u8], space: &str, machine: &str, kem_pub: &[u8], kem_sig: &[u8])
+    -> Result<(), ServiceError>
+{
+    if kem_pub.is_empty() {
+        return if kem_sig.is_empty() {
+            Ok(())
+        } else {
+            Err(ServiceError::BadKey("a mailbox signature came without a mailbox key".into()))
+        };
+    }
+    if kem_pub.len() != KEM_PUBLIC_LEN {
+        return Err(ServiceError::BadKey("the mailbox key is not an ML-KEM-768 encapsulation key".into()));
+    }
+    let message = sesync_protocol::mailbox::key_message(space, machine, kem_pub);
+    UnparsedPublicKey::new(&ED25519, signing_public)
+        .verify(&message, kem_sig)
+        .map_err(|_| ServiceError::BadKey("kem_sig does not verify under the device key".into()))
 }
 
 /// The capability names as the `machines.capabilities` column keeps them.

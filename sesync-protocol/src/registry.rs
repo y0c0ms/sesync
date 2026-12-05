@@ -97,6 +97,12 @@ pub struct MachineRow {
     /// The device's X25519 public key (bytes 32..64 of its device entry).
     #[serde(default, with = "crate::b64")]
     pub box_pub: Vec<u8>,
+    /// The mailbox key: an ML-KEM-768 encapsulation key a viewer seals a prompt to. Feature `mailbox`.
+    #[serde(default, with = "crate::b64", skip_serializing_if = "Vec::is_empty")]
+    pub kem_pub: Vec<u8>,
+    /// The device key's signature over the mailbox key (`mailbox::key_message`). Feature `mailbox`.
+    #[serde(default, with = "crate::b64", skip_serializing_if = "Vec::is_empty")]
+    pub kem_sig: Vec<u8>,
     /// The first accepted non-loopback inbound connection, or 0.
     #[serde(default)]
     pub inbound_at: u64,
@@ -130,6 +136,10 @@ pub struct RegisterRequest {
     pub direct_endpoint: String,
     #[serde(default, with = "crate::b64")]
     pub box_pub: Vec<u8>,
+    #[serde(default, with = "crate::b64", skip_serializing_if = "Vec::is_empty")]
+    pub kem_pub: Vec<u8>,
+    #[serde(default, with = "crate::b64", skip_serializing_if = "Vec::is_empty")]
+    pub kem_sig: Vec<u8>,
     #[serde(default)]
     pub inbound_at: u64,
 }

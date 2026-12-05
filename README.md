@@ -142,6 +142,7 @@ sesync team invite <name> <member>
 sesync team join <name> --member <m>        # a new device waits for the admin; prints its fingerprint
 sesync team renew <name>
 sesync team roster <name>                   # listed devices and waiting requests, with fingerprints
+sesync team sign-keys <name>                # sign the encryption keys devices published (after an upgrade)
 sesync team approve <name> <member> <machine> [--fingerprint <fp>]
 sesync team decline <name> <member> <machine>
 sesync team revoke <name> <member> <machine>

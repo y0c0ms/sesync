@@ -57,6 +57,24 @@ impl Default for TestStore {
 }
 
 impl Store for TestStore {
+    fn next_mail_seq(&mut self, space: &str, machine: &str) -> u64 {
+        if self.down() { 0 } else { self.inner.next_mail_seq(space, machine) }
+    }
+    fn save_mail(&mut self, mail: &sesync_team::registry::MailRecord) {
+        if !self.down() { self.inner.save_mail(mail) }
+    }
+    fn mail_for(&self, space: &str, machine: &str) -> Vec<sesync_team::registry::MailRecord> {
+        if self.down() { vec![] } else { self.inner.mail_for(space, machine) }
+    }
+    fn remove_mail(&mut self, space: &str, machine: &str, seqs: &[u64]) -> usize {
+        if self.down() { 0 } else { self.inner.remove_mail(space, machine, seqs) }
+    }
+    fn mark_mail_delivered(&mut self, space: &str, machine: &str, seqs: &[u64]) {
+        if !self.down() { self.inner.mark_mail_delivered(space, machine, seqs) }
+    }
+    fn remove_mail_involving(&mut self, space: &str, machine: &str) {
+        if !self.down() { self.inner.remove_mail_involving(space, machine) }
+    }
     fn load_space(&self, name: &str) -> Option<Space> {
         if self.down() { None } else { self.inner.load_space(name) }
     }

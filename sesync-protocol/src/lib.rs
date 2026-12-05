@@ -10,6 +10,7 @@
 //! parsing belongs to configuration files, not to the wire.
 
 pub mod error;
+pub mod mailbox;
 pub mod registry;
 pub mod summary;
 
@@ -21,7 +22,7 @@ pub const PROTOCOL_VERSION: u16 = 1;
 pub const PROTOCOL_HEADER: &str = "X-Sesync-Protocol";
 
 /// The routes this build speaks, as `GET /v1/protocol` reports them.
-pub const FEATURES: &[&str] = &["registry", "summary"];
+pub const FEATURES: &[&str] = &["registry", "summary", "mailbox"];
 
 /// `GET /v1/protocol`: what the service speaks, answered without authentication.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -65,6 +66,6 @@ mod tests {
     fn protocol_version_is_one() {
         assert_eq!(PROTOCOL_VERSION, 1);
         assert_eq!(PROTOCOL_HEADER, "X-Sesync-Protocol");
-        assert_eq!(FEATURES, ["registry", "summary"], "a Phase 1 service declares only what it ships");
+        assert_eq!(FEATURES, ["registry", "summary", "mailbox"], "a Phase 2 service declares only what it ships");
     }
 }

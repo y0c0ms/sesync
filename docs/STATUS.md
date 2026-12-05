@@ -4,6 +4,38 @@ Snapshot, not truth. When this file disagrees with the code or the tests, the co
 tests win, and you fix this file. Update it at the end of every work session. The history of
 earlier sessions is in `git log`.
 
+## State on 2026-12-05 (the mailbox, Phase 2; branch `sesync/mailbox`, not merged)
+
+| Area | State |
+|---|---|
+| **Mailbox (new, Phase 2)** | A viewer queues a sealed prompt for an outbound-only machine (`sesync machine prompt <machine> <text>`, `--conversation`, `--wait`). The service holds it (caps, dedupe, expiry, rates; a removed device's mail is dropped). The machine's check loop (60 s; 10 s while an agent works or waits; 3 s fast mode) opens it with its device box key, checks the signer is a listed device, and types it once through the phone's turn rule. The outcome (`sent`, `locked`, `not_open`, …) is recorded before the ack and carried in the next summary. The live suite (`sesync/tests/mailbox_live.rs`, real team-server and Postgres) proves exactly-once typing and the held-turn refusal. |
+| **Envelope (`v3seal`)** | ML-KEM-768 with the handshake's derivation, AES-256-GCM, a signature inside the sealed plaintext. Shared vectors: `sesync/tests/fixtures/v3seal/vectors.json`. |
+| **Config** | `version: 2`. New keys `machine.checkSeconds`, `busyCheckSeconds`, `fastSeconds`, `fastWindowSeconds`, `link` (default off). A key that needs a later version is refused with its name. |
+| **Commands** | `sesync bridge mailbox status|seen`. The phone's two-operand `sesync machine prompt` is unchanged. |
+| **Reach** | An inbound connection is a notice and never flips `reach` to two-way (§13.1 #2). Only an operator action does. |
+| **Deviation** | v3seal opens with the device box key, which Phase 1 publishes as `box_pub`. Design §6.2 named `server.key`, which is never published. |
+| **Verified 2026-12-05 (branch head: this commit)** | `sh build-test.sh` passes (all four crates). With `TEAM_TEST_PG` and `TEAM_SERVER_BIN` set: sesync 1255 passed in 121 test binaries; sesync-team 244 passed; `mailbox_live` 2 passed (the queue, and the TUI end to end). New this phase: `member_entries` 3, `summary_sr3` 1 (sesync-team, shared vectors), `summary_sr3` 5 + 1 ignored (sesync, vector writer), `tui_queue_prompt` 2, `device_keys` upgrade test. |
+
+### Remaining gaps, named (not silently skipped)
+
+1. **Summary wrap, option A: built (2026-12-05).** Summary records are `SR3`: the data key is wrapped per listed device
+   to its ML-KEM-768 key (SHA-384, AES-256-GCM). Every device's entry carries its KEM key (1248 bytes; legacy 64-byte
+   entries still parse). Shared vectors: `sesync-team/tests/fixtures/sr3/vectors.json`, opened by both crates.
+   **Upgrade note (format change for existing teams):** after this build, each device makes its KEM key on its first
+   start and publishes it at its next registration. The admin then runs `sesync team sign-keys <team>` once, which
+   signs every published key into the list (checked against the device's signature). Until then a machine's summary
+   push is refused, naming the device with no KEM key, and viewers refuse an `SR2` summary.
+2. **Summary wrap, option B (Phase 2b, scheduled).** Team session records are `SR2` and stay classical. The re-seal
+   migration and the `SR2` refusal are in the design (§11 Phase 2b).
+3. **TUI "queue a prompt" row: built.** `p` on the Machines tab opens a prompt line for the selected conversation's
+   machine; enter queues it on a worker thread (the TUI never waits on the network), and the answer shows between frames.
+   It sends to the selected row's conversation (its worktree id, which the summary carries as the session id), and the
+   end-to-end test `mailbox_live::a_prompt_typed_in_the_tui_is_queued_and_typed_once_into_its_pane` drives it through
+   the team server to the target's pane.
+4. **Admin revoke** (`POST /v1/admin/machines` with `action: "revoke"`) still answers `501`. Removing the device from
+   the team is the revocation, and it drops that machine's mail.
+5. **`sesync-protocol`** is not published (§13.1 #7).
+
 ## State on 2026-12-04 (machine registry, Phase 1; branch `sesync/machine-registry`, merged with the v0.1.0 release line)
 
 ### What works
@@ -117,7 +149,7 @@ the handoff-only session is listed by its heading instead of "untitled".
 ### Not in this phase (design phases 2–5)
 
 Mail, prompts, checks, tickets, presence, the temporary socket and `sesync.mux.v1`, notification
-sinks, `mailbox.key`/`kem_pub`, machine revocation (`501 feature_disabled`), the phone app. The
+sinks, machine revocation (`501 feature_disabled`), the phone app. The
 summary is the only thing a machine publishes, and it is sealed with the existing `SR2` format.
 
 ### Deliberate deviations from the design

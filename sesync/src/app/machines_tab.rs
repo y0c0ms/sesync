@@ -4,12 +4,14 @@
 
 use super::{App, View};
 use crate::herdr_open::{self, PaneShell};
+use crate::machines::queue::{self, QueueArgs};
 use crate::machines::store::Machine;
 use crate::machines::tab::{self, Conversation, Row, Update};
 use crate::session_cols::display_safe;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
 /// The Machines tab's state. Its rows come from `saved` and `answers`; the cursor counts conversation rows only.
@@ -40,6 +42,19 @@ pub struct MachinesTab {
     refresh_now: bool,
     /// An attach waiting for the caller to run it (see [`App::run_pending_attach`]).
     pending: Option<PendingAttach>,
+    /// The prompt being typed for a machine (`Mode::QueuePrompt`).
+    prompt: Option<PromptDraft>,
+    /// The answer of a prompt being queued, which runs on its own thread; applied between frames.
+    queued: Option<Receiver<Result<String, String>>>,
+}
+
+/// The prompt being typed: the machine it goes to, the conversation the row names, and the text so far.
+struct PromptDraft {
+    machine: String,
+    /// The row's worktree id, which the machine's summary carries as the session id.
+    conversation: String,
+    title: String,
+    text: String,
 }
 
 /// A herdr tab waiting to be opened: the argument list of `sesync machine attach` and the tab's label.
@@ -231,5 +246,111 @@ impl App {
     /// ctrl+r on the Machines tab: refresh at the next frame, not at the next interval.
     pub(super) fn refresh_machines_now(&mut self) {
         self.machines_tab.refresh_now = true;
+    }
+}
+
+impl App {
+    /// `p` on the Machines tab: open the prompt line for the selected conversation's machine. The prompt is queued
+    /// to that machine's bridge, which types it once when its turn rule allows.
+    pub(super) fn open_queue_prompt(&mut self) {
+        let Some(c) = self.machine_selected() else {
+            self.say("select a conversation: a prompt goes to its machine");
+            return;
+        };
+        if self.machines_tab.config_dir.is_none() {
+            self.say("no config directory for this run: cannot queue a prompt");
+            return;
+        }
+        let machine = c.machine.clone();
+        self.say(format!("prompt for {} on {machine}: type it, enter queues it, esc cancels", display_safe(&c.title)));
+        self.machines_tab.prompt = Some(PromptDraft {
+            machine,
+            conversation: c.worktree_id.clone(),
+            title: c.title.clone(),
+            text: String::new(),
+        });
+        self.mode = super::Mode::QueuePrompt;
+    }
+
+    /// Keys while the prompt line is open: type, backspace, enter queues, esc cancels.
+    pub(super) fn handle_queue_prompt(&mut self, ev: super::Ev) {
+        use super::Ev;
+        match ev {
+            Ev::Char(c) => {
+                if let Some(draft) = self.machines_tab.prompt.as_mut() {
+                    draft.text.push(c);
+                }
+                self.show_prompt_line();
+            }
+            Ev::Backspace => {
+                if let Some(draft) = self.machines_tab.prompt.as_mut() {
+                    draft.text.pop();
+                }
+                self.show_prompt_line();
+            }
+            Ev::Enter => self.submit_queue_prompt(),
+            Ev::Esc => {
+                self.machines_tab.prompt = None;
+                self.mode = super::Mode::Browse;
+                self.say("prompt cancelled");
+            }
+            _ => {}
+        }
+    }
+
+    fn show_prompt_line(&mut self) {
+        let line = match self.machines_tab.prompt.as_ref() {
+            Some(draft) => format!("prompt for {} on {}: {}", display_safe(&draft.title), draft.machine, draft.text),
+            None => return,
+        };
+        self.say(line);
+    }
+
+    /// Enter on the prompt line: hand the prompt to a worker thread (the TUI never waits on the network), and
+    /// return to browsing. One prompt is in flight at a time.
+    fn submit_queue_prompt(&mut self) {
+        if self.machines_tab.queued.is_some() {
+            self.say("a prompt is still being queued; wait for its answer");
+            return;
+        }
+        let Some(draft) = self.machines_tab.prompt.take() else {
+            self.mode = super::Mode::Browse;
+            return;
+        };
+        if draft.text.trim().is_empty() {
+            self.machines_tab.prompt = Some(draft);
+            self.say("type the prompt first; esc cancels");
+            return;
+        }
+        let Some(dir) = self.machines_tab.config_dir.clone() else {
+            self.mode = super::Mode::Browse;
+            self.say("no config directory for this run: cannot queue a prompt");
+            return;
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let args = QueueArgs { text: draft.text.clone(), conversation: Some(draft.conversation.clone()), wait: None };
+        let machine = draft.machine.clone();
+        std::thread::spawn(move || {
+            // The receiver is dropped only when the TUI exits, so a failed send has no one to tell.
+            let _ = tx.send(queue::queue(&dir, &machine, &args));
+        });
+        self.machines_tab.queued = Some(rx);
+        self.mode = super::Mode::Browse;
+        self.say(format!("queueing the prompt for {}…", draft.machine));
+    }
+
+    /// Show the queued prompt's answer once its worker has finished. Called between frames.
+    pub fn apply_queued_prompt(&mut self) {
+        let Some(rx) = self.machines_tab.queued.as_ref() else { return };
+        let answer = match rx.try_recv() {
+            Ok(answer) => answer,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err("the queue stopped without an answer".to_string()),
+        };
+        self.machines_tab.queued = None;
+        match answer {
+            Ok(line) => self.say(line),
+            Err(e) => self.fail(e),
+        }
     }
 }

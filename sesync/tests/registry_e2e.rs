@@ -40,6 +40,14 @@ impl sesync::bridge::catalog::Catalog for FixedCatalog {
     fn conversations(&self) -> Result<Vec<Conversation>, String> { Ok(self.0.clone()) }
 }
 
+
+/// An empty mailbox ledger for a source that never applies a prompt.
+fn test_ledger() -> Arc<sesync::bridge::mailbox::Ledger> {
+    let dir = std::env::temp_dir().join(format!("sesync-test-ledger-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    Arc::new(sesync::bridge::mailbox::Ledger::load(&dir).unwrap())
+}
+
 fn conversation(title: &str) -> Conversation {
     Conversation {
         harness: "omp".into(), key: "/work/alpha/session.jsonl".into(), title: title.into(),
@@ -92,6 +100,8 @@ fn a_machine_that_never_accepts_inbound_registers_as_outbound_only() {
         capabilities: vec!["sesync.bridge.v1".into(), "sesync.summary.v1".into()],
         direct_endpoint: String::new(),
         box_pub: device.public_box().to_vec(),
+        kem_pub: vec![],
+        kem_sig: vec![],
         inbound_at: 0,
     }).expect("the machine registers");
     assert_eq!(row.machine, "laptop-b");
@@ -115,10 +125,11 @@ fn a_session_appears_in_the_registry_summary_within_two_seconds() {
         space: "team-a".into(), machine: "laptop-b".into(), name: "Laptop B".into(),
         reach: sesync_protocol::registry::Reach::OutboundOnly,
         reach_source: sesync_protocol::registry::ReachSource::Default, platform: "linux".into(),
-        capabilities: vec![], direct_endpoint: String::new(), box_pub: device.public_box().to_vec(), inbound_at: 0,
+        capabilities: vec![], direct_endpoint: String::new(), box_pub: device.public_box().to_vec(), kem_pub: vec![], kem_sig: vec![], inbound_at: 0,
     }).expect("register");
 
     let source = Arc::new(MachineSource {
+        ledger: test_ledger(),
         catalog: Arc::new(FixedCatalog(vec![conversation("Main agent"), conversation("Second")])),
         herdr: Arc::new(EmptyHerdr),
         machine: "laptop-b".into(),
@@ -135,7 +146,7 @@ fn a_session_appears_in_the_registry_summary_within_two_seconds() {
     let (version, sealed_bytes) = viewer.summary("laptop-b").expect("read").expect("a summary was pushed");
     assert_eq!(version, 1);
     let viewer_device = sesync::device_keys::load_or_create(&config).unwrap();
-    let opened = sealed::open_for_device(&viewer_device, &trust, &Binding {
+    let opened = sealed::open_summary_for_device(&viewer_device, &trust, &Binding {
         space: "team-a".into(), conversation: "machine:laptop-b".into(), min_sequence: 0,
     }, &sealed_bytes).expect("a listed device opens the summary");
     let summary = sesync::bridge::push::parse(&opened.content).expect("the summary parses");
@@ -147,6 +158,7 @@ fn a_session_appears_in_the_registry_summary_within_two_seconds() {
     // Nothing changed: no second push. One title changes: the version moves by exactly one.
     assert_eq!(pusher.push_if_dirty().unwrap(), Pushed::Unchanged);
     let changed = Arc::new(MachineSource {
+        ledger: test_ledger(),
         catalog: Arc::new(FixedCatalog(vec![conversation("Main agent (renamed)"), conversation("Second")])),
         herdr: Arc::new(EmptyHerdr),
         machine: "laptop-b".into(), reach: sesync_protocol::registry::Reach::OutboundOnly,

@@ -21,7 +21,22 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// The configuration version this binary understands. A file with a greater value is refused.
-pub const CONFIG_VERSION: u64 = 1;
+pub const CONFIG_VERSION: u64 = 2;
+
+/// The keys version 2 added, with the version that introduced them. A file that names one while its own
+/// `version` is lower is refused, and the error names the key and the version that knows it.
+const KEYS_SINCE_V2: &[&str] = &[
+    "checkSeconds", "busyCheckSeconds", "fastSeconds", "fastWindowSeconds", "link",
+];
+
+/// The idle check interval's bounds, in seconds (the design's 30 to 60).
+const CHECK_SECONDS: (u64, u64) = (30, 60);
+/// The busy heuristic's bounds, in seconds; 0 turns it off.
+const BUSY_SECONDS: (u64, u64) = (5, 60);
+/// The fast mode's interval bounds, in seconds.
+const FAST_SECONDS: (u64, u64) = (1, 60);
+/// The fast mode's window bounds, in seconds.
+const FAST_WINDOW_SECONDS: (u64, u64) = (1, 600);
 
 /// The idle catalog refresh when a team is configured: a summary push is only as fresh as the list
 /// it builds.
@@ -80,6 +95,23 @@ pub struct MachineSettings {
     /// At most one summary push per this many seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push_seconds: Option<u64>,
+    /// The idle mailbox check interval, in seconds: 30 to 60. Default 60. (Config version 2.)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_seconds: Option<u64>,
+    /// The check interval while an agent here is working or waiting, in seconds; 0 turns the heuristic off.
+    /// Default 10. (Config version 2.)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub busy_check_seconds: Option<u64>,
+    /// The interval for `fastWindowSeconds` after activity, in seconds. Default 3. (Config version 2.)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fast_seconds: Option<u64>,
+    /// How long fast mode lasts after activity, in seconds. Default 60. (Config version 2.)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fast_window_seconds: Option<u64>,
+    /// Keep a socket open permanently, for a two-way machine behind NAT. Default false, and the work machines
+    /// stay outbound-only. Stored now; it takes effect with the socket. (Config version 2.)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<bool>,
 }
 
 /// The team service a machine pushes its summary to (`machine.team` in the file).
@@ -97,6 +129,24 @@ pub struct TeamSettings {
     pub credential: Option<String>,
 }
 
+/// A key a version-2 file may name only when the file's own `version` is 2 or more. Refused with the key's name
+/// and the version that knows it, so an old file with a new key is an error rather than a silent default.
+fn check_key_versions(text: &str, version: u64, file: &Path) -> Result<(), String> {
+    if version >= 2 {
+        return Ok(());
+    }
+    let raw: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("{}: {e}", file.display()))?;
+    let Some(machine) = raw.get("machine").and_then(|m| m.as_object()) else { return Ok(()) };
+    for key in KEYS_SINCE_V2 {
+        if machine.contains_key(*key) {
+            return Err(format!(
+                "{}: machine.{key} needs config version 2 (this file says version {version}); set \"version\": 2 \
+                 once the release notes say this build reads it", file.display()));
+        }
+    }
+    Ok(())
+}
+
 /// The settings file of the bridge whose state lives in `dir`.
 pub fn path(dir: &Path) -> PathBuf {
     dir.join("settings.json")
@@ -110,6 +160,7 @@ pub fn load(dir: &Path) -> Result<Settings, String> {
     let mut settings = match std::fs::read_to_string(&file) {
         Ok(text) => {
             let settings: Settings = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+            check_key_versions(&text, settings.version.unwrap_or(1), &file)?;
             settings
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::default(),
@@ -141,10 +192,17 @@ impl Settings {
             }),
             catalog_refresh_ms: m.catalog_refresh_ms,
             push_seconds: m.push_seconds,
+            check_seconds: m.check_seconds,
+            busy_check_seconds: m.busy_check_seconds,
+            fast_seconds: m.fast_seconds,
+            fast_window_seconds: m.fast_window_seconds,
+            link: m.link,
         });
         if let Some(m) = &machine {
             if m.name.is_none() && m.reach.is_none() && m.direct_endpoint.is_none() && m.team.is_none()
-                && m.catalog_refresh_ms.is_none() && m.push_seconds.is_none()
+                && m.catalog_refresh_ms.is_none() && m.push_seconds.is_none() && m.check_seconds.is_none()
+                && m.busy_check_seconds.is_none() && m.fast_seconds.is_none()
+                && m.fast_window_seconds.is_none() && m.link.is_none()
             {
                 machine = None;
             }
@@ -174,6 +232,21 @@ impl Settings {
         if self.machine.as_ref().is_some_and(|m| m.push_seconds == Some(0)) {
             return Err(format!("{}: machine.pushSeconds is 0; it is a positive number of seconds", file.display()));
         }
+        let Some(m) = &self.machine else { return Ok(()) };
+        let bounds = [
+            ("checkSeconds", m.check_seconds, CHECK_SECONDS),
+            ("fastSeconds", m.fast_seconds, FAST_SECONDS),
+            ("fastWindowSeconds", m.fast_window_seconds, FAST_WINDOW_SECONDS),
+        ];
+        for (key, value, (lo, hi)) in bounds {
+            if let Some(v) = value.filter(|v| *v < lo || *v > hi) {
+                return Err(format!("{}: machine.{key} is {v}; it is {lo} to {hi} seconds", file.display()));
+            }
+        }
+        if let Some(v) = m.busy_check_seconds.filter(|v| *v != 0 && (*v < BUSY_SECONDS.0 || *v > BUSY_SECONDS.1)) {
+            return Err(format!("{}: machine.busyCheckSeconds is {v}; it is 0 (off) or {} to {} seconds",
+                file.display(), BUSY_SECONDS.0, BUSY_SECONDS.1));
+        }
         Ok(())
     }
 
@@ -184,6 +257,21 @@ impl Settings {
     }
 
     fn apply_env_from(&mut self, get: impl Fn(&str) -> Option<String>) -> Result<(), String> {
+        for (name, key, (lo, hi)) in [
+            ("SESYNC_CHECK_SECONDS", "checkSeconds", CHECK_SECONDS),
+            ("SESYNC_FAST_SECONDS", "fastSeconds", FAST_SECONDS),
+        ] {
+            if let Some(v) = get(name).filter(|v| !v.trim().is_empty()) {
+                let seconds: u64 = v.trim().parse().ok().filter(|n| (lo..=hi).contains(n)).ok_or_else(|| format!(
+                    "{name} is {v:?}; it is a whole number of seconds from {lo} to {hi} (machine.{key})"))?;
+                let machine = self.machine.get_or_insert_with(MachineSettings::default);
+                if key == "checkSeconds" {
+                    machine.check_seconds = Some(seconds);
+                } else {
+                    machine.fast_seconds = Some(seconds);
+                }
+            }
+        }
         let set_team = |settings: &mut Settings, key: &str, value: String| {
             let machine = settings.machine.get_or_insert_with(MachineSettings::default);
             let team = machine.team.get_or_insert_with(TeamSettings::default);
@@ -247,6 +335,23 @@ impl Settings {
             CATALOG_REFRESH_NO_TEAM_MS
         };
         Duration::from_millis(self.machine.as_ref().and_then(|m| m.catalog_refresh_ms).unwrap_or(default))
+    }
+
+    /// The mailbox's check timing, from `checkSeconds`, `busyCheckSeconds`, `fastSeconds` and `fastWindowSeconds`.
+    pub fn mailbox_timing(&self) -> crate::bridge::mailbox::Timing {
+        let m = self.machine.as_ref();
+        let busy = m.and_then(|m| m.busy_check_seconds).unwrap_or(10);
+        crate::bridge::mailbox::Timing {
+            check: Duration::from_secs(m.and_then(|m| m.check_seconds).unwrap_or(60)),
+            busy: (busy > 0).then(|| Duration::from_secs(busy)),
+            fast: Duration::from_secs(m.and_then(|m| m.fast_seconds).unwrap_or(3)),
+            fast_window: Duration::from_secs(m.and_then(|m| m.fast_window_seconds).unwrap_or(60)),
+        }
+    }
+
+    /// Whether the permanent link is wanted (default off).
+    pub fn link(&self) -> bool {
+        self.machine.as_ref().and_then(|m| m.link).unwrap_or(false)
     }
 
     /// The shortest gap between two summary pushes.

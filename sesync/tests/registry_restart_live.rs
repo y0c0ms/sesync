@@ -37,6 +37,14 @@ impl Catalog for FixedCatalog {
     fn conversations(&self) -> Result<Vec<Conversation>, String> { Ok(self.0.clone()) }
 }
 
+
+/// An empty mailbox ledger for a source that never applies a prompt.
+fn test_ledger() -> Arc<sesync::bridge::mailbox::Ledger> {
+    let dir = std::env::temp_dir().join(format!("sesync-test-ledger-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    Arc::new(sesync::bridge::mailbox::Ledger::load(&dir).unwrap())
+}
+
 fn conversation(title: &str) -> Conversation {
     Conversation {
         harness: "omp".into(), key: "/work/alpha/session.jsonl".into(), title: title.into(),
@@ -104,6 +112,7 @@ fn pusher(config: &Path, title: &str, registry: &Registry) -> Pusher {
     // Exactly what `bridge serve` does on startup.
     let (version, fingerprint) = sesync::bridge::push::held_state(registry, &device, "personal", "laptop-b");
     let source = Arc::new(MachineSource {
+        ledger: test_ledger(),
         catalog: Arc::new(FixedCatalog(vec![conversation(title)])),
         herdr: Arc::new(EmptyHerdr),
         machine: "laptop-b".into(),
@@ -147,7 +156,7 @@ fn a_summary_push_survives_a_service_restart() {
         space: "personal".into(), machine: "laptop-b".into(), name: "Laptop B".into(),
         reach: sesync_protocol::registry::Reach::OutboundOnly,
         reach_source: sesync_protocol::registry::ReachSource::Default, platform: "linux".into(),
-        capabilities: vec![], direct_endpoint: String::new(), box_pub: device.public_box().to_vec(), inbound_at: 0,
+        capabilities: vec![], direct_endpoint: String::new(), box_pub: device.public_box().to_vec(), kem_pub: vec![], kem_sig: vec![], inbound_at: 0,
     }).expect("register");
 
     let first = pusher(&config, "Main agent", &registry);
