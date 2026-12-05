@@ -448,6 +448,9 @@ fn spawn_team(ctx: &Ctx, dir: &Path, settings: &settings::Settings, tracker: Arc
     };
     let device = crate::device_keys::DeviceFile::read(&team_dir.join("device.key"))
         .map_err(|e| format!("cannot read this machine's device key: {e}"))?;
+    // The mailbox opens envelopes with the device's box key: the key the registry publishes as `box_pub`, which a
+    // viewer seals to (design 6.2 names server.key; Phase 1 publishes the device box key, so that is the one).
+    let box_secret = *device.box_secret();
     let registry = Registry::new(&target).map_err(|e| e.describe())?;
     let machine = settings.machine_name();
     let inbound_at = tracker.inbound_at();
@@ -516,7 +519,7 @@ fn spawn_team(ctx: &Ctx, dir: &Path, settings: &settings::Settings, tracker: Arc
             link: Arc::new(registry.clone()),
             trust: Arc::new(mailbox::CredentialTrust { credential: target.credential.clone() }),
             applier: mailbox::Applier {
-                keys: mailbox_key.machine_keys(keys::load_or_create(&dir.join("server.key"))?.secret),
+                keys: mailbox_key.machine_keys(crypto_box::SecretKey::from_bytes(box_secret)),
                 space: registry.space().to_string(),
                 machine: machine.clone(),
                 ledger: ledger.clone(),

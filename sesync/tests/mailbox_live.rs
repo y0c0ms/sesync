@@ -10,7 +10,7 @@ use sesync::bridge::mailbox::{Applier, CredentialTrust, Checker, Ledger, PaneAct
 use sesync::bridge::push::{Cancel, MachineSource, Pusher, TeamSealer};
 use sesync::bridge::reach::ReachTracker;
 use sesync::bridge::turns::{LockTools, Turns};
-use sesync::bridge::{keys, mailbox_key};
+use sesync::bridge::mailbox_key;
 use sesync::machines::queue::{self, QueueArgs};
 use sesync::machines::registry::{Registry, TeamConfig};
 use sesync::sealed::Trust;
@@ -42,16 +42,22 @@ struct PaneHerdr {
     working: AtomicBool,
 }
 
+impl PaneHerdr {
+    /// The one pane, as herdr reports it: working once a prompt has been typed, idle before.
+    fn pane(&self) -> Value {
+        let status = if self.working.load(Ordering::Relaxed) { "working" } else { "idle" };
+        json!({
+            "pane_id": "pane-1", "terminal_id": "term-1", "tab_id": "tab-1",
+            "focused": true, "agent_status": status,
+        })
+    }
+}
+
 impl Herdr for PaneHerdr {
     fn call(&self, method: &str, params: Value) -> Result<Value, String> {
         match method {
-            "pane.list" => {
-                let status = if self.working.load(Ordering::Relaxed) { "working" } else { "idle" };
-                Ok(json!({"panes": [{
-                    "pane_id": "pane-1", "terminal_id": "term-1", "tab_id": "tab-1",
-                    "focused": true, "agent_status": status,
-                }]}))
-            }
+            "pane.list" => Ok(json!({"panes": [self.pane()]})),
+            "pane.get" => Ok(json!({"pane": self.pane()})),
             "tab.list" => Ok(json!({"tabs": []})),
             "agent.list" => Ok(json!({"agents": []})),
             "pane.process_info" => Ok(json!({"process_info": {"foreground_processes": [
@@ -208,6 +214,7 @@ fn a_queued_prompt_is_typed_once_into_its_pane_and_its_outcome_comes_back_in_the
     // The target registers with its mailbox key, signed by its device key.
     let bridge_b = config_b.join("bridge");
     let device_b = sesync::device_keys::load_or_create(&config_b).unwrap();
+    let device_b_box = *device_b.box_secret();
     let mailbox = mailbox_key::load_or_create(&bridge_b.join(mailbox_key::FILE)).unwrap();
     let registry_b = registry_for(&base, &config_b);
     registry_b.register(&sesync_protocol::registry::RegisterRequest {
@@ -251,7 +258,7 @@ fn a_queued_prompt_is_typed_once_into_its_pane_and_its_outcome_comes_back_in_the
         link: Arc::new(registry_b.clone()),
         trust: Arc::new(CredentialTrust { credential: team_join::credential_path(&config_b, SPACE) }),
         applier: Applier {
-            keys: mailbox.machine_keys(keys::load_or_create(&bridge_b.join("server.key")).unwrap().secret),
+            keys: mailbox.machine_keys(crypto_box::SecretKey::from_bytes(device_b_box)),
             space: SPACE.into(),
             machine: TARGET.into(),
             ledger: ledger.clone(),

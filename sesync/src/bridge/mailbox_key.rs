@@ -3,7 +3,6 @@
 //! never silently replaced: a new key strands every envelope sealed to the old one. Rotation is an
 //! operator's re-register with the new public key (the design's documented path, §6.4).
 
-use super::keys;
 use super::v3seal::{MachineKeys, KEM_KEY_LEN};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -67,11 +66,6 @@ impl MailboxKey {
             kem: DecapsulationKey::<MlKem768>::from_seed(Seed::from(self.seed)),
         }
     }
-}
-
-/// The bridge's X25519 key, for the envelope keys: the same file the phone pins.
-pub fn x25519_key(bridge_dir: &Path) -> Result<SecretKey, String> {
-    Ok(keys::load_or_create(&bridge_dir.join("server.key"))?.secret)
 }
 
 #[cfg(test)]
