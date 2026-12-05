@@ -10,6 +10,7 @@
     ".github/actions/cloud-sql-rollout-lease/**",
     ".anti-slop-plugin/**",
     "src/main/runtime/__fixtures__/*.timing.json",
-    "resources/skills/released-digests.json"
+    "resources/skills/released-digests.json",
+    "docs/design/machine-page-v3.html"
   ]
 }
