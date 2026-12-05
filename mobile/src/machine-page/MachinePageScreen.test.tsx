@@ -14,8 +14,7 @@ const host = vi.hoisted(() => {
   }
   return {
     ...state,
-    openSession: vi.fn(),
-    openHostStackRoute: vi.fn(),
+    push: vi.fn(),
     leaveHostRoute: vi.fn()
   }
 })
@@ -60,7 +59,7 @@ vi.mock('../transport/host-client-hooks', () => ({
   useHostClient: () => ({ client: host.client, clientId: 'client-1', state: host.state }),
   useForceReconnect: () => null
 }))
-vi.mock('expo-router', () => ({ useRouter: () => ({ push: () => {} }) }))
+vi.mock('expo-router', () => ({ useRouter: () => ({ push: host.push }) }))
 vi.mock('../transport/use-open-mobile-host-edit', () => ({ useOpenMobileHostEdit: () => () => {} }))
 vi.mock('../transport/host-descriptor-store', () => ({
   useHostDescriptor: () => ({ machineName: 'yocomsMain' })
@@ -68,12 +67,6 @@ vi.mock('../transport/host-descriptor-store', () => ({
 vi.mock('../hooks/use-now', () => ({ useNow: () => NOW }))
 vi.mock('../navigation/route-handoff', () => ({ useRouteHandoff: () => ({}) }))
 vi.mock('../host-route-exit', () => ({ leaveHostRoute: host.leaveHostRoute }))
-vi.mock('../navigation/use-open-host-stack-route', () => ({
-  useOpenHostStackRoute: () => host.openHostStackRoute
-}))
-vi.mock('../session/use-open-mobile-session', () => ({
-  useOpenMobileSession: () => host.openSession
-}))
 
 import { MachinePageScreen } from './MachinePageScreen'
 import { findByLabel, textOf, trackRenderers } from './machine-page-test-tree'
@@ -144,6 +137,16 @@ const TERMINALS = {
   truncated: false
 }
 
+const LEAF_A = '6f1c2a3e-1b2c-4d5e-8f90-123456789abc'
+const LEAF_S = '0b9d4c7a-2e3f-4a6b-9c1d-7e8f9a0b1c2d'
+// The host's tab rows: the terminal `term_a` lives in tab-a, the leaf the session screen selects.
+const SESSION_TABS = {
+  tabs: [
+    { type: 'terminal', id: 'tab-a', leafId: LEAF_A, terminal: 'term_a', isActive: false },
+    { type: 'terminal', id: 'tab-s', leafId: LEAF_S, terminal: 'term_s', isActive: true }
+  ]
+}
+
 const REPOS = {
   repos: [
     { id: 'repo-skills', displayName: 'SkillsOutlie', path: '/w/SkillsOutlie' },
@@ -157,6 +160,7 @@ function respond(result: unknown): RpcResponse {
 
 // A pane the host opened shows up in the catalog as an agent that has settled into waiting.
 let paneOpened = false
+let sessionTabs: typeof SESSION_TABS = SESSION_TABS
 const OPENED_PANE_ROW = {
   worktreeId: 'wt-new',
   repoId: 'repo-skills',
@@ -187,6 +191,10 @@ function answer(method: string): RpcResponse {
       })
     case 'repo.list':
       return respond(REPOS)
+    case 'session.tabs.list':
+      return respond(sessionTabs)
+    case 'session.tabs.activate':
+      return respond({})
     case 'session.tabs.createTerminal':
       paneOpened = true
       return respond({
@@ -213,17 +221,22 @@ async function pressAsync(renderer: ReactTestRenderer, label: string): Promise<v
   await flush()
 }
 
+// The machine page pushes the session route itself; these are the pushed hrefs for the session screen.
+function sessionPushes(): unknown[] {
+  return host.push.mock.calls.map((call) => call[0])
+}
+
 function requestsFor(method: string) {
   return sendRequest.mock.calls.filter((call) => call[0] === method)
 }
 
 beforeEach(() => {
   paneOpened = false
+  sessionTabs = SESSION_TABS
   sendRequest = vi.fn<SendRequest>(async (method) => answer(method))
   host.client = stubRpcClient({ sendRequest })
-  host.openSession.mockReset()
+  host.push.mockReset()
   host.state = 'connected'
-  host.openHostStackRoute.mockReset()
   host.leaveHostRoute.mockReset()
 })
 
@@ -255,22 +268,41 @@ describe('machine page with a host', () => {
     expect(text).not.toContain('Lesson')
   })
 
-  it('opens a live agent in its pane', async () => {
+  it('selects the live pane tab on the host, then opens its session by that pane key', async () => {
     const renderer = await mountPage()
     await pressAsync(renderer, 'Open Git tab')
-    expect(host.openSession).toHaveBeenCalledWith({
-      hostId: HOST_ID,
-      worktreeId: 'wt-live',
-      paneKey: 'term_a:term_a'
+    expect(requestsFor('session.tabs.activate')).toEqual([
+      [
+        'session.tabs.activate',
+        expect.objectContaining({
+          worktree: 'id:wt-live',
+          tabId: 'tab-a',
+          leafId: LEAF_A,
+          intent: 'user'
+        })
+      ]
+    ])
+    expect(host.push).toHaveBeenCalledWith({
+      pathname: '/h/[hostId]/session/[worktreeId]',
+      params: { hostId: HOST_ID, worktreeId: 'wt-live', paneKey: `tab-a:${LEAF_A}` }
     })
+  })
+
+  it('shows that a live pane has closed instead of opening its session', async () => {
+    sessionTabs = { tabs: [] }
+    const renderer = await mountPage()
+    await pressAsync(renderer, 'Open Git tab')
+    expect(textOf(renderer)).toContain('That pane has closed.')
+    expect(host.push).not.toHaveBeenCalled()
+    expect(requestsFor('session.tabs.activate')).toHaveLength(0)
   })
 
   it('reads a not-running session without resuming it', async () => {
     const renderer = await mountPage()
     await pressAsync(renderer, 'Night run, SkillsOutlie')
     await pressAsync(renderer, 'Read it (no resume)')
-    expect(host.openHostStackRoute).toHaveBeenCalledWith(HOST_ID, {
-      name: '[hostId]/agent-history/[worktreeId]',
+    expect(host.push).toHaveBeenCalledWith({
+      pathname: '/h/[hostId]/agent-history/[worktreeId]',
       params: { hostId: HOST_ID, worktreeId: 'wt-old' }
     })
     expect(requestsFor('session.tabs.createTerminal')).toHaveLength(0)
@@ -290,6 +322,12 @@ describe('machine page with a host', () => {
         expect.objectContaining({ worktree: 'id:wt-claude', agent: 'claude' })
       ]
     ])
+    expect(sessionPushes()).toEqual([
+      {
+        pathname: '/h/[hostId]/session/[worktreeId]',
+        params: { hostId: HOST_ID, worktreeId: 'wt-claude' }
+      }
+    ])
   })
 
   it('resumes a spidair session with its own agent kind in its folder', async () => {
@@ -301,6 +339,12 @@ describe('machine page with a host', () => {
         'session.tabs.createTerminal',
         expect.objectContaining({ worktree: 'id:wt-old', agent: 'spidair' })
       ]
+    ])
+    expect(sessionPushes()).toEqual([
+      {
+        pathname: '/h/[hostId]/session/[worktreeId]',
+        params: { hostId: HOST_ID, worktreeId: 'wt-old' }
+      }
     ])
   })
 
@@ -318,8 +362,14 @@ describe('machine page with a host', () => {
     expect(requestsFor('session.tabs.createTerminal')).toEqual([
       [
         'session.tabs.createTerminal',
-        expect.objectContaining({ worktree: 'id:repo-cl', agent: 'opencode' })
+        expect.objectContaining({ worktree: 'id:repo-cl::/w/CodeTeacher', agent: 'opencode' })
       ]
+    ])
+    expect(sessionPushes()).toEqual([
+      {
+        pathname: '/h/[hostId]/session/[worktreeId]',
+        params: { hostId: HOST_ID, worktreeId: 'repo-cl::/w/CodeTeacher' }
+      }
     ])
   })
 

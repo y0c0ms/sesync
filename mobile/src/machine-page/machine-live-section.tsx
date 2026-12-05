@@ -16,12 +16,14 @@ export function MachineLiveSection({
   status,
   panes,
   errorMessage,
+  paneError,
   onOpenPane,
   onRetry
 }: {
   status: LiveSectionStatus
   panes: LivePanes | null
   errorMessage: string | null
+  paneError: string | null
   onOpenPane: (target: LivePaneTarget) => void
   onRetry: () => void
 }) {
@@ -59,6 +61,7 @@ export function MachineLiveSection({
       {panes === null && status === 'offline' ? (
         <Text style={styles.notice}>Offline. Live panes appear when the machine reconnects.</Text>
       ) : null}
+      {paneError ? <Text style={styles.errorText}>{paneError}</Text> : null}
       {panes?.agents.map((pane) => (
         <AgentRow key={pane.handle} pane={pane} onOpen={onOpenPane} />
       ))}

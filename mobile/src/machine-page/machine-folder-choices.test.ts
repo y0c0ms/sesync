@@ -35,6 +35,17 @@ describe('folderChoices', () => {
   })
 })
 
+describe('folderChoices worktree ids', () => {
+  it('names a project by its main worktree id, the selector the host starts agents in', () => {
+    const choices = folderChoices(repos, [row('repo-gamma', '/home/u/src/gamma', 900)])
+    expect(choices.map((choice) => [choice.label, choice.worktreeId])).toEqual([
+      ['gamma', 'repo-gamma::c'],
+      ['alpha', 'repo-alpha::/home/u/projects/alpha'],
+      ['beta', 'repo-beta::/home/u/projects/beta']
+    ])
+  })
+})
+
 describe('filterFolderChoices', () => {
   it('matches the label or the path, case-insensitively', () => {
     const choices = folderChoices(repos, [])

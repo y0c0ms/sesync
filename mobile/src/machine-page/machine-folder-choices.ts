@@ -1,8 +1,11 @@
+import { getRepoMainWorktreeId } from '../../../src/shared/worktree/id'
 import { folderLabel } from './machine-folder-label'
 import type { MachineCatalogRow, MachineRepoRow } from './machine-page-reply-schema'
 
 export type FolderChoice = {
   repoId: string
+  /** The worktree id the host starts agents in; a bare repo id is refused as a selector. */
+  worktreeId: string
   path: string
   label: string
   /** Epoch milliseconds of the newest conversation in the folder; 0 for a project with none. */
@@ -18,6 +21,7 @@ export function folderChoices(
   for (const repo of repos) {
     byRepo.set(repo.id, {
       repoId: repo.id,
+      worktreeId: getRepoMainWorktreeId(repo),
       path: repo.path,
       label: repo.displayName || folderLabel(repo.path),
       lastActivityAt: 0
@@ -35,6 +39,7 @@ export function folderChoices(
     }
     byRepo.set(row.repoId, {
       repoId: row.repoId,
+      worktreeId: row.worktreeId,
       path: row.path,
       label: folderLabel(row.path),
       lastActivityAt: activity

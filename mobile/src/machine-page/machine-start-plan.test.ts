@@ -1,33 +1,42 @@
 import { describe, expect, it } from 'vitest'
 import { planStartAgent } from './machine-start-plan'
 
-const FOLDER = { repoId: 'repo-1', path: '/home/u/projects/alpha' }
+const FOLDER = { worktreeId: 'repo-1::/home/u/projects/alpha', path: '/home/u/projects/alpha' }
 
 describe('planStartAgent', () => {
   it('starts a host agent kind in the folder with no typed lines', () => {
     expect(planStartAgent({ harness: 'opencode', folder: FOLDER, prompt: '' })).toEqual({
       ok: true,
-      plan: { worktreeId: 'repo-1', agent: 'opencode', startupLines: [], promptLine: null }
+      plan: {
+        worktreeId: 'repo-1::/home/u/projects/alpha',
+        agent: 'opencode',
+        startupLines: [],
+        promptLine: null
+      }
     })
   })
 
   it('types spidair into a plain shell first, then holds the prompt for it to be ready', () => {
     expect(planStartAgent({ harness: 'spidair', folder: FOLDER, prompt: 'build it' })).toEqual({
       ok: true,
-      plan: { worktreeId: 'repo-1', startupLines: ['spidair'], promptLine: 'build it' }
+      plan: {
+        worktreeId: 'repo-1::/home/u/projects/alpha',
+        startupLines: ['spidair'],
+        promptLine: 'build it'
+      }
     })
   })
 
   it('opens a shell with nothing typed for the shell harness', () => {
     expect(planStartAgent({ harness: 'shell', folder: FOLDER, prompt: '' })).toEqual({
       ok: true,
-      plan: { worktreeId: 'repo-1', startupLines: [], promptLine: null }
+      plan: { worktreeId: 'repo-1::/home/u/projects/alpha', startupLines: [], promptLine: null }
     })
   })
 
   it('refuses a folder with no repo id', () => {
     expect(
-      planStartAgent({ harness: 'omp', folder: { ...FOLDER, repoId: '  ' }, prompt: '' })
+      planStartAgent({ harness: 'omp', folder: { ...FOLDER, worktreeId: '  ' }, prompt: '' })
     ).toEqual({ ok: false, error: 'Choose a folder on this machine.' })
   })
 

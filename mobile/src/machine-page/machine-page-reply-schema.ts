@@ -38,6 +38,20 @@ const machineCatalogRowSchema = z.looseObject({
   agents: salvagingArray(machineAgentRowSchema).catch([])
 })
 
+// Only terminal tabs name a pane; a tab with no leaf cannot be selected by pane key.
+const machineSessionTabSchema = z.looseObject({
+  type: z.string(),
+  id: z.string().min(1),
+  parentTabId: z.string().optional().catch(undefined),
+  leafId: z.string().optional().catch(undefined),
+  terminal: z.string().nullable().catch(null),
+  isActive: z.boolean().catch(false)
+})
+
+export const machineSessionTabsSchema = z.looseObject({
+  tabs: salvagingArray(machineSessionTabSchema)
+})
+
 const machineRepoRowSchema = z.looseObject({
   id: z.string().min(1),
   displayName: z.string(),
@@ -56,3 +70,4 @@ export type MachineCatalogRow = z.output<typeof machineCatalogRowSchema>
 export type MachineAgentRow = z.output<typeof machineAgentRowSchema>
 export type MachineTerminalRow = z.output<typeof machineTerminalRowSchema>
 export type MachineRepoRow = z.output<typeof machineRepoRowSchema>
+export type MachineSessionTabRow = z.output<typeof machineSessionTabSchema>

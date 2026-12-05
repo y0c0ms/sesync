@@ -1,7 +1,11 @@
 import type { AgentDotState } from '../worktree/agent-row-display'
 import { agentDotState } from '../worktree/agent-row-display'
 import { folderLabel } from './machine-folder-label'
-import type { MachineCatalogRow, MachineTerminalRow } from './machine-page-reply-schema'
+import type {
+  MachineCatalogRow,
+  MachineSessionTabRow,
+  MachineTerminalRow
+} from './machine-page-reply-schema'
 
 export type LivePaneState = 'working' | 'waiting' | 'idle'
 
@@ -61,11 +65,34 @@ export function paneDotStates(
   }
   return states
 }
-// A pane without an agent identity is a plain shell; those fold into one row on the page.
-// The session screen selects a tab by `${tabId}:${leafId}`; the host's session tab for a pane has id and leaf both equal to its terminal handle.
-export function sessionPaneKey(handle: string): string {
-  return `${handle}:${handle}`
+
+export type LivePaneTab = {
+  /** The tab row the host selects to show the pane. */
+  tabId: string
+  leafId: string
+  /** The session route's `paneKey`, `${tabId}:${leafId}` with the parent tab id when there is one. */
+  paneKey: string
 }
+
+// Null when no terminal tab holds the pane; the session screen then has nothing to show for it.
+export function livePaneTab(
+  tabs: readonly MachineSessionTabRow[],
+  handle: string
+): LivePaneTab | null {
+  for (const tab of tabs) {
+    if (tab.type !== 'terminal' || tab.terminal !== handle || tab.leafId === undefined) {
+      continue
+    }
+    return {
+      tabId: tab.id,
+      leafId: tab.leafId,
+      paneKey: `${tab.parentTabId ?? tab.id}:${tab.leafId}`
+    }
+  }
+  return null
+}
+
+// A pane without an agent identity is a plain shell; those fold into one row on the page.
 
 export function buildLivePanes(
   terminals: readonly MachineTerminalRow[],

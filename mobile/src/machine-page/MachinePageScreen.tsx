@@ -2,10 +2,9 @@ import { useCallback, useState } from 'react'
 import { FlatList, Pressable, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { useOpenHostStackRoute } from '../navigation/use-open-host-stack-route'
 import { useRouteHandoff } from '../navigation/route-handoff'
 import { leaveHostRoute } from '../host-route-exit'
-import { useOpenMobileSession } from '../session/use-open-mobile-session'
+import { mobileSessionRouteTarget } from '../session/mobile-session-route'
 import { useForceReconnect, useHostClient } from '../transport/host-client-hooks'
 import { useOpenMobileHostEdit } from '../transport/use-open-mobile-host-edit'
 import { AuthFailedBanner } from '../components/AuthFailedBanner'
@@ -15,13 +14,14 @@ import { MachineHeader } from './machine-header'
 import { MachineHistoryFilters, MachineHistoryListItem } from './machine-history-section'
 import { MachineLiveSection, type LivePaneTarget } from './machine-live-section'
 import { machineStatusLine } from './machine-status-line'
-import { sessionPaneKey } from './machine-live-panes'
 import type { HistorySession } from './machine-history'
 import { machinePageStyles as styles } from './machine-page-styles'
 import type { StartAgentInput } from './machine-start-plan'
 import { MachineSessionSheet } from './machine-session-sheet'
 import { MachineStartSheet } from './machine-start-sheet'
 import { useHerdrPanes } from './use-herdr-panes'
+import { useOpenLivePane } from './use-open-live-pane'
+import { useOpenMachineRoute } from './use-open-machine-route'
 import { useResumeSession } from './use-resume-session'
 import { useSesyncHistory, type SesyncHistoryState } from './use-sesync-history'
 import { useStartAgent } from './use-start-agent'
@@ -33,11 +33,11 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
   const now = useNow(60_000)
   const { state: connState } = useHostClient(hostId)
   const machineName = useHostDescriptor(hostId)?.machineName ?? hostId
-  const openSession = useOpenMobileSession()
+  const openMachineRoute = useOpenMachineRoute()
+  const openLivePane = useOpenLivePane(hostId)
   const openHostEdit = useOpenMobileHostEdit()
   const forceReconnect = useForceReconnect()
   const expoRouter = useRouter()
-  const openHostStackRoute = useOpenHostStackRoute()
   const live = useHerdrPanes(hostId)
   const [harness, setHarness] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -49,6 +49,7 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
   const [startError, setStartError] = useState<string | null>(null)
   const [sessionSheet, setSessionSheet] = useState<HistorySession | null>(null)
   const [sessionError, setSessionError] = useState<string | null>(null)
+  const [paneError, setPaneError] = useState<string | null>(null)
 
   const statusLine = machineStatusLine({
     connState,
@@ -59,13 +60,14 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
 
   const openPane = useCallback(
     (target: LivePaneTarget) => {
-      openSession({
-        hostId,
-        worktreeId: target.worktreeId,
-        paneKey: sessionPaneKey(target.handle)
+      setPaneError(null)
+      void openLivePane(target).then((result) => {
+        if (!result.ok) {
+          setPaneError(result.error)
+        }
       })
     },
-    [hostId, openSession]
+    [openLivePane]
   )
 
   const refreshAll = useCallback(() => {
@@ -80,11 +82,12 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
       if (result.ok) {
         setStartOpen(false)
         refreshAll()
+        openMachineRoute(mobileSessionRouteTarget({ hostId, worktreeId: input.folder.worktreeId }))
       } else {
         setStartError(result.error)
       }
     },
-    [refreshAll, start]
+    [hostId, openMachineRoute, refreshAll, start]
   )
 
   const resumeSession = useCallback(
@@ -94,22 +97,23 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
       if (result.ok) {
         setSessionSheet(null)
         refreshAll()
+        openMachineRoute(mobileSessionRouteTarget({ hostId, worktreeId: session.worktreeId }))
       } else {
         setSessionError(result.error)
       }
     },
-    [refreshAll, resume]
+    [hostId, openMachineRoute, refreshAll, resume]
   )
 
   const readSession = useCallback(
     (session: HistorySession) => {
       setSessionSheet(null)
-      openHostStackRoute(hostId, {
+      openMachineRoute({
         name: '[hostId]/agent-history/[worktreeId]',
         params: { hostId, worktreeId: session.worktreeId }
       })
     },
-    [hostId, openHostStackRoute]
+    [hostId, openMachineRoute]
   )
 
   return (
@@ -147,6 +151,7 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
               status={live.status}
               panes={live.panes}
               errorMessage={live.errorMessage}
+              paneError={paneError}
               onOpenPane={openPane}
               onRetry={live.refresh}
             />

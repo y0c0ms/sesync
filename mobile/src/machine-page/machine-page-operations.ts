@@ -4,6 +4,7 @@ import { rpcResultVariant } from '../transport/rpc-operation-result-reader'
 import {
   machineCatalogSchema,
   machineRepoListSchema,
+  machineSessionTabsSchema,
   machineTerminalListSchema
 } from './machine-page-reply-schema'
 
@@ -35,6 +36,16 @@ export const machineRepoListRead = bindDeferredRpcOperation(
     acceptance: 'require-result-or-throw-message',
     barrier: 'after-caller-barrier',
     read: rpcResultVariant('machine-repo-list', machineRepoListSchema)
+  })
+)
+
+export const machineSessionTabsRead = bindDeferredRpcOperation(
+  defineRpcOperation({
+    name: 'machine.session-tabs',
+    method: 'session.tabs.list',
+    acceptance: 'require-result-or-throw-message',
+    barrier: 'after-caller-barrier',
+    read: rpcResultVariant('machine-session-tabs', machineSessionTabsSchema)
   })
 )
 

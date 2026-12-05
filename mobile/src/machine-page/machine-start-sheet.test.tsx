@@ -28,12 +28,14 @@ afterEach(() => tree.unmount())
 
 const ALPHA: FolderChoice = {
   repoId: 'repo-alpha',
+  worktreeId: 'repo-alpha::/home/u/projects/alpha',
   path: '/home/u/projects/alpha',
   label: 'alpha',
   lastActivityAt: 1
 }
 const BETA: FolderChoice = {
   repoId: 'repo-beta',
+  worktreeId: 'repo-beta::/home/u/projects/beta',
   path: '/home/u/projects/beta',
   label: 'beta',
   lastActivityAt: 0
@@ -59,7 +61,7 @@ describe('MachineStartSheet', () => {
     act(() => findByLabel(renderer, 'Start OpenCode in alpha').props.onPress())
     expect(onStart).toHaveBeenCalledWith({
       harness: 'opencode',
-      folder: { repoId: 'repo-alpha', path: '/home/u/projects/alpha' },
+      folder: { worktreeId: 'repo-alpha::/home/u/projects/alpha', path: '/home/u/projects/alpha' },
       prompt: ''
     })
   })

@@ -52,6 +52,7 @@ describe('MachineLiveSection', () => {
       status: 'ready',
       panes,
       errorMessage: null,
+      paneError: null,
       onOpenPane: () => {},
       onRetry: () => {}
     })
@@ -68,6 +69,7 @@ describe('MachineLiveSection', () => {
       status: 'ready',
       panes,
       errorMessage: null,
+      paneError: null,
       onOpenPane: () => {},
       onRetry: () => {}
     })
@@ -82,6 +84,7 @@ describe('MachineLiveSection', () => {
       status: 'ready',
       panes,
       errorMessage: null,
+      paneError: null,
       onOpenPane,
       onRetry: () => {}
     })
@@ -94,6 +97,7 @@ describe('MachineLiveSection', () => {
       status: 'ready',
       panes: buildLivePanes([terminal('only-agent', { agentIdentity: 'pi' })], new Map()),
       errorMessage: null,
+      paneError: null,
       onOpenPane: () => {},
       onRetry: () => {}
     })
@@ -105,6 +109,7 @@ describe('MachineLiveSection', () => {
       status: 'loading',
       panes: null,
       errorMessage: null,
+      paneError: null,
       onOpenPane: () => {},
       onRetry: () => {}
     })
@@ -116,6 +121,7 @@ describe('MachineLiveSection', () => {
       status: 'offline',
       panes: null,
       errorMessage: null,
+      paneError: null,
       onOpenPane: () => {},
       onRetry: () => {}
     })
@@ -128,6 +134,7 @@ describe('MachineLiveSection', () => {
       status: 'error',
       panes: null,
       errorMessage: 'herdr is not running',
+      paneError: null,
       onOpenPane: () => {},
       onRetry
     })
@@ -141,6 +148,7 @@ describe('MachineLiveSection', () => {
       status: 'ready',
       panes: buildLivePanes([], new Map()),
       errorMessage: null,
+      paneError: null,
       onOpenPane: () => {},
       onRetry: () => {}
     })

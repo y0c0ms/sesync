@@ -99,7 +99,7 @@ export function MachineStartSheet({
           if (selected) {
             onStart({
               harness,
-              folder: { repoId: selected.repoId, path: selected.path },
+              folder: { worktreeId: selected.worktreeId, path: selected.path },
               prompt
             })
           }

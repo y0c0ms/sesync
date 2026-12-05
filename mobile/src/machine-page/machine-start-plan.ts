@@ -4,7 +4,7 @@ import type { TuiAgent } from '../../../src/shared/tui-agent'
 export const START_HARNESSES = ['spidair', 'opencode', 'omp', 'claude', 'pi', 'shell'] as const
 export type StartHarness = (typeof START_HARNESSES)[number]
 
-export type StartFolder = { repoId: string; path: string }
+export type StartFolder = { worktreeId: string; path: string }
 
 export type StartAgentInput = {
   harness: StartHarness
@@ -13,7 +13,7 @@ export type StartAgentInput = {
 }
 
 export type StartAgentPlan = {
-  /** The folder's repo id; the host resolves it to the project directory. */
+  /** The folder's worktree id, as the host names it. */
   worktreeId: string
   /** The host agent kind to start; absent for a shell, which takes typed lines instead. */
   agent?: TuiAgent
@@ -37,8 +37,8 @@ const SPIDAIR_COMMAND = 'spidair'
 
 // A folder is a project the host lists; the path must be absolute so the host never resolves it against its own cwd.
 export function planStartAgent(input: StartAgentInput): StartAgentPlanResult {
-  const repoId = input.folder.repoId.trim()
-  if (repoId === '') {
+  const worktreeId = input.folder.worktreeId.trim()
+  if (worktreeId === '') {
     return { ok: false, error: 'Choose a folder on this machine.' }
   }
   if (!/^(\/|[A-Za-z]:[\\/])/.test(input.folder.path)) {
@@ -59,7 +59,7 @@ export function planStartAgent(input: StartAgentInput): StartAgentPlanResult {
   return {
     ok: true,
     plan: {
-      worktreeId: repoId,
+      worktreeId,
       ...(agent === undefined ? {} : { agent }),
       startupLines,
       promptLine: prompt === '' ? null : prompt

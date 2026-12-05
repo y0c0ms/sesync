@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { AGENT_STATUS_STALE_AFTER_MS } from '../../../src/shared/agent-status-freshness'
-import { buildLivePanes, livePaneState, paneDotStates } from './machine-live-panes'
+import { buildLivePanes, livePaneState, livePaneTab, paneDotStates } from './machine-live-panes'
 import type {
   MachineAgentRow,
   MachineCatalogRow,
@@ -84,6 +84,37 @@ describe('buildLivePanes', () => {
     ).agents
     expect(pane?.state).toBe('idle')
     expect(pane?.folder).toBe('alpha')
+  })
+})
+
+describe('livePaneTab', () => {
+  const LEAF = '6f1c2a3e-1b2c-4d5e-8f90-123456789abc'
+
+  it('names the terminal tab and leaf that hold the pane, keyed by the parent tab', () => {
+    expect(
+      livePaneTab(
+        [
+          {
+            type: 'terminal',
+            id: 'tab-2',
+            parentTabId: 'tab-1',
+            leafId: LEAF,
+            terminal: 'term_a',
+            isActive: false
+          }
+        ],
+        'term_a'
+      )
+    ).toEqual({ tabId: 'tab-2', leafId: LEAF, paneKey: `tab-1:${LEAF}` })
+  })
+
+  it('is null when no terminal tab holds the pane', () => {
+    expect(
+      livePaneTab(
+        [{ type: 'terminal', id: 'tab-1', leafId: LEAF, terminal: 'term_b', isActive: true }],
+        'term_a'
+      )
+    ).toBeNull()
   })
 })
 
