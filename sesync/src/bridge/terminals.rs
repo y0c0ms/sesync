@@ -6,6 +6,7 @@
 //! pane lists.
 
 use super::approvals;
+use super::catalog;
 use super::catalog::Conversation;
 use super::herdr::{self, Herdr, Pane};
 use crate::herdr_open;
@@ -293,35 +294,146 @@ fn runs_directly(r: &Running, conv: &Conversation, worktree: &str) -> bool {
             herdr_open::argv_carries(&r.argvs, ident) || r.reported.as_deref().is_some_and(|s| herdr::same_session(s, ident))
         })
 }
+/// What a worktree, its tabs and its terminal rows name: the conversation a pane runs, or, for a pane no conversation
+/// claims, the worktree it is shown under (`pane_worktree_id`). A pane-only worktree has no session: its harness is the
+/// pane's agent, or `terminal` for a shell.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    pub worktree_id: String,
+    /// The project directory: the conversation's, or the folder of a pane-only worktree. Empty when none is known.
+    pub dir: String,
+    /// The conversation's harness, or the pane's agent (or `terminal`).
+    pub harness: String,
+    /// The conversation's title, or the folder's name for a pane-only worktree.
+    pub title: String,
+    /// The journal session id `nativeChat.readSession` reads by. None for a pane-only worktree.
+    pub session_id: Option<String>,
+    /// Seconds since the epoch; 0 when unknown.
+    pub updated: f64,
+}
+
+/// The place of a conversation.
+pub fn place_of_conversation(conv: &Conversation) -> Place {
+    Place {
+        worktree_id: conv.worktree_id(),
+        dir: conv.dir.clone(),
+        harness: conv.harness.clone(),
+        title: conv.title.clone(),
+        session_id: Some(super::transcript::session_id(conv)),
+        updated: conv.updated,
+    }
+}
+
+/// The worktree id a pane no conversation claims is shown under: the project id it was opened for (`owner`), else the
+/// project id of its foreground directory, else a pane id of its own. A folder's tab and a folder's shells share one
+/// worktree, and the id is the one `session.tabs.createTerminal` was asked with.
+pub fn pane_worktree_id(r: &Running) -> String {
+    if let Some(owner) = &r.owner {
+        return owner.clone();
+    }
+    match r.pane.foreground_cwd.as_deref() {
+        Some(dir) => catalog::repo_id(dir),
+        None => catalog::pane_id(&r.pane.terminal_id),
+    }
+}
+
+/// The place of the panes of one pane-only worktree (`pane_worktree_id` names it). Its folder is the first pane's
+/// foreground directory.
+pub fn place_of_pane(worktree_id: &str, panes: &[&Running]) -> Place {
+    let dir = panes.iter().find_map(|r| r.pane.foreground_cwd.clone()).unwrap_or_default();
+    let title = if dir.is_empty() { "pane".to_string() } else { catalog::project_name(&dir) };
+    Place {
+        worktree_id: worktree_id.to_string(),
+        dir,
+        harness: "terminal".into(),
+        title,
+        session_id: None,
+        updated: now_ms() / 1000.0,
+    }
+}
+
+/// The place a single pane is listed under: its conversation's, or its pane-only worktree's.
+pub fn place_of(r: &Running, conversations: &[Conversation]) -> Place {
+    match conversation_of(r, conversations) {
+        Some(conv) => place_of_conversation(conv),
+        None => place_of_pane(&pane_worktree_id(r), &[r]),
+    }
+}
+
+/// The pane-only worktrees: the panes no conversation claims, grouped by `pane_worktree_id`, in herdr's order.
+pub fn pane_worktrees<'a>(panes: &'a [Running], conversations: &[Conversation]) -> Vec<(Place, Vec<&'a Running>)> {
+    let mut groups: Vec<(String, Vec<&'a Running>)> = Vec::new();
+    for r in panes.iter().filter(|r| conversation_of(r, conversations).is_none()) {
+        let id = pane_worktree_id(r);
+        match groups.iter_mut().find(|(known, _)| *known == id) {
+            Some((_, mine)) => mine.push(r),
+            None => groups.push((id, vec![r])),
+        }
+    }
+    groups.into_iter().map(|(id, mine)| (place_of_pane(&id, &mine), mine)).collect()
+}
+
+/// The worktree a request names and its panes: a conversation's, or a pane-only worktree's. None when neither is listed.
+pub fn worktree_view(conversations: &[Conversation], panes: &[Running], worktree: &str) -> Option<(Place, Vec<Running>)> {
+    if let Some(conv) = conversations.iter().find(|c| c.worktree_id() == worktree) {
+        let mine = panes_of(panes, conv).into_iter().cloned().collect();
+        return Some((place_of_conversation(conv), mine));
+    }
+    pane_worktrees(panes, conversations)
+        .into_iter()
+        .find(|(place, _)| place.worktree_id == worktree)
+        .map(|(place, mine)| (place, mine.into_iter().cloned().collect()))
+}
 
 /// The label a terminal shows: the harness and the conversation's title, as "open in herdr" names a tab.
 pub fn label(conv: &Conversation) -> String {
     herdr_open::tab_label(&conv.harness, &conv.title, "")
 }
 
-/// One `session.tabs` entry for a pane running the conversation. Only terminal tabs: sesync has no
-/// other tab kinds to show.
-pub fn tab(r: &Running, conv: &Conversation) -> Value {
+/// The label of a place's tab: the harness and the title.
+fn place_label(place: &Place) -> String {
+    herdr_open::tab_label(&place.harness, &place.title, "")
+}
+
+/// A pane's tab title. A conversation's pane shows the conversation's label; a pane-only pane shows its own terminal
+/// title, when herdr has one.
+fn tab_title(r: &Running, place: &Place) -> String {
+    match (&place.session_id, &r.pane.title) {
+        (None, Some(title)) => title.clone(),
+        _ => place_label(place),
+    }
+}
+
+/// The agent a pane runs, as the phone names it: the conversation's harness, or for a pane-only worktree the agent
+/// herdr detected (`terminal` for a shell).
+fn agent_type(r: &Running, place: &Place) -> String {
+    match &place.session_id {
+        Some(_) => place.harness.clone(),
+        None => r.pane.agent.clone().unwrap_or_else(|| place.harness.clone()),
+    }
+}
+
+/// One `session.tabs` entry for a pane of a worktree. Only terminal tabs: sesync has no other tab kinds to show.
+pub fn tab(r: &Running, place: &Place) -> Value {
     json!({
         "type": "terminal",
         "id": r.pane.terminal_id,
-        "title": label(conv),
+        "title": tab_title(r, place),
         "isActive": r.pane.focused,
         "terminal": r.pane.terminal_id,
         "status": "ready",
         "leafId": r.pane.terminal_id,
-        "agentStatus": agent_status(r, conv),
+        "agentStatus": agent_status(r, place),
     })
 }
 
 /// The `agentStatus` of a tab row (src/shared/agent-status-types.ts). `state` is herdr's status in the
 /// app's four states, idle and unknown both `waiting`. A card opens when the state is `blocked` or
 /// `waiting` and `interactivePrompt` is set. `providerSession.id` is the conversation's journal session
-/// id, the one `nativeChat.readSession` reads by, not the herdr pane id.
-pub fn agent_status(r: &Running, conv: &Conversation) -> Value {
+/// id, the one `nativeChat.readSession` reads by, not the herdr pane id; null for a pane-only worktree.
+pub fn agent_status(r: &Running, place: &Place) -> Value {
     let state = agent_state(&r.pane.agent_status);
     let since = state_since(&r.pane.terminal_id, state);
-    let session_id = super::transcript::session_id(conv);
     let mut status = json!({
         "state": state,
         "prompt": "",
@@ -329,10 +441,11 @@ pub fn agent_status(r: &Running, conv: &Conversation) -> Value {
         "stateStartedAt": since,
         "paneKey": format!("{}:{}", r.pane.tab_id, r.pane.terminal_id),
         "terminalHandle": r.pane.terminal_id,
-        "agentType": conv.harness,
+        "agentType": agent_type(r, place),
         "stateHistory": [],
-        "providerSession": { "key": "session_id", "id": session_id },
+        "providerSession": { "key": "session_id", "id": place.session_id },
     });
+
     if let Some(prompt) = &r.prompt {
         status["interactivePrompt"] = json!(prompt);
     }
@@ -356,10 +469,10 @@ fn state_since(terminal_id: &str, state: &'static str) -> f64 {
     }
 }
 
-/// The `session.tabs.list` result: the conversation's terminals, with the focused one active.
+/// The `session.tabs.list` result: the worktree's terminals, with the focused one active.
 /// `worktree` is the id the phone asked for, echoed back as the app expects.
-pub fn tabs_result(worktree: &str, conv: &Conversation, panes: &[&Running], epoch: &str, version: u64) -> Value {
-    let tabs: Vec<Value> = panes.iter().map(|r| tab(r, conv)).collect();
+pub fn tabs_result(worktree: &str, place: &Place, panes: &[&Running], epoch: &str, version: u64) -> Value {
+    let tabs: Vec<Value> = panes.iter().map(|r| tab(r, place)).collect();
     let active = panes.iter().find(|r| r.pane.focused).or(panes.first()).map(|r| r.pane.terminal_id.clone());
     json!({
         "worktree": worktree,
@@ -371,16 +484,20 @@ pub fn tabs_result(worktree: &str, conv: &Conversation, panes: &[&Running], epoc
     })
 }
 
-/// One `terminal.list` row for a pane running the conversation.
-pub fn terminal_row(r: &Running, conv: &Conversation) -> Value {
+/// One `terminal.list` row for a pane: the worktree it is shown under, its agent (or none, for a shell), the agent's
+/// state, its folder and its title.
+pub fn terminal_row(r: &Running, place: &Place) -> Value {
     let mut row = json!({
         "handle": r.pane.terminal_id,
-        "title": label(conv),
+        "title": tab_title(r, place),
         "connected": true,
         "writable": true,
         "orphaned": false,
-        "worktreeId": conv.worktree_id(),
-        "worktreePath": conv.dir,
+        "worktreeId": place.worktree_id,
+        "worktreePath": place.dir,
+        "cwd": r.pane.foreground_cwd.clone().unwrap_or_else(|| place.dir.clone()),
+        "agent": r.pane.agent,
+        "status": agent_state(&r.pane.agent_status),
         "branch": "",
         "tabId": r.pane.tab_id,
         "leafId": r.pane.terminal_id,
@@ -432,17 +549,17 @@ pub fn worktree_status(panes: &[&Running]) -> &'static str {
     }
 }
 
-/// One `RuntimeWorktreeAgentRow` for a pane running the conversation. The prompt and the last
+/// One `RuntimeWorktreeAgentRow` for a pane of a worktree. The prompt and the last
 /// message are not read from herdr, so they are sent empty.
-pub fn agent_row(r: &Running, conv: &Conversation, now_ms: f64) -> Value {
+pub fn agent_row(r: &Running, place: &Place, now_ms: f64) -> Value {
     json!({
         "paneKey": r.pane.terminal_id,
         "parentPaneKey": Value::Null,
         "state": agent_state(&r.pane.agent_status),
-        "agentType": r.pane.agent.clone().unwrap_or_else(|| conv.harness.clone()),
+        "agentType": r.pane.agent.clone().unwrap_or_else(|| place.harness.clone()),
         "prompt": "",
         "taskTitle": Value::Null,
-        "displayName": label(conv),
+        "displayName": tab_title(r, place),
         "lastAssistantMessage": Value::Null,
         "toolName": Value::Null,
         "toolInput": Value::Null,
@@ -452,16 +569,16 @@ pub fn agent_row(r: &Running, conv: &Conversation, now_ms: f64) -> Value {
     })
 }
 
-/// One `AgentSessionStatusSummary` for a pane running the conversation. The session is the pane.
-pub fn agent_session(r: &Running, conv: &Conversation, now_ms: f64) -> Value {
+/// One `AgentSessionStatusSummary` for a pane running a conversation. The session is the pane.
+pub fn agent_session(r: &Running, place: &Place, now_ms: f64) -> Value {
     json!({
         "sessionId": r.pane.terminal_id,
-        "workspaceId": conv.worktree_id(),
-        "agent": r.pane.agent.clone().unwrap_or_else(|| conv.harness.clone()),
+        "workspaceId": place.worktree_id,
+        "agent": r.pane.agent.clone().unwrap_or_else(|| place.harness.clone()),
         "status": session_status(&r.pane.agent_status),
         "latestPrompt": "",
         "updatedAt": now_ms,
-        "conversationName": conv.title,
+        "conversationName": place.title,
     })
 }
 
@@ -553,7 +670,8 @@ mod tests {
         let a = pane("w1:p1", "term_a", "idle", false, None, &["omp", "--resume", "uuid-1"]);
         let b = pane("w1:p2", "term_b", "working", true, Some("omp"), &["omp", "--resume", "uuid-1"]);
         let panes = vec![&a, &b];
-        let result = tabs_result("sesync-x::conv-y", &c, &panes, "bridge-1", 7);
+        let place = place_of_conversation(&c);
+        let result = tabs_result("sesync-x::conv-y", &place, &panes, "bridge-1", 7);
         assert_eq!(result["worktree"], "sesync-x::conv-y");
         assert_eq!(result["snapshotVersion"], 7);
         assert_eq!(result["activeTabId"], "term_b");
@@ -563,17 +681,17 @@ mod tests {
         assert_eq!(result["tabs"][0]["title"], "omp: fix login");
         assert_eq!(result["tabs"][1]["isActive"], true);
 
-        let row = terminal_row(&b, &c);
+        let row = terminal_row(&b, &place);
         assert_eq!(row["handle"], "term_b");
         assert_eq!(row["agentIdentity"], "omp");
         assert_eq!(row["worktreeId"], c.worktree_id().as_str());
-        assert!(terminal_row(&a, &c).get("agentIdentity").is_none(), "no agent, no identity");
+        assert!(terminal_row(&a, &place).get("agentIdentity").is_none(), "no agent, no identity");
     }
 
     #[test]
     fn no_pane_means_an_empty_tab_list_and_no_active_tab() {
         let c = conv("omp", "t", "uuid-1", "/w");
-        let result = tabs_result("w", &c, &[], "e", 1);
+        let result = tabs_result("w", &place_of_conversation(&c), &[], "e", 1);
         assert_eq!(result["tabs"], json!([]));
         assert_eq!(result["activeTabId"], Value::Null);
         assert_eq!(result["activeTabType"], Value::Null);
@@ -616,13 +734,13 @@ mod tests {
     fn a_session_summary_names_its_pane_and_conversation() {
         let c = conv("claude", "t", "uuid-1", "/w");
         let r = pane("w1:p1", "term_a", "blocked", false, Some("claude"), &["claude", "--resume", "uuid-1"]);
-        let s = agent_session(&r, &c, 5.0);
+        let s = agent_session(&r, &place_of_conversation(&c), 5.0);
         assert_eq!(s["sessionId"], "term_a");
         assert_eq!(s["workspaceId"], c.worktree_id().as_str());
         assert_eq!(s["agent"], "claude");
         assert_eq!(s["status"], "attention");
         assert_eq!(s["updatedAt"], 5.0);
-        let row = agent_row(&r, &c, 5.0);
+        let row = agent_row(&r, &place_of_conversation(&c), 5.0);
         assert_eq!(row["paneKey"], "term_a");
         assert_eq!(row["state"], "blocked");
     }

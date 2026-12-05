@@ -4,8 +4,11 @@
 //! never part of an error message or a log line.
 
 use base64::Engine;
+use parking_lot::Mutex;
+use std::collections::HashMap;
 use std::io::Read;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -100,7 +103,7 @@ fn header_text(text: &str) -> String {
 
 /// POST `body` to the topic as one notification. `priority` is ntfy's 1 (min) to 5 (max); `tags` are
 /// ntfy's emoji shortcodes. Blocking, with a 5 s timeout: call it off the request path.
-pub fn publish(config: &Config, title: &str, body: &str, priority: u8, tags: &[&str]) -> Result<(), String> {
+pub fn publish(config: &Config, title: &str, body: &str, priority: u8, tags: &[&str]) -> Result<(), Refusal> {
     let agent = crate::http_agent::agent(TIMEOUT);
     let mut request = agent
         .post(&endpoint(config))
@@ -112,8 +115,128 @@ pub fn publish(config: &Config, title: &str, body: &str, priority: u8, tags: &[&
     }
     match request.send_string(body) {
         Ok(_) => Ok(()),
-        Err(ureq::Error::Status(code, _)) => Err(format!("ntfy refused the push: HTTP {code}")),
-        Err(ureq::Error::Transport(t)) => Err(format!("ntfy push failed: {t}")),
+        Err(ureq::Error::Status(code, response)) => Err(Refusal::Status {
+            code,
+            retry_after: response.header("Retry-After").and_then(|v| v.trim().parse::<u64>().ok()).map(Duration::from_secs),
+        }),
+        Err(ureq::Error::Transport(t)) => Err(Refusal::Transport(t.to_string())),
+    }
+}
+
+/// Why a publish failed: the server refused it, with the `Retry-After` it asked for in seconds when it sent one, or the
+/// request did not complete.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Refusal {
+    Status { code: u16, retry_after: Option<Duration> },
+    Transport(String),
+}
+
+impl Refusal {
+    fn retry_after(&self) -> Option<Duration> {
+        match self {
+            Refusal::Status { retry_after, .. } => *retry_after,
+            Refusal::Transport(_) => None,
+        }
+    }
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Refusal::Status { code, .. } => write!(f, "ntfy refused the push: HTTP {code}"),
+            Refusal::Transport(t) => write!(f, "ntfy push failed: {t}"),
+        }
+    }
+}
+
+/// A push is not sent again for the same key (an event kind and its pane) within this window. A pane whose status
+/// flips between two states raises the same event again and again, and one notification says it.
+pub const DEDUPE_WINDOW: Duration = Duration::from_secs(60);
+/// The hold after the first refusal in a row; each further one doubles it, up to `MAX_HOLD`. A `Retry-After` the server
+/// sends is used as it is.
+const FIRST_HOLD: Duration = Duration::from_secs(1);
+const MAX_HOLD: Duration = Duration::from_secs(900);
+
+/// Admits pushes to one ntfy topic: each key once per `DEDUPE_WINDOW`, and nothing while a refusal holds the topic.
+pub struct Pusher {
+    config: Config,
+    gate: Mutex<Gate>,
+}
+
+#[derive(Default)]
+struct Gate {
+    /// When each key last went out.
+    sent: HashMap<String, Instant>,
+    /// Refusals in a row; a push that goes through resets it.
+    refusals: u32,
+    /// Pushes are held until this instant.
+    held_until: Option<Instant>,
+}
+
+#[derive(Debug, PartialEq)]
+enum Admit {
+    Send,
+    Duplicate,
+    Held,
+}
+
+impl Gate {
+    fn admit(&mut self, key: &str, now: Instant) -> Admit {
+        if self.held_until.is_some_and(|until| now < until) {
+            return Admit::Held;
+        }
+        if self.sent.get(key).is_some_and(|at| now.duration_since(*at) < DEDUPE_WINDOW) {
+            return Admit::Duplicate;
+        }
+        self.sent.retain(|_, at| now.duration_since(*at) < DEDUPE_WINDOW);
+        self.sent.insert(key.to_string(), now);
+        Admit::Send
+    }
+
+    /// A refusal at `now`. Returns the hold it starts, or None when a hold already covers `now`: one failure is then
+    /// reported per hold, not per push that failed inside it.
+    fn refused(&mut self, now: Instant, retry_after: Option<Duration>) -> Option<Duration> {
+        if self.held_until.is_some_and(|until| now < until) {
+            return None;
+        }
+        self.refusals += 1;
+        let hold = retry_after.unwrap_or_else(|| FIRST_HOLD.saturating_mul(1 << (self.refusals - 1).min(10)).min(MAX_HOLD));
+        self.held_until = Some(now + hold);
+        Some(hold)
+    }
+
+    fn delivered(&mut self) {
+        self.refusals = 0;
+        self.held_until = None;
+    }
+}
+
+impl Pusher {
+    pub fn new(config: Config) -> Pusher {
+        Pusher { config, gate: Mutex::new(Gate::default()) }
+    }
+
+    /// Publish one notification on its own thread, unless its key was sent within `DEDUPE_WINDOW` or a refusal holds
+    /// the topic. A refusal logs one line for its hold.
+    pub fn push(self: &Arc<Self>, key: &str, title: &str, body: &str, priority: u8, tags: &[&str]) {
+        if self.gate.lock().admit(key, Instant::now()) != Admit::Send {
+            return;
+        }
+        let pusher = Arc::clone(self);
+        let (title, body) = (title.to_string(), body.to_string());
+        let tags: Vec<String> = tags.iter().map(|t| t.to_string()).collect();
+        thread::spawn(move || {
+            let tags: Vec<&str> = tags.iter().map(String::as_str).collect();
+            match publish(&pusher.config, &title, &body, priority, &tags) {
+                Ok(()) => pusher.gate.lock().delivered(),
+                Err(refusal) => {
+                    let hold = pusher.gate.lock().refused(Instant::now(), refusal.retry_after());
+                    if let Some(hold) = hold {
+                        eprintln!("sesync bridge: ntfy push failed: {refusal}; pushes held for {}s", hold.as_secs().max(1));
+                    }
+                }
+            }
+        });
     }
 }
 
@@ -128,6 +251,11 @@ mod tests {
     /// A one-shot HTTP server on 127.0.0.1 that answers `status` and sends back the raw request
     /// (request line, headers and body) it received. Returns its base URL and the request channel.
     fn fake_ntfy(status: &'static str) -> (String, mpsc::Receiver<String>) {
+        fake_ntfy_with(status, "")
+    }
+
+    /// `fake_ntfy`, with `headers` (each a full `Name: value\r\n` line) sent after the status line.
+    fn fake_ntfy_with(status: &'static str, headers: &'static str) -> (String, mpsc::Receiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let (tx, rx) = mpsc::channel();
@@ -161,7 +289,7 @@ mod tests {
                 }
                 raw.extend_from_slice(&buf[..n]);
             }
-            let _ = stream.write_all(format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes());
+            let _ = stream.write_all(format!("HTTP/1.1 {status}\r\n{headers}Content-Length: 0\r\nConnection: close\r\n\r\n").as_bytes());
             let _ = tx.send(String::from_utf8_lossy(&raw).to_string());
         });
         (format!("http://{addr}"), rx)
@@ -187,7 +315,7 @@ mod tests {
     #[test]
     fn a_refused_publish_names_the_status_and_not_the_token() {
         let (base, rx) = fake_ntfy("403 Forbidden");
-        let err = publish(&config(base), "t", "b", 4, &[]).unwrap_err();
+        let err = publish(&config(base), "t", "b", 4, &[]).unwrap_err().to_string();
         assert_eq!(err, "ntfy refused the push: HTTP 403");
         assert!(!err.contains("tok-test-123"));
         let request = rx.recv().unwrap();
@@ -199,6 +327,44 @@ mod tests {
         assert_eq!(header_text("plain title"), "plain title");
         assert_eq!(header_text("a\nb"), "=?UTF-8?B?YQpi?=");
         assert_eq!(header_text("é"), "=?UTF-8?B?w6k=?=");
+    }
+
+    #[test]
+    fn a_refusal_carries_the_retry_after_the_server_sent() {
+        let (base, _rx) = fake_ntfy_with("429 Too Many Requests", "Retry-After: 30\r\n");
+        let err = publish(&config(base), "t", "b", 4, &[]).unwrap_err();
+        assert_eq!(err, Refusal::Status { code: 429, retry_after: Some(Duration::from_secs(30)) });
+    }
+
+    #[test]
+    fn a_key_is_sent_once_per_dedupe_window() {
+        let mut gate = Gate::default();
+        let t0 = Instant::now();
+        assert_eq!(gate.admit("finished:term_a", t0), Admit::Send);
+        assert_eq!(gate.admit("finished:term_a", t0 + Duration::from_secs(5)), Admit::Duplicate);
+        assert_eq!(gate.admit("needs-input:term_a", t0 + Duration::from_secs(5)), Admit::Send, "another kind is another event");
+        assert_eq!(gate.admit("finished:term_a", t0 + DEDUPE_WINDOW), Admit::Send);
+    }
+
+    #[test]
+    fn a_refusal_holds_every_push_and_is_reported_once_per_hold() {
+        let mut gate = Gate::default();
+        let t0 = Instant::now();
+        assert_eq!(gate.refused(t0, None), Some(FIRST_HOLD));
+        assert_eq!(gate.admit("k", t0 + Duration::from_millis(500)), Admit::Held);
+        assert_eq!(gate.refused(t0 + Duration::from_millis(500), None), None, "a failure inside the hold is not reported again");
+        assert_eq!(gate.refused(t0 + FIRST_HOLD, None), Some(FIRST_HOLD * 2), "each refusal in a row doubles the hold");
+        assert_eq!(gate.admit("k", t0 + FIRST_HOLD + FIRST_HOLD * 2), Admit::Send, "the hold ends");
+    }
+
+    #[test]
+    fn a_retry_after_sets_the_hold_and_a_delivery_clears_the_refusals() {
+        let mut gate = Gate::default();
+        let t0 = Instant::now();
+        assert_eq!(gate.refused(t0, Some(Duration::from_secs(30))), Some(Duration::from_secs(30)));
+        assert_eq!(gate.admit("k", t0 + Duration::from_secs(29)), Admit::Held);
+        gate.delivered();
+        assert_eq!(gate.refused(t0 + Duration::from_secs(40), None), Some(FIRST_HOLD), "a delivery starts the backoff over");
     }
 
     #[test]
