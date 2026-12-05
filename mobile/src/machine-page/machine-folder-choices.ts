@@ -4,7 +4,7 @@ import type { MachineCatalogRow, MachineRepoRow } from './machine-page-reply-sch
 
 export type FolderChoice = {
   repoId: string
-  /** The worktree id the host starts agents in; a bare repo id is refused as a selector. */
+  /** The worktree id the host starts agents in; a conversation in the folder or its main worktree. */
   worktreeId: string
   path: string
   label: string
@@ -13,6 +13,7 @@ export type FolderChoice = {
 }
 
 // Projects from repo.list, plus any folder a conversation runs in that repo.list did not name; newest folders first.
+// A project's worktree id is the newest conversation in its own directory, else its main worktree; both are selectors the host starts agents in.
 export function folderChoices(
   repos: readonly MachineRepoRow[],
   rows: readonly MachineCatalogRow[]
@@ -27,6 +28,7 @@ export function folderChoices(
       lastActivityAt: 0
     })
   }
+  const worktreeActivity = new Map<string, number>()
   for (const row of rows) {
     if (row.path === '') {
       continue
@@ -35,6 +37,10 @@ export function folderChoices(
     const activity = row.lastActivityAt ?? 0
     if (existing) {
       existing.lastActivityAt = Math.max(existing.lastActivityAt, activity)
+      if (existing.path === row.path && activity >= (worktreeActivity.get(row.repoId) ?? -1)) {
+        existing.worktreeId = row.worktreeId
+        worktreeActivity.set(row.repoId, activity)
+      }
       continue
     }
     byRepo.set(row.repoId, {
@@ -44,6 +50,7 @@ export function folderChoices(
       label: folderLabel(row.path),
       lastActivityAt: activity
     })
+    worktreeActivity.set(row.repoId, activity)
   }
   return [...byRepo.values()].sort(
     (a, b) => b.lastActivityAt - a.lastActivityAt || a.label.localeCompare(b.label)

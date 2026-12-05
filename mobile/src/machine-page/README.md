@@ -15,8 +15,8 @@ The host route (`/h/[hostId]`) shows one machine: what runs on it now, and the s
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Live panes         | `terminal.list`, `worktree.ps` (agent states)                                                                                         |
 | History            | `worktree.ps` (`conversationAgent` is the harness)                                                                                    |
-| Folders            | `repo.list`, `worktree.ps` (a project is named `repoId::path`; a bare repo id is refused)                                             |
-| Start (agent kind) | `session.tabs.createTerminal` with the folder's main worktree id and the harness                                                      |
+| Folders            | `repo.list`, `worktree.ps`                                                                                                            |
+| Start (agent kind) | `session.tabs.createTerminal` with the folder's worktree id (a conversation in that directory, else `repoId::path`) and the harness   |
 | Start (spidair)    | `session.tabs.createTerminal` with no agent, then `terminal.send` of `spidair`                                                        |
 | First prompt       | `terminal.send` of the prompt after the start                                                                                         |
 | Resume             | `session.tabs.createTerminal` with the conversation's worktree id and harness                                                         |

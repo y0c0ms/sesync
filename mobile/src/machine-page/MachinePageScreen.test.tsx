@@ -360,7 +360,7 @@ describe('machine page with a host', () => {
     expect(requestsFor('session.tabs.createTerminal')).toEqual([
       [
         'session.tabs.createTerminal',
-        expect.objectContaining({ worktree: 'id:repo-cl::/w/CodeTeacher', agent: 'opencode' })
+        expect.objectContaining({ worktree: 'id:wt-claude', agent: 'opencode' })
       ]
     ])
     expect(sessionPushes()).toEqual([
@@ -368,7 +368,7 @@ describe('machine page with a host', () => {
         pathname: '/h/[hostId]/session/[worktreeId]',
         params: {
           hostId: HOST_ID,
-          worktreeId: 'repo-cl::/w/CodeTeacher',
+          worktreeId: 'wt-claude',
           paneKey: `tab-new:${LEAF_NEW}`
         }
       }
