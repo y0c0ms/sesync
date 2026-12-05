@@ -1,3 +1,4 @@
+import { terminalTabPaneKey } from '../session/terminal-pane-key'
 import type { AgentDotState } from '../worktree/agent-row-display'
 import { agentDotState } from '../worktree/agent-row-display'
 import { folderLabel } from './machine-folder-label'
@@ -86,7 +87,7 @@ export function livePaneTab(
     return {
       tabId: tab.id,
       leafId: tab.leafId,
-      paneKey: `${tab.parentTabId ?? tab.id}:${tab.leafId}`
+      paneKey: terminalTabPaneKey(tab) ?? ''
     }
   }
   return null

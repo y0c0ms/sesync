@@ -226,6 +226,37 @@ describe('the native pane hook', () => {
     expect(switched.map((tab) => tab.id)).toEqual(['second'])
   })
 
+  it('selects a pane whose leaf is a herdr terminal id, which is not a UUID', () => {
+    const herdrTabs: MobileSessionTab[] = [
+      {
+        type: 'terminal',
+        id: 'term_a',
+        leafId: 'term_a',
+        title: 'a',
+        terminal: 'term_a',
+        isActive: true
+      },
+      {
+        type: 'terminal',
+        id: 'term_b',
+        leafId: 'term_b',
+        title: 'b',
+        terminal: 'term_b',
+        isActive: false
+      }
+    ]
+    act(() => {
+      create(
+        createElement(Probe, {
+          terminalsLoaded: true,
+          routePaneKey: 'term_b:term_b',
+          sessionTabs: herdrTabs
+        })
+      )
+    })
+    expect(switched.map((tab) => tab.id)).toEqual(['term_b'])
+  })
+
   it('leaves the tab alone when the route names no pane', () => {
     create(createElement(Probe, { terminalsLoaded: true, routePaneKey: null }))
     expect(switched).toEqual([])

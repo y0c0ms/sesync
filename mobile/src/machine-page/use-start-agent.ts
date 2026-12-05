@@ -63,7 +63,10 @@ export function useStartAgent(hostId: string | undefined): {
       } catch (error) {
         return {
           ok: false,
-          error: error instanceof Error ? error.message : 'Could not start the agent.'
+          error:
+            error instanceof Error && error.message !== ''
+              ? error.message
+              : 'Could not start the agent.'
         }
       } finally {
         setBusy(false)

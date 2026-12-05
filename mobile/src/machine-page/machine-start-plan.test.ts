@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { planStartAgent } from './machine-start-plan'
 
 const FOLDER = { worktreeId: 'repo-1::/home/u/projects/alpha', path: '/home/u/projects/alpha' }
@@ -74,5 +74,24 @@ describe('planStartAgent', () => {
     expect(
       planStartAgent({ harness: 'pi', folder: FOLDER, prompt: 'x'.repeat(256 * 1024 + 1) })
     ).toEqual({ ok: false, error: 'The first prompt is too large.' })
+  })
+})
+
+describe('planStartAgent on the phone runtime', () => {
+  it('measures the prompt without a Node Buffer', () => {
+    vi.stubGlobal('Buffer', undefined)
+    try {
+      expect(planStartAgent({ harness: 'pi', folder: FOLDER, prompt: 'héllo' })).toEqual({
+        ok: true,
+        plan: {
+          worktreeId: 'repo-1::/home/u/projects/alpha',
+          agent: 'pi',
+          startupLines: [],
+          promptLine: 'héllo'
+        }
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

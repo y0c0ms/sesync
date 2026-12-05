@@ -51,7 +51,8 @@ export function planStartAgent(input: StartAgentInput): StartAgentPlanResult {
   if (/\p{Cc}/u.test(prompt)) {
     return { ok: false, error: 'The first prompt must be one line.' }
   }
-  if (Buffer.byteLength(prompt, 'utf8') > MAX_PROMPT_BYTES) {
+  // Hermes has no Buffer; TextEncoder is the byte count the phone runtime provides.
+  if (new TextEncoder().encode(prompt).byteLength > MAX_PROMPT_BYTES) {
     return { ok: false, error: 'The first prompt is too large.' }
   }
   const agent = HOST_AGENT_BY_HARNESS[input.harness]
