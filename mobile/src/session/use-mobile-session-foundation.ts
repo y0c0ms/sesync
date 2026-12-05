@@ -25,13 +25,15 @@ export function useMobileSessionFoundation() {
     worktreeId,
     name: routeWorktreeName,
     created,
-    warning: createdWarning
+    warning: createdWarning,
+    paneKey
   } = useLocalSearchParams<{
     hostId: string
     worktreeId: string
     name?: string
     created?: string
     warning?: string
+    paneKey?: string
   }>()
   const isFolderWorkspaceRoute = worktreeId.startsWith('folder:')
   const isFloatingWorkspaceRoute = isFloatingWorkspaceWorktreeId(worktreeId)
@@ -94,6 +96,7 @@ export function useMobileSessionFoundation() {
   return {
     hostId,
     worktreeId,
+    routePaneKey: typeof paneKey === 'string' && paneKey !== '' ? paneKey : null,
     routeWorktreeName,
     created,
     createdWarning,

@@ -4,7 +4,6 @@ import { useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useRouteHandoff } from '../navigation/route-handoff'
 import { leaveHostRoute } from '../host-route-exit'
-import { mobileSessionRouteTarget } from '../session/mobile-session-route'
 import { useForceReconnect, useHostClient } from '../transport/host-client-hooks'
 import { useOpenMobileHostEdit } from '../transport/use-open-mobile-host-edit'
 import { AuthFailedBanner } from '../components/AuthFailedBanner'
@@ -20,8 +19,8 @@ import type { StartAgentInput } from './machine-start-plan'
 import { MachineSessionSheet } from './machine-session-sheet'
 import { MachineStartSheet } from './machine-start-sheet'
 import { useHerdrPanes } from './use-herdr-panes'
-import { useOpenLivePane } from './use-open-live-pane'
 import { useOpenMachineRoute } from './use-open-machine-route'
+import { useOpenPaneSession } from './use-open-pane-session'
 import { useResumeSession } from './use-resume-session'
 import { useSesyncHistory, type SesyncHistoryState } from './use-sesync-history'
 import { useStartAgent } from './use-start-agent'
@@ -34,7 +33,7 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
   const { state: connState } = useHostClient(hostId)
   const machineName = useHostDescriptor(hostId)?.machineName ?? hostId
   const openMachineRoute = useOpenMachineRoute()
-  const openLivePane = useOpenLivePane(hostId)
+  const openPaneSession = useOpenPaneSession(hostId)
   const openHostEdit = useOpenMobileHostEdit()
   const forceReconnect = useForceReconnect()
   const expoRouter = useRouter()
@@ -61,13 +60,13 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
   const openPane = useCallback(
     (target: LivePaneTarget) => {
       setPaneError(null)
-      void openLivePane(target).then((result) => {
+      void openPaneSession(target.worktreeId, target.handle).then((result) => {
         if (!result.ok) {
           setPaneError(result.error)
         }
       })
     },
-    [openLivePane]
+    [openPaneSession]
   )
 
   const refreshAll = useCallback(() => {
@@ -82,12 +81,15 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
       if (result.ok) {
         setStartOpen(false)
         refreshAll()
-        openMachineRoute(mobileSessionRouteTarget({ hostId, worktreeId: input.folder.worktreeId }))
+        const opened = await openPaneSession(input.folder.worktreeId, result.handle)
+        if (!opened.ok) {
+          setPaneError(opened.error)
+        }
       } else {
         setStartError(result.error)
       }
     },
-    [hostId, openMachineRoute, refreshAll, start]
+    [openPaneSession, refreshAll, start]
   )
 
   const resumeSession = useCallback(
@@ -97,12 +99,15 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
       if (result.ok) {
         setSessionSheet(null)
         refreshAll()
-        openMachineRoute(mobileSessionRouteTarget({ hostId, worktreeId: session.worktreeId }))
+        const opened = await openPaneSession(session.worktreeId, result.handle)
+        if (!opened.ok) {
+          setPaneError(opened.error)
+        }
       } else {
         setSessionError(result.error)
       }
     },
-    [hostId, openMachineRoute, refreshAll, resume]
+    [openPaneSession, refreshAll, resume]
   )
 
   const readSession = useCallback(

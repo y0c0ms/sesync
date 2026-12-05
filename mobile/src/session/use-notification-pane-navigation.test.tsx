@@ -11,24 +11,28 @@ const bridge = vi.hoisted(() => {
     route: BridgeInitRoute | null
     listeners: RouteUpdateListener[]
     cleared: { param: string; value: string }[]
-  } = { route: null, listeners: [], cleared: [] }
+    present: boolean
+  } = { route: null, listeners: [], cleared: [], present: true }
   return held
 })
 
 vi.mock('../transport/client-context.web', () => ({
-  usePageBridgeClientIfPresent: () => ({
-    getShellSession: () => ({ route: bridge.route }),
-    onRouteUpdate: (listener: RouteUpdateListener) => {
-      bridge.listeners.push(listener)
-      return () => {
-        bridge.listeners = bridge.listeners.filter((held) => held !== listener)
-      }
-    },
-    clearRouteParam: (param: string, value: string) => {
-      bridge.cleared.push({ param, value })
-      return true
-    }
-  })
+  usePageBridgeClientIfPresent: () =>
+    bridge.present
+      ? {
+          getShellSession: () => ({ route: bridge.route }),
+          onRouteUpdate: (listener: RouteUpdateListener) => {
+            bridge.listeners.push(listener)
+            return () => {
+              bridge.listeners = bridge.listeners.filter((held) => held !== listener)
+            }
+          },
+          clearRouteParam: (param: string, value: string) => {
+            bridge.cleared.push({ param, value })
+            return true
+          }
+        }
+      : null
 }))
 
 import { useNotificationPaneNavigation } from './use-notification-pane-navigation'
@@ -61,15 +65,18 @@ const switched: MobileSessionTab[] = []
 
 function Probe({
   terminalsLoaded,
-  sessionTabs = TABS
+  sessionTabs = TABS,
+  routePaneKey = null
 }: {
   terminalsLoaded: boolean
   sessionTabs?: MobileSessionTab[]
+  routePaneKey?: string | null
 }): null {
   useNotificationPaneNavigation({
     sessionTabs,
     terminalsLoaded,
-    switchSessionTab: (tab) => switched.push(tab)
+    switchSessionTab: (tab) => switched.push(tab),
+    routePaneKey
   })
   return null
 }
@@ -188,6 +195,39 @@ describe('the page pane hook', () => {
 
   it('does nothing at all when the page was opened on no pane', () => {
     render(true)
+    expect(switched).toEqual([])
+  })
+})
+
+// Native sessions have no page bridge; the route's paneKey is the only pane request they get.
+describe('the native pane hook', () => {
+  beforeEach(() => {
+    bridge.present = false
+  })
+
+  it('switches to the pane the route opened on once the terminals have loaded', () => {
+    const tree = create(
+      createElement(Probe, { terminalsLoaded: false, routePaneKey: `tab-b:${LEAF}` })
+    )
+    expect(switched).toEqual([])
+    act(() => {
+      tree.update(createElement(Probe, { terminalsLoaded: true, routePaneKey: `tab-b:${LEAF}` }))
+    })
+    expect(switched.map((tab) => tab.id)).toEqual(['second'])
+  })
+
+  it('does not switch again on later renders with the same route', () => {
+    const tree = create(
+      createElement(Probe, { terminalsLoaded: true, routePaneKey: `tab-b:${LEAF}` })
+    )
+    act(() => {
+      tree.update(createElement(Probe, { terminalsLoaded: true, routePaneKey: `tab-b:${LEAF}` }))
+    })
+    expect(switched.map((tab) => tab.id)).toEqual(['second'])
+  })
+
+  it('leaves the tab alone when the route names no pane', () => {
+    create(createElement(Probe, { terminalsLoaded: true, routePaneKey: null }))
     expect(switched).toEqual([])
   })
 })

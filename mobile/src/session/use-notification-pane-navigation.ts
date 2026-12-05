@@ -6,19 +6,21 @@ import { notificationPaneTab } from './notification-pane-tab'
 // The document at / receives pane requests through shell init; router params belong to the native shell.
 // Erase every arrival to repair lost clears, but switch once per value so replay cannot undo a later tab pick.
 // Keep pending requests in a ref until terminal inventory arrives, avoiding a stale selection render.
+// Native sessions have no page bridge: the pane they open on is the route's paneKey, applied once on mount.
 export function useNotificationPaneNavigation({
   sessionTabs,
   terminalsLoaded,
-  switchSessionTab
+  switchSessionTab,
+  routePaneKey = null
 }: {
   sessionTabs: MobileSessionTab[]
   terminalsLoaded: boolean
   switchSessionTab: (tab: MobileSessionTab) => void
+  routePaneKey?: string | null
 }) {
-  // Native sessions have no page bridge: pane requests only arrive through the web shell, so this hook is inert there.
   const client = usePageBridgeClientIfPresent()
   // The opening tap arrives only in the initial init, before route-update listeners.
-  const opened = client?.getShellSession()?.route?.params?.paneKey ?? null
+  const opened = client ? (client.getShellSession()?.route?.params?.paneKey ?? null) : routePaneKey
   const pending = useRef(opened)
   const applied = useRef<string | null>(null)
   const [asked, setAsked] = useState(0)

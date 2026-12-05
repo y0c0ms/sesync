@@ -139,6 +139,15 @@ const TERMINALS = {
 
 const LEAF_A = '6f1c2a3e-1b2c-4d5e-8f90-123456789abc'
 const LEAF_S = '0b9d4c7a-2e3f-4a6b-9c1d-7e8f9a0b1c2d'
+const LEAF_NEW = 'c0a1b2d3-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
+// The tab the page's new pane gets once the host lists it.
+const NEW_PANE_TAB = {
+  type: 'terminal',
+  id: 'tab-new',
+  leafId: LEAF_NEW,
+  terminal: 'term_new',
+  isActive: false
+}
 // The host's tab rows: the terminal `term_a` lives in tab-a, the leaf the session screen selects.
 const SESSION_TABS = {
   tabs: [
@@ -192,9 +201,7 @@ function answer(method: string): RpcResponse {
     case 'repo.list':
       return respond(REPOS)
     case 'session.tabs.list':
-      return respond(sessionTabs)
-    case 'session.tabs.activate':
-      return respond({})
+      return respond(paneOpened ? { tabs: [...sessionTabs.tabs, NEW_PANE_TAB] } : sessionTabs)
     case 'session.tabs.createTerminal':
       paneOpened = true
       return respond({
@@ -268,19 +275,11 @@ describe('machine page with a host', () => {
     expect(text).not.toContain('Lesson')
   })
 
-  it('selects the live pane tab on the host, then opens its session by that pane key', async () => {
+  it('opens a live pane on its own tab, by the pane key the host lists for it', async () => {
     const renderer = await mountPage()
     await pressAsync(renderer, 'Open Git tab')
-    expect(requestsFor('session.tabs.activate')).toEqual([
-      [
-        'session.tabs.activate',
-        expect.objectContaining({
-          worktree: 'id:wt-live',
-          tabId: 'tab-a',
-          leafId: LEAF_A,
-          intent: 'user'
-        })
-      ]
+    expect(requestsFor('session.tabs.list')).toEqual([
+      ['session.tabs.list', { worktree: 'id:wt-live' }]
     ])
     expect(host.push).toHaveBeenCalledWith({
       pathname: '/h/[hostId]/session/[worktreeId]',
@@ -294,7 +293,6 @@ describe('machine page with a host', () => {
     await pressAsync(renderer, 'Open Git tab')
     expect(textOf(renderer)).toContain('That pane has closed.')
     expect(host.push).not.toHaveBeenCalled()
-    expect(requestsFor('session.tabs.activate')).toHaveLength(0)
   })
 
   it('reads a not-running session without resuming it', async () => {
@@ -325,7 +323,7 @@ describe('machine page with a host', () => {
     expect(sessionPushes()).toEqual([
       {
         pathname: '/h/[hostId]/session/[worktreeId]',
-        params: { hostId: HOST_ID, worktreeId: 'wt-claude' }
+        params: { hostId: HOST_ID, worktreeId: 'wt-claude', paneKey: `tab-new:${LEAF_NEW}` }
       }
     ])
   })
@@ -343,7 +341,7 @@ describe('machine page with a host', () => {
     expect(sessionPushes()).toEqual([
       {
         pathname: '/h/[hostId]/session/[worktreeId]',
-        params: { hostId: HOST_ID, worktreeId: 'wt-old' }
+        params: { hostId: HOST_ID, worktreeId: 'wt-old', paneKey: `tab-new:${LEAF_NEW}` }
       }
     ])
   })
@@ -368,7 +366,11 @@ describe('machine page with a host', () => {
     expect(sessionPushes()).toEqual([
       {
         pathname: '/h/[hostId]/session/[worktreeId]',
-        params: { hostId: HOST_ID, worktreeId: 'repo-cl::/w/CodeTeacher' }
+        params: {
+          hostId: HOST_ID,
+          worktreeId: 'repo-cl::/w/CodeTeacher',
+          paneKey: `tab-new:${LEAF_NEW}`
+        }
       }
     ])
   })
