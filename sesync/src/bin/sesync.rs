@@ -1319,6 +1319,7 @@ fn run_tui(
             app.machines_asked(Instant::now());
         }
         app.apply_machine_updates(machines_worker.take());
+        app.apply_queued_prompt();
         term.draw(|f| sesync::ui::draw(f, &app))?;
         tr("drawn", &mut trace);
         if !event::poll(Duration::from_millis(200))? {
