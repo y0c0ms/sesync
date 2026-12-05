@@ -10,7 +10,12 @@ use sesync::bridge::mailbox::{Applier, CredentialTrust, Checker, Ledger, PaneAct
 use sesync::bridge::push::{Cancel, MachineSource, Pusher, TeamSealer};
 use sesync::bridge::reach::ReachTracker;
 use sesync::bridge::turns::{LockTools, Turns};
+use sesync::app::{App, Ev, Mode, View};
 use sesync::machines::queue::{self, QueueArgs};
+use sesync::machines::store::Machine;
+use sesync::machines::tab::Update;
+use sesync::manage::Roots;
+use sesync::state::State;
 use sesync::machines::registry::{Registry, TeamConfig};
 use sesync::sealed::Trust;
 use sesync::team_cli::{self, Command};
@@ -118,8 +123,8 @@ impl Drop for Server {
     }
 }
 
-fn sandbox() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("sesync-mailbox-live-{}", std::process::id()));
+fn sandbox(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("sesync-mailbox-live-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("master.key"), MASTER).unwrap();
@@ -185,19 +190,32 @@ fn ledger_for(dir: &Path) -> Arc<Ledger> {
     Arc::new(Ledger::load(dir).unwrap())
 }
 
-#[test]
-fn a_queued_prompt_is_typed_once_into_its_pane_and_its_outcome_comes_back_in_the_summary() {
-    let Some((pg, bin)) = live() else { return };
+/// Each live test starts its own team, target and fake pane. They share one Postgres and one port, so they run one at a time.
+static SERIAL: Mutex<()> = Mutex::new(());
+
+/// A started target and its viewer: the target pushes its summary and runs its check loop against `herdr`; `config_a`
+/// is the viewer's config and `registry_a` its registry.
+struct Pair {
+    _server: Server,
+    config_a: PathBuf,
+    registry_a: Registry,
+    herdr: Arc<PaneHerdr>,
+    ledger: Arc<Ledger>,
+    cancel: Cancel,
+}
+
+fn running_pair(name: &str) -> Option<Pair> {
+    let Some((pg, bin)) = live() else { return None };
     let lock = lock_tool();
-    let schema = "t_mailbox_live";
+    let schema = format!("t_{name}");
     let mut client = postgres::Client::connect(&pg, postgres::NoTls).unwrap();
     client.batch_execute(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE; CREATE SCHEMA {schema};")).unwrap();
     let scoped = format!("{pg}?options=-c%20search_path%3D{schema}");
     PgStore::connect(&scoped, MASTER).unwrap().migrate().unwrap();
 
-    let dir = sandbox();
+    let dir = sandbox(name);
     let port = 22000 + (std::process::id() % 500) as u16;
-    let (_server, base) = start_server(&bin, port, &scoped, &dir);
+    let (server, base) = start_server(&bin, port, &scoped, &dir);
     let config_b = dir.join("config-b");
     let config_a = dir.join("config-a");
     let admin_config_dir = dir.join("config-admin");
@@ -276,6 +294,13 @@ fn a_queued_prompt_is_typed_once_into_its_pane_and_its_outcome_comes_back_in_the
     let check_cancel = cancel.clone();
     std::thread::spawn(move || checker.run(check_cancel));
 
+    Some(Pair { _server: server, config_a, registry_a, herdr: herdr.clone(), ledger: ledger.clone(), cancel: cancel.clone() })
+}
+
+#[test]
+fn a_queued_prompt_is_typed_once_into_its_pane_and_its_outcome_comes_back_in_the_summary() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(Pair { _server, config_a, registry_a, herdr, ledger, cancel }) = running_pair("queue") else { return };
     // The viewer waits until the target's first summary is stored, then queues the prompt and waits for its outcome.
     let deadline = Instant::now() + Duration::from_secs(60);
     while registry_a.summary(TARGET).unwrap().is_none() {
@@ -309,4 +334,79 @@ fn a_queued_prompt_is_typed_once_into_its_pane_and_its_outcome_comes_back_in_the
     let (outcomes, _) = ledger.snapshot();
     assert_eq!(outcomes.iter().map(|o| o.outcome.as_str()).collect::<Vec<_>>(), ["sent", "locked"]);
     cancel.cancel();
+}
+
+/// A saved machine as the Machines tab reads it: the tab lists its conversations from the bridge's answer, so only
+/// the name matters here.
+fn saved_machine(name: &str) -> Machine {
+    Machine {
+        name: name.into(),
+        endpoint: format!("ws://{name}:6768"),
+        device_token: "t".into(),
+        public_key_b64: "k".into(),
+        grant_device_id: None,
+        local_endpoint: None,
+        reach: None,
+    }
+}
+
+/// The TUI end to end: the Machines tab's `p` on the target's conversation takes a prompt typed in the terminal, the
+/// worker queues it through the team server, and the target types it once into the conversation's pane.
+#[test]
+fn a_prompt_typed_in_the_tui_is_queued_and_typed_once_into_its_pane() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(Pair { _server, config_a, registry_a, herdr, cancel, .. }) = running_pair("tui") else { return };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while registry_a.summary(TARGET).unwrap().is_none() {
+        assert!(Instant::now() < deadline, "the target never pushed a summary");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+
+    // The viewer's TUI. The Machines tab lists the target's conversation from its bridge's answer.
+    let sb = sandbox("tui-app");
+    let mut app = App::new(Roots::under(&sb, sb.join("no-sesync-conv")), State::default(),
+        sb.join("locks"), sb.join("no-sesync_lock"));
+    app.set_config_dir(config_a.clone());
+    app.apply_machine_updates(vec![
+        Update::Saved(Ok(vec![saved_machine(TARGET)])),
+        Update::Answer { name: TARGET.into(), result: Ok(json!({ "worktrees": [{
+            "worktreeId": conversation().worktree_id(), "displayName": "Alpha work",
+            "agents": [{ "state": "waiting" }], "conversationAgent": "omp", "path": "/work/alpha/session.jsonl",
+        }] })) },
+    ]);
+    let now = Instant::now();
+    app.handle(Ev::Tab, now);
+    app.handle(Ev::Tab, now);
+    assert_eq!(app.view(), View::Machines);
+    app.handle(Ev::Char('p'), now);
+    assert_eq!(app.mode(), Mode::QueuePrompt, "p on a selected conversation opens the prompt line");
+    for c in "run the tests".chars() {
+        app.handle(Ev::Char(c), now);
+    }
+    app.handle(Ev::Enter, now);
+    assert_eq!(app.mode(), Mode::Browse, "enter hands the prompt to the worker and returns to browsing");
+
+    // The worker queues it; its answer is applied between frames.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        app.apply_queued_prompt();
+        if app.status().starts_with("queued for") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the prompt never queued: {}", app.status());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // The target types it once, into the pane the conversation runs in.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while herdr.typed.lock().unwrap().is_empty() {
+        assert!(Instant::now() < deadline, "the target never typed the prompt");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(CHECK * 3);
+    let typed = herdr.typed.lock().unwrap().clone();
+    assert_eq!(typed.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(), ["run the tests"],
+        "typed exactly once, with the text typed in the TUI");
+    cancel.cancel();
+    let _ = std::fs::remove_dir_all(&sb);
 }

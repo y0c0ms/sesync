@@ -68,9 +68,9 @@ fn migrate_from_the_previous_version_is_idempotent() {
         let mut s = Service::new(PgStore::connect(&store_url, [8u8; 32]).unwrap());
         s.create_space("team-prev", &["alice"]).unwrap();
     }
-    // Put the database back at version 1: the registry tables and their record are gone.
+    // Put the database back at version 1: the registry and mail tables and their records are gone.
     let mut c = postgres::Client::connect(&store_url, postgres::NoTls).unwrap();
-    c.batch_execute("DROP TABLE machines, summaries; DELETE FROM schema_migrations WHERE version = 2;").unwrap();
+    c.batch_execute("DROP TABLE machines, summaries, mail; DELETE FROM schema_migrations WHERE version >= 2;").unwrap();
     let store = PgStore::connect(&store_url, [8u8; 32]).unwrap();
     assert_eq!(store.schema_version(), Some(1));
     store.migrate().expect("the pending step runs");

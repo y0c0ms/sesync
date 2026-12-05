@@ -14,6 +14,7 @@ earlier sessions is in `git log`.
 | **Commands** | `sesync bridge mailbox status|seen`. The phone's two-operand `sesync machine prompt` is unchanged. |
 | **Reach** | An inbound connection is a notice and never flips `reach` to two-way (§13.1 #2). Only an operator action does. |
 | **Deviation** | v3seal opens with the device box key, which Phase 1 publishes as `box_pub`. Design §6.2 named `server.key`, which is never published. |
+| **Verified 2026-12-05 (branch head: this commit)** | `sh build-test.sh` passes (all four crates). With `TEAM_TEST_PG` and `TEAM_SERVER_BIN` set: sesync 1255 passed in 121 test binaries; sesync-team 244 passed; `mailbox_live` 2 passed (the queue, and the TUI end to end). New this phase: `member_entries` 3, `summary_sr3` 1 (sesync-team, shared vectors), `summary_sr3` 5 + 1 ignored (sesync, vector writer), `tui_queue_prompt` 2, `device_keys` upgrade test. |
 
 ### Remaining gaps, named (not silently skipped)
 
@@ -26,8 +27,11 @@ earlier sessions is in `git log`.
    push is refused, naming the device with no KEM key, and viewers refuse an `SR2` summary.
 2. **Summary wrap, option B (Phase 2b, scheduled).** Team session records are `SR2` and stay classical. The re-seal
    migration and the `SR2` refusal are in the design (§11 Phase 2b).
-3. **TUI "queue a prompt" row** (Machines tab): not built. It needs an input mode, a key handler, and a worker thread,
-   since the TUI may not block on the network (invariant 22).
+3. **TUI "queue a prompt" row: built.** `p` on the Machines tab opens a prompt line for the selected conversation's
+   machine; enter queues it on a worker thread (the TUI never waits on the network), and the answer shows between frames.
+   It sends to the selected row's conversation (its worktree id, which the summary carries as the session id), and the
+   end-to-end test `mailbox_live::a_prompt_typed_in_the_tui_is_queued_and_typed_once_into_its_pane` drives it through
+   the team server to the target's pane.
 4. **Admin revoke** (`POST /v1/admin/machines` with `action: "revoke"`) still answers `501`. Removing the device from
    the team is the revocation, and it drops that machine's mail.
 5. **`sesync-protocol`** is not published (§13.1 #7).
@@ -145,7 +149,7 @@ the handoff-only session is listed by its heading instead of "untitled".
 ### Not in this phase (design phases 2–5)
 
 Mail, prompts, checks, tickets, presence, the temporary socket and `sesync.mux.v1`, notification
-sinks, `mailbox.key`/`kem_pub`, machine revocation (`501 feature_disabled`), the phone app. The
+sinks, machine revocation (`501 feature_disabled`), the phone app. The
 summary is the only thing a machine publishes, and it is sealed with the existing `SR2` format.
 
 ### Deliberate deviations from the design

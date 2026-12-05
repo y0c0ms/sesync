@@ -48,9 +48,12 @@ pub struct MachinesTab {
     queued: Option<Receiver<Result<String, String>>>,
 }
 
-/// The prompt being typed: the machine it goes to, and the text so far.
+/// The prompt being typed: the machine it goes to, the conversation the row names, and the text so far.
 struct PromptDraft {
     machine: String,
+    /// The row's worktree id, which the machine's summary carries as the session id.
+    conversation: String,
+    title: String,
     text: String,
 }
 
@@ -259,8 +262,13 @@ impl App {
             return;
         }
         let machine = c.machine.clone();
-        self.say(format!("prompt for {machine}: type it, enter queues it, esc cancels"));
-        self.machines_tab.prompt = Some(PromptDraft { machine, text: String::new() });
+        self.say(format!("prompt for {} on {machine}: type it, enter queues it, esc cancels", display_safe(&c.title)));
+        self.machines_tab.prompt = Some(PromptDraft {
+            machine,
+            conversation: c.worktree_id.clone(),
+            title: c.title.clone(),
+            text: String::new(),
+        });
         self.mode = super::Mode::QueuePrompt;
     }
 
@@ -292,7 +300,7 @@ impl App {
 
     fn show_prompt_line(&mut self) {
         let line = match self.machines_tab.prompt.as_ref() {
-            Some(draft) => format!("prompt for {}: {}", draft.machine, draft.text),
+            Some(draft) => format!("prompt for {} on {}: {}", display_safe(&draft.title), draft.machine, draft.text),
             None => return,
         };
         self.say(line);
@@ -320,7 +328,7 @@ impl App {
             return;
         };
         let (tx, rx) = std::sync::mpsc::channel();
-        let args = QueueArgs { text: draft.text.clone(), conversation: None, wait: None };
+        let args = QueueArgs { text: draft.text.clone(), conversation: Some(draft.conversation.clone()), wait: None };
         let machine = draft.machine.clone();
         std::thread::spawn(move || {
             // The receiver is dropped only when the TUI exits, so a failed send has no one to tell.
