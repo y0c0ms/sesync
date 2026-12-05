@@ -8,8 +8,9 @@
 //!       conversation's harness or absent; any other agent is refused before anything opens. Never a fresh
 //!       session. The reply is the pane herdr lists as running the conversation, once it lists one.
 //!     - A project's worktree (no conversation) gets a new tab in the project's directory with the chosen
-//!       agent started fresh through herdr's `agent.start`, or a plain shell. Never a resume: no session id
-//!       reaches the agent's argv, and the pane is recorded against the project, never against a conversation.
+//!       agent started fresh (herdr's `agent.start`, or for spidair its program typed into the shell), or a plain
+//!       shell. Never a resume: no session id reaches the agent's argv, and the pane is recorded against the
+//!       project, never against a conversation.
 //!
 //! herdr's socket calls (`tab.create`, `agent.start`, `tab.close`, and the reads a resume waits on) go through
 //! `Ctx::herdr`. A resume also runs herdr's CLI, through `Launch::resume` (see [`Resume`]). The tab label is
@@ -31,21 +32,23 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// An agent this host can start. `id` is the app's `TuiAgent` id, `herdr_kind` is herdr's
-/// `agent start --kind`, and `program` is the executable that must be on `PATH`.
+/// `agent start --kind` (None when herdr has no kind for the agent: its program is typed into the new tab's shell
+/// instead), and `program` is the executable that must be on `PATH`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AgentKind {
     pub id: &'static str,
-    pub herdr_kind: &'static str,
+    pub herdr_kind: Option<&'static str>,
     pub program: &'static str,
 }
 
 /// The agents this host starts. Each id matches sesync's harness id, which is also the app's `TuiAgent` id.
 pub const AGENTS: &[AgentKind] = &[
-    AgentKind { id: "claude", herdr_kind: "claude", program: "claude" },
-    AgentKind { id: "omp", herdr_kind: "omp", program: "omp" },
-    AgentKind { id: "opencode", herdr_kind: "opencode", program: "opencode" },
-    AgentKind { id: "pi", herdr_kind: "pi", program: "pi" },
-    AgentKind { id: "antigravity", herdr_kind: "agy", program: "agy" },
+    AgentKind { id: "claude", herdr_kind: Some("claude"), program: "claude" },
+    AgentKind { id: "omp", herdr_kind: Some("omp"), program: "omp" },
+    AgentKind { id: "opencode", herdr_kind: Some("opencode"), program: "opencode" },
+    AgentKind { id: "pi", herdr_kind: Some("pi"), program: "pi" },
+    AgentKind { id: "antigravity", herdr_kind: Some("agy"), program: "agy" },
+    AgentKind { id: "spidair", herdr_kind: None, program: "spidair" },
 ];
 
 /// How many created tabs are remembered for replay by `clientMutationId`.
@@ -348,16 +351,26 @@ pub fn open_terminal(
         return Err(("herdr_unavailable", "herdr's new tab has no tab, pane or terminal id".to_string()));
     };
     if let Some(kind) = agent {
-        let started = herdr.call(
-            "agent.start",
-            json!({ "name": agent_name(kind), "kind": kind.herdr_kind, "pane_id": pane_id }),
-        );
-        if let Err(message) = started {
+        if let Err(message) = start_agent(herdr, kind, &pane_id) {
             let _ = herdr.call("tab.close", json!({ "tab_id": tab_id }));
             return Err(("agent_not_started", format!("could not start {} in herdr: {message}", kind.id)));
         }
     }
     Ok(Opened { terminal_id, title: label })
+}
+
+/// Starts `kind` in the pane: through herdr's `agent.start` when herdr has a kind for it, else by typing its program
+/// name into the pane's shell and pressing Enter. The program is started with no argument, so no session is named.
+fn start_agent(herdr: &dyn Herdr, kind: &AgentKind, pane_id: &str) -> Result<(), String> {
+    match kind.herdr_kind {
+        Some(herdr_kind) => herdr
+            .call("agent.start", json!({ "name": agent_name(kind), "kind": herdr_kind, "pane_id": pane_id }))
+            .map(|_| ()),
+        None => {
+            super::herdr::send_text(herdr, pane_id, kind.program)?;
+            super::herdr::send_keys(herdr, pane_id, &["enter"])
+        }
+    }
 }
 
 /// The `session.tabs.createTerminal` reply: the new terminal tab. Its id and handle are herdr's terminal
@@ -717,6 +730,23 @@ mod tests {
     }
 
     #[test]
+    fn a_spidair_conversation_resumes_under_its_session_file() {
+        let root = scratch_dir("spidair");
+        let proj = root.join("proj");
+        std::fs::create_dir_all(&proj).unwrap();
+        let key = root.join("01a20546-5d97-73e2-a862-187a4d9eb592.jsonl");
+        std::fs::write(&key, format!("{}\n", json!({ "type": "session", "cwd": proj.display().to_string() }))).unwrap();
+        let conv = conversation_at(&key, &proj, "spidair", &key.display().to_string());
+        let herdr = FakeHerdr::new();
+        let ctx = bridge_ctx(&root, vec![conv.clone()], &herdr, Duration::from_secs(1));
+        let path = testkit::path_with(&root.join("bin"), &["spidair"]);
+        let reply = create(&ctx, &path, json!({ "worktree": conv.worktree_id(), "agent": "spidair" })).unwrap();
+        let terminal = terminal_of(&reply);
+        assert_eq!(herdr.pane_of(&terminal).unwrap().argv, vec!["spidair".to_string(), "--session".into(), conv.key.clone()]);
+        assert_eq!(listed_for(&ctx, &conv), vec![terminal]);
+    }
+
+    #[test]
     fn a_conversation_whose_program_is_not_installed_is_refused_before_anything_opens() {
         let (root, _proj, conv) = omp_setup("missing");
         let herdr = FakeHerdr::new();
@@ -726,6 +756,24 @@ mod tests {
         assert_eq!(err.0, "bad_request");
         assert!(err.1.contains("omp is not installed"), "{}", err.1);
         assert!(herdr.calls().is_empty());
+    }
+
+    #[test]
+    fn a_spidair_project_tab_types_its_program_into_the_shell_and_starts_no_herdr_agent() {
+        let (root, proj, conv) = omp_setup("spidair-project");
+        let herdr = FakeHerdr::new();
+        let ctx = bridge_ctx(&root, vec![conv.clone()], &herdr, Duration::from_secs(1));
+        let path = testkit::path_with(&root.join("bin"), &["spidair"]);
+        let repo = catalog::repo_id(&proj.display().to_string());
+        let reply = create(&ctx, &path, json!({ "worktree": repo, "agent": "spidair" })).unwrap();
+        let terminal = terminal_of(&reply);
+        let calls = herdr.calls();
+        assert!(!calls.iter().any(|c| c == "agent.start"), "herdr has no spidair kind: {calls:?}");
+        assert!(calls.iter().any(|c| c == "pane.send_keys"), "the program is entered: {calls:?}");
+        let pane = herdr.pane_of(&terminal).unwrap();
+        assert_eq!(herdr.sends(), vec![(pane.pane_id.clone(), "spidair".to_string())]);
+        assert_eq!(terminals::owner_of(&*herdr, &terminal), Some(repo));
+        assert!(listed_for(&ctx, &conv).is_empty(), "no conversation owns a fresh spidair pane");
     }
 
     #[test]
@@ -813,7 +861,8 @@ mod tests {
     fn installed_lists_the_agents_whose_program_is_present_in_table_order() {
         assert_eq!(installed(|p| p == "omp" || p == "agy"), vec!["omp", "antigravity"]);
         assert!(installed(|_| false).is_empty());
-        assert_eq!(installed(|_| true), vec!["claude", "omp", "opencode", "pi", "antigravity"]);
+        assert_eq!(installed(|_| true), vec!["claude", "omp", "opencode", "pi", "antigravity", "spidair"]);
+        assert_eq!(installed(|p| p == "spidair"), vec!["spidair"]);
     }
 
     #[test]
@@ -963,6 +1012,20 @@ mod tests {
         let last = calls.last().unwrap();
         assert_eq!(last.0, "tab.close");
         assert_eq!(last.1, json!({ "tab_id": "w1:t2" }));
+    }
+
+    #[test]
+    fn a_spidair_start_whose_program_cannot_be_typed_closes_the_tab_it_made() {
+        let fake = FakeAnswers::new(|method| match method {
+            "pane.send_text" => Err("pane is gone".to_string()),
+            other => answer_ok(other),
+        });
+        let spidair = AGENTS.iter().find(|kind| kind.id == "spidair").unwrap();
+        let err = open_terminal(&fake, &Launch::default(), Path::new("/tmp/proj"), Some(spidair)).unwrap_err();
+        assert_eq!(err, ("agent_not_started", "could not start spidair in herdr: pane is gone".to_string()));
+        let calls = fake.calls();
+        assert!(!calls.iter().any(|(m, _)| m == "agent.start"), "no herdr agent kind for spidair");
+        assert_eq!(calls.last().unwrap().0, "tab.close");
     }
 
     #[test]
