@@ -93,9 +93,15 @@ describe('MachineHistoryListItem', () => {
     if (header === undefined) {
       throw new Error('no day header')
     }
-    expect(textOf(tree.mount(MachineHistoryListItem, { item: header, onOpen: () => {} }))).toBe(
-      'Today'
-    )
+    expect(
+      textOf(
+        tree.mount(MachineHistoryListItem, {
+          item: header,
+          onOpen: () => {},
+          resumingWorktreeId: null
+        })
+      )
+    ).toBe('Today')
   })
 
   it('renders a session row that opens its session', () => {
@@ -106,10 +112,26 @@ describe('MachineHistoryListItem', () => {
     if (item === undefined) {
       throw new Error('no session row for s1')
     }
-    const renderer = tree.mount(MachineHistoryListItem, { item, onOpen })
+    const renderer = tree.mount(MachineHistoryListItem, { item, onOpen, resumingWorktreeId: null })
     expect(textOf(renderer)).toContain('title s1')
     expect(textOf(renderer)).toContain('alpha')
     act(() => findByLabel(renderer, 'title s1, alpha').props.onPress())
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ worktreeId: 's1' }))
+  })
+
+  it('marks the row being resumed and holds the others', () => {
+    const item = items.find(
+      (entry) => entry.kind === 'session' && entry.session.worktreeId === 's1'
+    )
+    if (item === undefined) {
+      throw new Error('no session row for s1')
+    }
+    const renderer = tree.mount(MachineHistoryListItem, {
+      item,
+      onOpen: () => {},
+      resumingWorktreeId: 's1'
+    })
+    expect(textOf(renderer)).toContain('Resuming…')
+    expect(findByLabel(renderer, 'title s1, alpha').props.disabled).toBe(true)
   })
 })

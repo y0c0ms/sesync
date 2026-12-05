@@ -11,10 +11,10 @@ export type ResumeResult = { ok: true; handle: string } | { ok: false; error: st
 // Resuming opens the conversation's own worktree with its harness, the same create the app's empty session screen sends.
 export function useResumeSession(hostId: string | undefined): {
   resume: (session: HistorySession) => Promise<ResumeResult>
-  busy: boolean
+  resumingWorktreeId: string | null
 } {
   const { client, state: connState } = useHostClient(hostId)
-  const [busy, setBusy] = useState(false)
+  const [resumingWorktreeId, setResumingWorktreeId] = useState<string | null>(null)
 
   const resume = useCallback(
     async (session: HistorySession): Promise<ResumeResult> => {
@@ -27,7 +27,7 @@ export function useResumeSession(hostId: string | undefined): {
           error: `${harnessLabel(session.harness)} sessions cannot be resumed from the phone yet.`
         }
       }
-      setBusy(true)
+      setResumingWorktreeId(session.worktreeId)
       try {
         const clientMutationId = `machine-resume:${Date.now().toString(36)}-${Math.random()
           .toString(36)
@@ -47,11 +47,11 @@ export function useResumeSession(hostId: string | undefined): {
           error: error instanceof Error ? error.message : 'Could not resume the session.'
         }
       } finally {
-        setBusy(false)
+        setResumingWorktreeId(null)
       }
     },
     [client, connState]
   )
 
-  return { resume, busy }
+  return { resume, resumingWorktreeId }
 }

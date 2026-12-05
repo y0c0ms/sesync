@@ -16,10 +16,8 @@ import { machineStatusLine } from './machine-status-line'
 import type { HistorySession } from './machine-history'
 import { machinePageStyles as styles } from './machine-page-styles'
 import type { StartAgentInput } from './machine-start-plan'
-import { MachineSessionSheet } from './machine-session-sheet'
 import { MachineStartSheet } from './machine-start-sheet'
 import { useHerdrPanes } from './use-herdr-panes'
-import { useOpenMachineRoute } from './use-open-machine-route'
 import { useOpenPaneSession } from './use-open-pane-session'
 import { useResumeSession } from './use-resume-session'
 import { useSesyncHistory, type SesyncHistoryState } from './use-sesync-history'
@@ -32,7 +30,6 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
   const now = useNow(60_000)
   const { state: connState } = useHostClient(hostId)
   const machineName = useHostDescriptor(hostId)?.machineName ?? hostId
-  const openMachineRoute = useOpenMachineRoute()
   const openPaneSession = useOpenPaneSession(hostId)
   const openHostEdit = useOpenMobileHostEdit()
   const forceReconnect = useForceReconnect()
@@ -46,8 +43,7 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
   const [startOpen, setStartOpen] = useState(false)
   const folders = useStartFolderChoices(hostId, startOpen)
   const [startError, setStartError] = useState<string | null>(null)
-  const [sessionSheet, setSessionSheet] = useState<HistorySession | null>(null)
-  const [sessionError, setSessionError] = useState<string | null>(null)
+  const [resumeError, setResumeError] = useState<string | null>(null)
   const [paneError, setPaneError] = useState<string | null>(null)
 
   const statusLine = machineStatusLine({
@@ -94,31 +90,19 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
 
   const resumeSession = useCallback(
     async (session: HistorySession) => {
-      setSessionError(null)
+      setResumeError(null)
       const result = await resume.resume(session)
       if (result.ok) {
-        setSessionSheet(null)
         refreshAll()
         const opened = await openPaneSession(session.worktreeId, result.handle)
         if (!opened.ok) {
           setPaneError(opened.error)
         }
       } else {
-        setSessionError(result.error)
+        setResumeError(result.error)
       }
     },
     [openPaneSession, refreshAll, resume]
-  )
-
-  const readSession = useCallback(
-    (session: HistorySession) => {
-      setSessionSheet(null)
-      openMachineRoute({
-        name: '[hostId]/agent-history/[worktreeId]',
-        params: { hostId, worktreeId: session.worktreeId }
-      })
-    },
-    [hostId, openMachineRoute]
   )
 
   return (
@@ -149,7 +133,13 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
       <FlatList
         data={history.items}
         keyExtractor={(item) => item.key}
-        renderItem={({ item }) => <MachineHistoryListItem item={item} onOpen={setSessionSheet} />}
+        renderItem={({ item }) => (
+          <MachineHistoryListItem
+            item={item}
+            resumingWorktreeId={resume.resumingWorktreeId}
+            onOpen={resumeSession}
+          />
+        )}
         ListHeaderComponent={
           <View>
             <MachineLiveSection
@@ -167,6 +157,7 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
               query={query}
               onQueryChange={setQuery}
             />
+            {resumeError ? <Text style={styles.errorText}>{resumeError}</Text> : null}
           </View>
         }
         ListEmptyComponent={<HistoryNotice history={history} onRetry={history.refresh} />}
@@ -180,14 +171,6 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
           onClose={() => setStartOpen(false)}
         />
       ) : null}
-      <MachineSessionSheet
-        session={sessionSheet}
-        busy={resume.busy}
-        actionError={sessionError}
-        onResume={resumeSession}
-        onRead={readSession}
-        onClose={() => setSessionSheet(null)}
-      />
     </View>
   )
 }

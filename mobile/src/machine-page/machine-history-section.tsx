@@ -70,27 +70,32 @@ export function MachineHistoryFilters({
 
 export function MachineHistoryListItem({
   item,
+  resumingWorktreeId,
   onOpen
 }: {
   item: HistoryListItem
+  resumingWorktreeId: string | null
   onOpen: (session: HistorySession) => void
 }) {
   if (item.kind === 'day') {
     return <Text style={styles.dayHeader}>{item.label}</Text>
   }
   const { session } = item
+  const resuming = resumingWorktreeId === session.worktreeId
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${session.title}, ${session.folder}`}
+      accessibilityState={{ busy: resuming }}
+      disabled={resumingWorktreeId !== null}
       onPress={() => onOpen(session)}
-      style={styles.sessionRow}
+      style={[styles.sessionRow, resumingWorktreeId !== null && !resuming && styles.disabled]}
     >
       <Text style={styles.sessionTitle} numberOfLines={1}>
         {session.title}
       </Text>
       <Text style={styles.sessionMeta} numberOfLines={1}>
-        {session.folder} · {clockLabel(session.updatedAt)}
+        {resuming ? 'Resuming…' : `${session.folder} · ${clockLabel(session.updatedAt)}`}
       </Text>
     </Pressable>
   )

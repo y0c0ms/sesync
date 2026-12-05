@@ -295,25 +295,10 @@ describe('machine page with a host', () => {
     expect(host.push).not.toHaveBeenCalled()
   })
 
-  it('reads a not-running session without resuming it', async () => {
-    const renderer = await mountPage()
-    await pressAsync(renderer, 'Night run, SkillsOutlie')
-    await pressAsync(renderer, 'Read it (no resume)')
-    expect(host.push).toHaveBeenCalledWith({
-      pathname: '/h/[hostId]/agent-history/[worktreeId]',
-      params: { hostId: HOST_ID, worktreeId: 'wt-old' }
-    })
-    expect(requestsFor('session.tabs.createTerminal')).toHaveLength(0)
-  })
-
   it('resumes a not-running session in its folder and refreshes the lists', async () => {
     const renderer = await mountPage()
     await pressAsync(renderer, 'claude, 1 session')
     await pressAsync(renderer, 'Lesson, CodeTeacher')
-    await pressAsync(renderer, 'Resume in a new herdr pane')
-    expect(
-      renderer.root.findAll((node) => node.props.accessibilityLabel === 'Read it (no resume)')
-    ).toHaveLength(0)
     expect(requestsFor('session.tabs.createTerminal')).toEqual([
       [
         'session.tabs.createTerminal',
@@ -331,7 +316,6 @@ describe('machine page with a host', () => {
   it('resumes a spidair session with its own agent kind in its folder', async () => {
     const renderer = await mountPage()
     await pressAsync(renderer, 'Night run, SkillsOutlie')
-    await pressAsync(renderer, 'Resume in a new herdr pane')
     expect(requestsFor('session.tabs.createTerminal')).toEqual([
       [
         'session.tabs.createTerminal',
@@ -344,6 +328,22 @@ describe('machine page with a host', () => {
         params: { hostId: HOST_ID, worktreeId: 'wt-old', paneKey: `tab-new:${LEAF_NEW}` }
       }
     ])
+  })
+
+  it('shows the host refusal on the not-running list when a resume fails', async () => {
+    sendRequest.mockImplementation(async (method) =>
+      method === 'session.tabs.createTerminal'
+        ? {
+            id: 'reply',
+            ok: false,
+            error: { code: 'bad_request', message: 'this host cannot resume the agent' }
+          }
+        : answer(method)
+    )
+    const renderer = await mountPage()
+    await pressAsync(renderer, 'Night run, SkillsOutlie')
+    expect(textOf(renderer)).toContain('this host cannot resume the agent')
+    expect(host.push).not.toHaveBeenCalled()
   })
 
   it('starts a host agent in a project folder', async () => {
