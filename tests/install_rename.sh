@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install over a binary that is running. The sesync services keep their binaries open, and a plain `cp` over a
 # running executable fails with "Text file busy"; install.sh renames a temp file over the target instead. This copies
-# install.sh into a throwaway tree with stand-in binaries, starts a busy copy of an ELF binary (/bin/sleep) at a target
+# install.sh into a throwaway tree with stand-in binaries, starts a busy copy of an ELF binary (bash) at a target
 # path, installs over it, and checks the install succeeded, the new file is in place and the running one still runs.
 # Exit 0 only if every step passes. Linux only (it needs a binary that the kernel refuses to overwrite).
 set -eu
@@ -14,7 +14,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-SLEEP=$(command -v sleep)
+SLEEP=$(command -v bash)  # an ELF that ignores argv[0] (ubuntu runners have a multi-call coreutils sleep)
 ROOT="$SB/root"
 PREFIX="$SB/prefix"
 mkdir -p "$ROOT/sesync-lock/target/release" "$ROOT/sesync-conv/target/release" "$ROOT/sesync/target/release"
@@ -33,8 +33,7 @@ sh "$ROOT/install.sh" --no-build --no-service --prefix "$PREFIX" > /dev/null
 
 echo "== a busy binary sits at the target path"
 cp "$SLEEP" "$PREFIX/bin/sesync"
-# Run it under the name `sleep`: on multi-call coreutils (uutils, busybox) the binary picks its tool from argv[0].
-bash -c 'exec -a sleep "$0" 300' "$PREFIX/bin/sesync" &
+"$PREFIX/bin/sesync" -c 'while :; do sleep 1; done' &
 BUSY_PID=$!
 # Only Linux refuses a write into a running executable (ETXTBSY); macOS allows it, so the precondition is Linux-only.
 if [ "$(uname -s)" = Linux ] && cp "$SLEEP" "$PREFIX/bin/sesync" 2>/dev/null; then
