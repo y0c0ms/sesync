@@ -1,4 +1,4 @@
-import { act } from 'react-test-renderer'
+import { act, type ReactTestInstance } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('react-native', () => ({
@@ -31,6 +31,7 @@ const ALPHA: FolderChoice = {
   worktreeId: 'repo-alpha::/home/u/projects/alpha',
   path: '/home/u/projects/alpha',
   label: 'alpha',
+  startsFresh: true,
   lastActivityAt: 1
 }
 const BETA: FolderChoice = {
@@ -38,6 +39,7 @@ const BETA: FolderChoice = {
   worktreeId: 'repo-beta::/home/u/projects/beta',
   path: '/home/u/projects/beta',
   label: 'beta',
+  startsFresh: true,
   lastActivityAt: 0
 }
 
@@ -77,6 +79,20 @@ describe('MachineStartSheet', () => {
     act(() => findByLabel(renderer, 'Filter folders').props.onChangeText('bet'))
     expect(findByLabel(renderer, 'beta').props.accessibilityLabel).toBe('beta')
     expect(textOf(renderer)).not.toContain('alpha')
+  })
+
+  it('labels a conversation-only folder as a resume, and a project as a fresh start', () => {
+    const renderer = tree.mount(MachineStartSheet, {
+      folders: folders({ choices: [ALPHA, { ...BETA, startsFresh: false }] }),
+      busy: false,
+      actionError: null,
+      onStart: () => {},
+      onClose: () => {}
+    })
+    const resumeText = (row: ReactTestInstance) =>
+      row.findAll((node) => node.type === 'Text' && node.props.children === 'resume')
+    expect(resumeText(findByLabel(renderer, 'beta'))).toHaveLength(1)
+    expect(resumeText(findByLabel(renderer, 'alpha'))).toHaveLength(0)
   })
 
   it('hides the first prompt for a shell', () => {
