@@ -304,6 +304,23 @@ async fn admin_roster<S: Store + Send + 'static>(State(s): State<Shared<S>>, hea
 #[derive(Deserialize)]
 struct AdminDeclineBody { space: String, member: String, machine: String }
 
+/// Close a team's SR2 records: the team then accepts SR3 only (`Service::close_sr2`).
+#[derive(Deserialize)]
+struct AdminSr2CloseBody { space: String }
+
+async fn admin_sr2_close<S: Store + Send + 'static>(State(s): State<Shared<S>>, headers: HeaderMap, body: Bytes) -> Response {
+    let auth = auth_header(&headers);
+    if !is_admin(&s, auth.as_deref()) {
+        return counted(&s, "admin", respond((403, json!({"error": "admin only"}))));
+    }
+    let body: AdminSr2CloseBody = match parse(&body) { Ok(b) => b, Err(r) => return r };
+    let r = run(s.clone(), move |svc, _now| match svc.close_sr2(&body.space) {
+        Ok(()) => (200, json!({"space": body.space, "sr2_closed": true})),
+        Err(e) => crate::http::error_response(&e),
+    }).await;
+    counted(&s, "admin", r)
+}
+
 async fn admin_decline<S: Store + Send + 'static>(State(s): State<Shared<S>>, headers: HeaderMap, body: Bytes) -> Response {
     let auth = auth_header(&headers);
     if !is_admin(&s, auth.as_deref()) {
@@ -428,6 +445,7 @@ pub fn router<S: Store + Send + 'static>(state: Shared<S>) -> Router {
         .route("/admin/list", post(admin_list::<S>).layer(DefaultBodyLimit::max(MAX_CONTROL_BODY)))
         .route("/admin/roster", post(admin_roster::<S>).layer(DefaultBodyLimit::max(MAX_CONTROL_BODY)))
         .route("/admin/decline", post(admin_decline::<S>).layer(DefaultBodyLimit::max(MAX_CONTROL_BODY)))
+        .route("/admin/sr2-close", post(admin_sr2_close::<S>).layer(DefaultBodyLimit::max(MAX_CONTROL_BODY)))
         .route("/record/read", post(read_record::<S>).layer(DefaultBodyLimit::max(MAX_CONTROL_BODY)))
         .route("/record", post(write_record::<S>).layer(DefaultBodyLimit::max(MAX_SESSION_BODY)))
         .route("/record/sealed/read", post(read_sealed::<S>).layer(DefaultBodyLimit::max(MAX_CONTROL_BODY)))

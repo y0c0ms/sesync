@@ -6,8 +6,9 @@
 use sesync::device_keys::{load_or_create, DeviceFile};
 use sesync::sealed::{open_for_device, open_stored_for_writer, seal_for_devices, SealError, Trust, MAX_SESSION_BYTES};
 use sesync_team::membership::{device_entry, Device, MemberList};
-use sesync_team::session_keys::{open_session_bound, seal_session_bound, session_aad, unwrap_for, wrap_for, DataKey, Wrap};
-use sesync_team::signed_records::{open_record, seal_record, Binding};
+use sesync_team::kem_wrap;
+use sesync_team::session_keys::{open_session_bound, seal_session_bound, session_aad, wrap_for, DataKey};
+use sesync_team::signed_records::{open_record, seal_record, seal_sr2_record, Binding};
 
 fn dir(name: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!("sesync-sealed-{}-{name}", std::process::id()));
@@ -184,41 +185,29 @@ fn a_v1_record_is_refused_as_unsupported() {
 // way a reader does, but stop before the codec step, so a test can see the tag byte; and they craft
 // records with an arbitrary framed body, so a test can feed the reader a body no writer would make.
 
-/// Split the payload the way `seal_for_devices` frames it: wraps, then the body.
-fn split_payload(b: &[u8]) -> (Vec<Wrap>, Vec<u8>) {
-    let mut i = 0usize;
-    let u32_at = |i: &mut usize| {
-        let n = u32::from_be_bytes(b[*i..*i + 4].try_into().unwrap()) as usize;
-        *i += 4;
-        n
-    };
-    let count = u32_at(&mut i);
-    let mut wraps = Vec::new();
-    for _ in 0..count {
-        let dl = u32_at(&mut i);
-        let device = b[i..i + dl].to_vec();
-        i += dl;
-        let sl = u32_at(&mut i);
-        let sealed = b[i..i + sl].to_vec();
-        i += sl;
-        wraps.push(Wrap { device, sealed });
-    }
-    (wraps, b[i..].to_vec())
-}
-
 /// The framed body (codec byte, then data) as a reader recovers it, before any codec step.
 fn framed_body(reader: &DeviceFile, t: &Trust, space: &str, conv: &str, record: &[u8]) -> Vec<u8> {
     let opened = open_record(&t.verifier().unwrap(), &expect(space, conv), record).unwrap();
-    let (wraps, body) = split_payload(&opened.content);
-    let key = unwrap_for(&team_device(reader), &wraps).unwrap();
-    open_session_bound(&key, &session_aad(space, conv, opened.sequence), &body).unwrap()
+    let (wraps, body) = kem_wrap::decode_payload(&opened.content).unwrap();
+    let key = kem_wrap::unwrap_for(&team_device(reader).kem_decapsulation().unwrap(), &wraps).unwrap();
+    open_session_bound(&key, &session_aad(space, conv, opened.sequence), body).unwrap()
 }
 
-/// A record whose body is `framed` (already codec-tagged), sealed the way a writer seals one.
+/// A record whose body is `framed` (already codec-tagged), sealed the way a writer seals one (SR3).
 fn craft(writer: &DeviceFile, t: &Trust, space: &str, conv: &str, sequence: u64, framed: &[u8]) -> Vec<u8> {
     let key = DataKey::random();
     let body = seal_session_bound(&key, &session_aad(space, conv, sequence), framed).unwrap();
-    let boxes = t.box_keys().unwrap();
+    let wraps = kem_wrap::wrap_for(&key, &t.kem_keys().unwrap()).unwrap();
+    let payload = kem_wrap::encode_payload(&wraps, &body);
+    seal_record(&team_device(writer), t.version().unwrap(), sequence, space, conv, &payload).unwrap()
+}
+
+/// A record in the classical SR2 container, as the transition still has to read it: the data key wrapped to
+/// each device's box key, then the body. Nothing writes this any more.
+fn craft_sr2(writer: &DeviceFile, t: &Trust, space: &str, conv: &str, sequence: u64, framed: &[u8]) -> Vec<u8> {
+    let key = DataKey::random();
+    let body = seal_session_bound(&key, &session_aad(space, conv, sequence), framed).unwrap();
+    let boxes = t.verifier().unwrap().box_keys();
     let wraps = wrap_for(&key, &boxes).unwrap();
     let mut payload = (wraps.len() as u32).to_be_bytes().to_vec();
     for w in &wraps {
@@ -228,7 +217,7 @@ fn craft(writer: &DeviceFile, t: &Trust, space: &str, conv: &str, sequence: u64,
         payload.extend_from_slice(&w.sealed);
     }
     payload.extend_from_slice(&body);
-    seal_record(&team_device(writer), t.version().unwrap(), sequence, space, conv, &payload).unwrap()
+    seal_sr2_record(&team_device(writer), t.version().unwrap(), sequence, space, conv, &payload).unwrap()
 }
 
 /// About `size` bytes of journal-like JSON lines: the shape a real session has, with repeated keys
@@ -380,4 +369,51 @@ fn a_session_over_the_size_limit_is_refused_on_seal() {
     let r2 = seal_for_devices(&writer, &t, "personal", "ses_big", 1, &too_big);
     assert_eq!(r2.unwrap_err(), SealError::TooLarge, "a writer never makes a record its readers refuse");
     for d in [&w, &r] { let _ = std::fs::remove_dir_all(d); }
+}
+
+#[test]
+fn a_new_session_record_is_sealed_as_sr3_and_opens_as_sr3() {
+    let w = dir("s3w"); let r = dir("s3r");
+    let admin = Device::generate();
+    let writer = load_or_create(&w).unwrap();
+    let reader = load_or_create(&r).unwrap();
+    let t = trust(&admin, &[&writer, &reader]);
+    let rec = seal_for_devices(&writer, &t, "personal", "ses_s3", 1, b"post-quantum text").unwrap();
+    assert_eq!(&rec[..3], b"SR3", "a new session is never written as SR2");
+    let opened = open_for_device(&reader, &t, &expect("personal", "ses_s3"), &rec).unwrap();
+    assert_eq!(opened.content, b"post-quantum text".to_vec());
+    assert_eq!(opened.format, sesync_team::signed_records::Format::Sr3);
+    for d in [&w, &r] { let _ = std::fs::remove_dir_all(d); }
+}
+
+#[test]
+fn an_sr2_session_record_still_opens_for_reading_during_the_transition() {
+    let w = dir("s2w"); let r = dir("s2r");
+    let admin = Device::generate();
+    let writer = load_or_create(&w).unwrap();
+    let reader = load_or_create(&r).unwrap();
+    let t = trust(&admin, &[&writer, &reader]);
+    let rec = craft_sr2(&writer, &t, "personal", "ses_old", 1, &[0x00, b'o', b'l', b'd']);
+    assert_eq!(&rec[..3], b"SR2");
+    let opened = open_for_device(&reader, &t, &expect("personal", "ses_old"), &rec).unwrap();
+    assert_eq!(opened.content, b"old".to_vec(), "existing team data is not lost");
+    assert_eq!(opened.format, sesync_team::signed_records::Format::Sr2);
+    for d in [&w, &r] { let _ = std::fs::remove_dir_all(d); }
+}
+
+#[test]
+fn a_session_seal_to_a_device_without_a_kem_key_is_refused_naming_it() {
+    let w = dir("nkw"); let old = dir("nko");
+    let admin = Device::generate();
+    let writer = load_or_create(&w).unwrap();
+    let old_device = load_or_create(&old).unwrap();
+    // The old device's entry is the 64-byte layout: its signing key and box key only.
+    let mut legacy = old_device.public_signing().to_vec();
+    legacy.extend_from_slice(old_device.public_box());
+    let entries = vec![device_entry(&team_device(&writer)), legacy.clone()];
+    let t = Trust::new(admin.public_key(), MemberList::new(1, entries).sign(&admin).to_bytes());
+    let err = seal_for_devices(&writer, &t, "personal", "ses_nk", 1, b"x").unwrap_err();
+    assert_eq!(err, SealError::NoKemKey { device: sesync_team::membership::fingerprint(&legacy) },
+        "the error names the device, and nothing is sealed");
+    for d in [&w, &old] { let _ = std::fs::remove_dir_all(d); }
 }

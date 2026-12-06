@@ -1,6 +1,6 @@
 //! The session summary a machine publishes: which sessions it offers, their titles, where they
 //! are filed, and how their pane stands, as one short record. It is sealed and signed before it
-//! leaves the machine (`sealed::seal_summary_for_devices`), so the service stores bytes it cannot open.
+//! leaves the machine (`sealed::seal_for_devices`), so the service stores bytes it cannot open.
 //!
 //! The fingerprint is what the pusher compares: the same catalog and pane state give the same
 //! fingerprint, so an unchanged machine pushes nothing. The JSON inside the sealed record is

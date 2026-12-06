@@ -70,7 +70,7 @@ pub struct TeamSealer {
 impl SummarySealer for TeamSealer {
     fn seal(&self, version: u64, summary: &Summary) -> Result<Vec<u8>, String> {
         let plain = serde_json::to_vec(summary).map_err(|e| e.to_string())?;
-        sealed::seal_summary_for_devices(&self.device, &self.trust, &self.space, &format!("machine:{}", self.machine),
+        sealed::seal_for_devices(&self.device, &self.trust, &self.space, &format!("machine:{}", self.machine),
             version, &plain)
             .map_err(|e| format!("cannot seal the summary: {e:?}"))
     }

@@ -1,12 +1,16 @@
-//! Signed records, format v2. A record is the author's device key, the member-list version it was
-//! sealed under, the sequence it was sealed at, the space and conversation it belongs to, and the
-//! sealed content. The author's signature covers every byte except the signature itself, so
-//! moving a record to another space or conversation, or changing its sequence, breaks it.
+//! Signed records. A record is the author's device key, the member-list version it was sealed under,
+//! the sequence it was sealed at, the space and conversation it belongs to, and the sealed content.
+//! The author's signature covers every byte except the signature itself, so moving a record to another
+//! space or conversation, or changing its sequence, breaks it.
 //!
-//! Layout (integers big-endian):
-//!   "SR2" (3) || author (32, Ed25519 public key) || list_version (8) || sequence (8)
+//! Layout (integers big-endian), the same for both containers:
+//!   "SR2" or "SR3" (3) || author (32, Ed25519 public key) || list_version (8) || sequence (8)
 //!   || space_len (2) || space (utf8) || conv_len (2) || conversation (utf8)
 //!   || sig (64) || content (rest)
+//!
+//! The two containers differ only in the magic and in how the content wraps the data key. SR3
+//! (post-quantum, `kem_wrap`) is what every new record is sealed as. SR2 (classical, `session_keys`) is
+//! read for a transition and never written again. A summary reader accepts SR3 only.
 //!
 //! The sequence is the conversation's lease version, which only increases, so a reader that has
 //! seen sequence N for a conversation refuses anything older. A reader accepts a record only when
@@ -19,9 +23,8 @@
 
 use crate::membership::{Device, Verifier};
 
-const MAGIC: &[u8; 3] = b"SR2";
-/// A summary record: the same container as SR2, its data key wrapped per device with ML-KEM-768 (`kem_wrap`).
-const SUMMARY_MAGIC: &[u8; 3] = b"SR3";
+const SR2: &[u8; 3] = b"SR2";
+const SR3: &[u8; 3] = b"SR3";
 const AUTHOR_LEN: usize = 32;
 const SIG_LEN: usize = 64;
 
@@ -46,6 +49,15 @@ pub enum RecordError {
     ClassicalSummary,
 }
 
+/// Which container a record is in, and so which wrap its content carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    /// The classical wrap. Read only, never written.
+    Sr2,
+    /// The post-quantum wrap. Every new record.
+    Sr3,
+}
+
 /// What a reader expects a record to be: the space and conversation it was read from, and the
 /// lowest sequence it will accept (the highest it has already seen, or 0).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,33 +67,42 @@ pub struct Binding {
     pub min_sequence: u64,
 }
 
-/// A record that passed every check: its content, and the sequence and list version it was sealed
-/// under.
+/// A record that passed every check: its content, and the sequence, list version and container it
+/// was sealed under.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Opened {
     pub content: Vec<u8>,
     pub sequence: u64,
     pub list_version: u64,
+    pub format: Format,
 }
 
-/// Build a v2 signed record for `content`, written by `author` under list version `list_version`,
-/// at `sequence`, for `space` and `conversation`.
+/// Which containers a check accepts: a session reader takes both, a summary reader SR3 only.
+#[derive(Clone, Copy)]
+enum Accept {
+    Sessions,
+    Summaries,
+}
+
+/// Build an SR3 record for `content`, the `kem_wrap` payload, written by `author` under list version
+/// `list_version`, at `sequence`, for `space` and `conversation`. Session records and summaries alike.
 pub fn seal_record(author: &Device, list_version: u64, sequence: u64, space: &str, conversation: &str,
                    content: &[u8]) -> Result<Vec<u8>, RecordError> {
-    seal_as(MAGIC, author, list_version, sequence, space, conversation, content)
+    seal_as(SR3, author, list_version, sequence, space, conversation, content)
 }
 
-/// Build an SR3 summary record: the same container as `seal_record`, with `content` the `kem_wrap` payload.
-pub fn seal_summary_record(author: &Device, list_version: u64, sequence: u64, space: &str, conversation: &str,
-                           content: &[u8]) -> Result<Vec<u8>, RecordError> {
-    seal_as(SUMMARY_MAGIC, author, list_version, sequence, space, conversation, content)
+/// Build an SR2 record: the classical container, whose content is a `session_keys` payload. No writer uses it
+/// any more; it exists so tests can build the records a transition still has to read.
+pub fn seal_sr2_record(author: &Device, list_version: u64, sequence: u64, space: &str, conversation: &str,
+                       content: &[u8]) -> Result<Vec<u8>, RecordError> {
+    seal_as(SR2, author, list_version, sequence, space, conversation, content)
 }
 
 fn seal_as(magic: &[u8; 3], author: &Device, list_version: u64, sequence: u64, space: &str, conversation: &str,
            content: &[u8]) -> Result<Vec<u8>, RecordError> {
     let space_len = u16::try_from(space.len()).map_err(|_| RecordError::Malformed)?;
     let conv_len = u16::try_from(conversation.len()).map_err(|_| RecordError::Malformed)?;
-    let mut out = Vec::with_capacity(MAGIC.len() + AUTHOR_LEN + 16 + 4 + space.len() + conversation.len()
+    let mut out = Vec::with_capacity(SR3.len() + AUTHOR_LEN + 16 + 4 + space.len() + conversation.len()
         + SIG_LEN + content.len());
     out.extend_from_slice(magic);
     out.extend_from_slice(&author.public_key());
@@ -99,17 +120,20 @@ fn seal_as(magic: &[u8; 3], author: &Device, list_version: u64, sequence: u64, s
     Ok(out)
 }
 
-/// The sequence a v2 record claims, read without checking its signature. Only for numbering: the
+/// The sequence a record claims, read without checking its signature. Only for numbering: the
 /// server uses it to continue a conversation's lease versions after a restart. Never use it to
 /// accept a record; `open_record` is the only check that does that.
 pub fn sequence_of(rec: &[u8]) -> Option<u64> {
-    if rec.len() < MAGIC.len() || &rec[..MAGIC.len()] != MAGIC {
-        return None;
+    parse_as(rec, Accept::Sessions).ok().map(|p| p.sequence)
+}
+
+/// The container of a stored record, read from its magic alone, or None for an unknown one.
+pub fn format_of(rec: &[u8]) -> Option<Format> {
+    match rec.get(..SR3.len())? {
+        m if m == SR2 => Some(Format::Sr2),
+        m if m == SR3 => Some(Format::Sr3),
+        _ => None,
     }
-    let mut cur = Cursor { bytes: rec, at: MAGIC.len() };
-    cur.take(AUTHOR_LEN).ok()?;
-    cur.u64().ok()?;
-    cur.u64().ok()
 }
 
 /// The bytes the signature covers: everything before the signature field, then everything after it.
@@ -151,6 +175,7 @@ impl<'a> Cursor<'a> {
 
 /// A record's fields, split at their offsets. Nothing in it has been checked yet.
 struct Parsed<'a> {
+    format: Format,
     author: &'a [u8],
     list_version: u64,
     sequence: u64,
@@ -161,20 +186,18 @@ struct Parsed<'a> {
     content: &'a [u8],
 }
 
-fn parse(rec: &[u8]) -> Result<Parsed<'_>, RecordError> {
-    parse_as(rec, MAGIC)
-}
-
-/// `parse` for a given magic. A summary reader that meets an SR2 record is told so: that record is the classical
-/// wrap, and it is refused by name rather than as an unknown format.
-fn parse_as<'a>(rec: &'a [u8], magic: &[u8; 3]) -> Result<Parsed<'a>, RecordError> {
-    if rec.len() < MAGIC.len() || &rec[..MAGIC.len()] != magic {
-        if magic == SUMMARY_MAGIC && rec.starts_with(MAGIC) {
-            return Err(RecordError::ClassicalSummary);
-        }
-        return Err(RecordError::UnsupportedFormat);
-    }
-    let mut cur = Cursor { bytes: rec, at: MAGIC.len() };
+/// Split a record's header. A summary reader that meets an SR2 record is told so: that record is the
+/// classical wrap, refused by name rather than as an unknown format.
+fn parse_as(rec: &[u8], accept: Accept) -> Result<Parsed<'_>, RecordError> {
+    let format = match format_of(rec) {
+        Some(Format::Sr3) => Format::Sr3,
+        Some(Format::Sr2) => match accept {
+            Accept::Sessions => Format::Sr2,
+            Accept::Summaries => return Err(RecordError::ClassicalSummary),
+        },
+        None => return Err(RecordError::UnsupportedFormat),
+    };
+    let mut cur = Cursor { bytes: rec, at: SR3.len() };
     let author = cur.take(AUTHOR_LEN)?;
     let list_version = cur.u64()?;
     let sequence = cur.u64()?;
@@ -182,23 +205,23 @@ fn parse_as<'a>(rec: &'a [u8], magic: &[u8; 3]) -> Result<Parsed<'a>, RecordErro
     let conversation = cur.text()?;
     let sig_at = cur.at;
     let sig = cur.take(SIG_LEN)?;
-    Ok(Parsed { author, list_version, sequence, space, conversation, sig_at, sig, content: &rec[cur.at..] })
+    Ok(Parsed { format, author, list_version, sequence, space, conversation, sig_at, sig, content: &rec[cur.at..] })
 }
 
 /// Check a record against the reader's list and the expected binding, and return its content with
-/// its sequence. Checks run in this order: format, parse, space, conversation, list version, author,
-/// signature, sequence floor.
+/// its sequence. Accepts SR2 and SR3 (a session reader in transition). Checks run in this order:
+/// format, parse, space, conversation, list version, author, signature, sequence floor.
 pub fn open_record(verifier: &Verifier, expect: &Binding, rec: &[u8]) -> Result<Opened, RecordError> {
-    open_as(verifier, expect, rec, MAGIC)
+    open_as(verifier, expect, rec, Accept::Sessions)
 }
 
-/// `open_record` for an SR3 summary: the same checks, with the summary's magic.
+/// `open_record` for a summary: SR3 only. An SR2 record is refused as `ClassicalSummary`.
 pub fn open_summary_record(verifier: &Verifier, expect: &Binding, rec: &[u8]) -> Result<Opened, RecordError> {
-    open_as(verifier, expect, rec, SUMMARY_MAGIC)
+    open_as(verifier, expect, rec, Accept::Summaries)
 }
 
-fn open_as(verifier: &Verifier, expect: &Binding, rec: &[u8], magic: &[u8; 3]) -> Result<Opened, RecordError> {
-    let p = parse_as(rec, magic)?;
+fn open_as(verifier: &Verifier, expect: &Binding, rec: &[u8], accept: Accept) -> Result<Opened, RecordError> {
+    let p = parse_as(rec, accept)?;
     if p.space != expect.space {
         return Err(RecordError::WrongSpace);
     }
@@ -219,7 +242,7 @@ fn open_as(verifier: &Verifier, expect: &Binding, rec: &[u8], magic: &[u8; 3]) -
     if p.sequence < expect.min_sequence {
         return Err(RecordError::Rollback { have: expect.min_sequence, got: p.sequence });
     }
-    Ok(Opened { content: p.content.to_vec(), sequence: p.sequence, list_version: p.list_version })
+    Ok(Opened { content: p.content.to_vec(), sequence: p.sequence, list_version: p.list_version, format: p.format })
 }
 
 /// Who sealed a record, under which list version and at which sequence, proven by the record's own
@@ -236,7 +259,7 @@ pub struct Authorship {
 /// but not its list: a valid signature proves who wrote it, not that its author is still a member.
 /// Never use this to accept a record's content; `open_record` is the only check that does that.
 pub fn authorship(expect: &Binding, rec: &[u8]) -> Result<Authorship, RecordError> {
-    let p = parse(rec)?;
+    let p = parse_as(rec, Accept::Sessions)?;
     if p.space != expect.space {
         return Err(RecordError::WrongSpace);
     }
@@ -257,16 +280,16 @@ pub fn authorship(expect: &Binding, rec: &[u8]) -> Result<Authorship, RecordErro
 /// this writer's own text, sealed under a list it may no longer hold. Any other author is refused,
 /// so this never accepts another member's content; use `open_record` for that.
 pub fn open_own(expect: &Binding, me: &[u8], rec: &[u8]) -> Result<Opened, RecordError> {
-    open_own_as(expect, me, rec, MAGIC)
+    open_own_as(expect, me, rec, Accept::Sessions)
 }
 
 /// `open_own` for an SR3 summary the writer sealed itself.
 pub fn open_own_summary(expect: &Binding, me: &[u8], rec: &[u8]) -> Result<Opened, RecordError> {
-    open_own_as(expect, me, rec, SUMMARY_MAGIC)
+    open_own_as(expect, me, rec, Accept::Summaries)
 }
 
-fn open_own_as(expect: &Binding, me: &[u8], rec: &[u8], magic: &[u8; 3]) -> Result<Opened, RecordError> {
-    let p = parse_as(rec, magic)?;
+fn open_own_as(expect: &Binding, me: &[u8], rec: &[u8], accept: Accept) -> Result<Opened, RecordError> {
+    let p = parse_as(rec, accept)?;
     if p.space != expect.space {
         return Err(RecordError::WrongSpace);
     }
@@ -282,5 +305,5 @@ fn open_own_as(expect: &Binding, me: &[u8], rec: &[u8], magic: &[u8; 3]) -> Resu
     if p.sequence < expect.min_sequence {
         return Err(RecordError::Rollback { have: expect.min_sequence, got: p.sequence });
     }
-    Ok(Opened { content: p.content.to_vec(), sequence: p.sequence, list_version: p.list_version })
+    Ok(Opened { content: p.content.to_vec(), sequence: p.sequence, list_version: p.list_version, format: p.format })
 }

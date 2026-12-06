@@ -3,11 +3,13 @@
 //!
 //! Seal: the session is compressed (zstd, or stored raw when that does not make it smaller), tagged
 //! with the codec it used, then encrypted under a fresh data key, bound to its space, conversation
-//! and sequence; that key is wrapped to each device in the team's admin-signed member list; the
-//! result is signed by the writer, and the signature covers the space, conversation and sequence.
+//! and sequence. That key is wrapped to each device in the team's admin-signed member list with
+//! ML-KEM-768 (SR3). A device with no KEM key is refused by name, never skipped. The result is signed
+//! by the writer, and the signature covers the space, conversation and sequence.
 //! Open: the record must be bound to the space and conversation the reader expects, be signed by an
 //! author that same verified list names, be at or above the reader's sequence floor, and the wrap
-//! addressed to this device must open. Nothing is returned as text unless all of that holds.
+//! addressed to this device must open. SR3 opens. SR2 (the classical wrap) still opens for a
+//! transition, but nothing writes it. Nothing is returned as text unless all of that holds.
 //!
 //! The trust root is explicit: a `Trust` holds the admin's public key and the signed list as the
 //! admin sent it. Every use re-verifies the list against the admin key, so a forged or rolled-back
@@ -17,10 +19,10 @@ use sesync_team::membership::{device_entry, fingerprint, Device, MembershipError
 use sesync_team::membership::{SignedList, Verifier};
 use sesync_team::kem_wrap::{self, KemWrapError};
 use sesync_team::session_keys::{
-    open_session_bound, seal_session_bound, session_aad, unwrap_for, wrap_for, DataKey, Wrap,
+    open_session_bound, seal_session_bound, session_aad, unwrap_for, DataKey, Wrap,
 };
 use sesync_team::signed_records::{
-    authorship, open_own, open_own_summary, open_record, open_summary_record, seal_record, seal_summary_record, Binding,
+    authorship, open_own, open_own_summary, open_record, open_summary_record, seal_record, Binding, Format,
     Opened, RecordError,
 };
 
@@ -47,7 +49,7 @@ pub enum SealError {
     TooLarge,
     /// A summary is sealed under the classical SR2 wrap. Refused; the machine re-pushes it as SR3.
     ClassicalSummary,
-    /// A listed device has no ML-KEM-768 key, so a summary cannot be wrapped to it. `device` names it
+    /// A listed device has no ML-KEM-768 key, so a record cannot be wrapped to it. `device` names it
     /// (its fingerprint, as the roster shows it). Refused, never skipped.
     NoKemKey { device: String },
     Crypto(String),
@@ -111,12 +113,7 @@ impl Trust {
         Ok(SignedList::from_bytes(&self.signed_list).map_err(|_| SealError::Malformed)?.list.version)
     }
 
-    /// The X25519 box keys of the listed devices: who a new session key may be wrapped to.
-    pub fn box_keys(&self) -> Result<Vec<Vec<u8>>, SealError> {
-        Ok(self.verifier()?.box_keys())
-    }
-
-    /// The ML-KEM-768 public keys of the listed devices: who a summary's data key is wrapped to. A device with no
+    /// The ML-KEM-768 public keys of the listed devices: who a record's data key is wrapped to. A device with no
     /// KEM key is an error naming it.
     pub fn kem_keys(&self) -> Result<Vec<Vec<u8>>, SealError> {
         self.verifier()?.kem_keys().map_err(|e| match e {
@@ -131,19 +128,22 @@ fn as_device(d: &DeviceFile) -> Result<Device, SealError> {
     d.device().map_err(|_| SealError::Malformed)
 }
 
-/// Seal `plain` for the devices in the team's verified list and sign it as `writer`. The record is
-/// for `space` and `conversation` at `sequence` (the conversation's lease version), and all three
-/// are bound into both the body's encryption and the signature. The recipients come from the
-/// verified list alone: revocation narrows them.
+/// Seal `plain` as an SR3 record for the devices in the team's verified list, signed as `writer`. The record is
+/// for `space` and `conversation` at `sequence` (the conversation's lease version), and all three are bound into
+/// both the body's encryption and the signature. The data key is wrapped to each device's ML-KEM-768 key; a
+/// device without one is refused by name. The recipients come from the verified list alone: revocation narrows them.
 pub fn seal_for_devices(writer: &DeviceFile, trust: &Trust, space: &str, conversation: &str,
                         sequence: u64, plain: &[u8]) -> Result<Vec<u8>, SealError> {
     let key = DataKey::random();
     let aad = session_aad(space, conversation, sequence);
     let framed = encode_body(plain)?;
     let body = seal_session_bound(&key, &aad, &framed).map_err(|e| SealError::Crypto(format!("{e:?}")))?;
-    let boxes = trust.box_keys()?;
-    let wraps = wrap_for(&key, &boxes).map_err(|e| SealError::Crypto(format!("{e:?}")))?;
-    let payload = encode_payload(&wraps, &body);
+    let kems = trust.kem_keys()?;
+    let wraps = kem_wrap::wrap_for(&key, &kems).map_err(|e| match e {
+        KemWrapError::NoKemKey { fingerprint } => SealError::NoKemKey { device: fingerprint },
+        other => SealError::Crypto(format!("{other:?}")),
+    })?;
+    let payload = kem_wrap::encode_payload(&wraps, &body);
     let author = as_device(writer)?;
     let version = trust.version()?;
     seal_record(&author, version, sequence, space, conversation, &payload).map_err(SealError::from)
@@ -151,14 +151,15 @@ pub fn seal_for_devices(writer: &DeviceFile, trust: &Trust, space: &str, convers
 
 /// Open a record for `reader` against the team's verified list. The record must be bound to
 /// `expect` (its space, conversation and sequence floor), signed by a listed author, and wrapped to
-/// this device. Returns the session text with the record's sequence.
+/// this device. SR3 and SR2 both open; the wrap is opened by the record's own container.
+/// Returns the session text with the record's sequence.
 pub fn open_for_device(reader: &DeviceFile, trust: &Trust, expect: &Binding, record: &[u8])
     -> Result<Opened, SealError>
 {
     let verifier = trust.verifier()?;
     let opened = open_record(&verifier, expect, record)?;
-    let text = unseal_content(reader, &expect.space, &expect.conversation, opened.sequence, &opened.content)?;
-    Ok(Opened { content: text, sequence: opened.sequence, list_version: opened.list_version })
+    let text = unseal_format(reader, expect, &opened)?;
+    Ok(Opened { content: text, ..opened })
 }
 
 /// The session text of a record this device wrote itself, whatever member list it was sealed under:
@@ -166,7 +167,7 @@ pub fn open_for_device(reader: &DeviceFile, trust: &Trust, expect: &Binding, rec
 /// refused. Only a writer reading back its own last push uses this; readers use `open_for_device`.
 pub fn open_own_for_device(reader: &DeviceFile, expect: &Binding, record: &[u8]) -> Result<Vec<u8>, SealError> {
     let opened = open_own(expect, reader.public_signing(), record)?;
-    unseal_content(reader, &expect.space, &expect.conversation, opened.sequence, &opened.content)
+    unseal_format(reader, expect, &opened)
 }
 
 /// The session text of a stored record, for a writer checking it before it writes (the team push
@@ -183,25 +184,6 @@ pub fn open_stored_for_writer(reader: &DeviceFile, trust: &Trust, expect: &Bindi
     open_for_device(reader, trust, expect, record).map(|o| o.content)
 }
 
-/// Seal a machine summary as SR3 for the devices in the team's verified list, signed as `writer`. The data key is
-/// wrapped to each device's ML-KEM-768 key (`kem_wrap`); a device without one is refused by name, never skipped.
-pub fn seal_summary_for_devices(writer: &DeviceFile, trust: &Trust, space: &str, conversation: &str,
-                                sequence: u64, plain: &[u8]) -> Result<Vec<u8>, SealError> {
-    let key = DataKey::random();
-    let aad = session_aad(space, conversation, sequence);
-    let framed = encode_body(plain)?;
-    let body = seal_session_bound(&key, &aad, &framed).map_err(|e| SealError::Crypto(format!("{e:?}")))?;
-    let kems = trust.kem_keys()?;
-    let wraps = kem_wrap::wrap_for(&key, &kems).map_err(|e| match e {
-        KemWrapError::NoKemKey { fingerprint } => SealError::NoKemKey { device: fingerprint },
-        other => SealError::Crypto(format!("{other:?}")),
-    })?;
-    let payload = kem_wrap::encode_payload(&wraps, &body);
-    let author = writer.device().map_err(|_| SealError::Malformed)?;
-    let version = trust.version()?;
-    seal_summary_record(&author, version, sequence, space, conversation, &payload).map_err(SealError::from)
-}
-
 /// Open an SR3 summary for `reader` against the team's verified list. An SR2 summary is refused as
 /// `ClassicalSummary`.
 pub fn open_summary_for_device(reader: &DeviceFile, trust: &Trust, expect: &Binding, record: &[u8])
@@ -209,18 +191,28 @@ pub fn open_summary_for_device(reader: &DeviceFile, trust: &Trust, expect: &Bind
 {
     let verifier = trust.verifier()?;
     let opened = open_summary_record(&verifier, expect, record)?;
-    let text = unseal_summary_content(reader, &expect.space, &expect.conversation, opened.sequence, &opened.content)?;
-    Ok(Opened { content: text, sequence: opened.sequence, list_version: opened.list_version })
+    let text = unseal_format(reader, expect, &opened)?;
+    Ok(Opened { content: text, ..opened })
 }
 
 /// The text of an SR3 summary this device wrote itself (see `open_own_for_device`).
 pub fn open_own_summary_for_device(reader: &DeviceFile, expect: &Binding, record: &[u8]) -> Result<Vec<u8>, SealError> {
     let opened = open_own_summary(expect, reader.public_signing(), record)?;
-    unseal_summary_content(reader, &expect.space, &expect.conversation, opened.sequence, &opened.content)
+    unseal_format(reader, expect, &opened)
 }
 
-/// Unwrap this device's KEM wrap from an SR3 payload and open the body.
-fn unseal_summary_content(reader: &DeviceFile, space: &str, conversation: &str, sequence: u64, payload: &[u8])
+/// Open the body of a checked record: the wrap its container names, then the session AEAD under the key that
+/// wrap yields. The body's associated data is built from the space, conversation and sequence the record was
+/// checked against.
+fn unseal_format(reader: &DeviceFile, expect: &Binding, opened: &Opened) -> Result<Vec<u8>, SealError> {
+    match opened.format {
+        Format::Sr3 => unseal_kem_content(reader, &expect.space, &expect.conversation, opened.sequence, &opened.content),
+        Format::Sr2 => unseal_content(reader, &expect.space, &expect.conversation, opened.sequence, &opened.content),
+    }
+}
+
+/// Unwrap this device's ML-KEM-768 wrap from an SR3 payload and open the body.
+fn unseal_kem_content(reader: &DeviceFile, space: &str, conversation: &str, sequence: u64, payload: &[u8])
     -> Result<Vec<u8>, SealError>
 {
     let (wraps, body) = kem_wrap::decode_payload(payload).map_err(|_| SealError::Malformed)?;
@@ -233,8 +225,7 @@ fn unseal_summary_content(reader: &DeviceFile, space: &str, conversation: &str, 
     decode_body(&framed)
 }
 
-/// Unwrap this device's key from a record's payload and open the body. The body's associated data
-/// is built from the space, conversation and sequence the record was checked against.
+/// Unwrap this device's classical key from an SR2 payload and open the body. Read only: nothing writes SR2.
 fn unseal_content(reader: &DeviceFile, space: &str, conversation: &str, sequence: u64, payload: &[u8])
     -> Result<Vec<u8>, SealError>
 {
@@ -303,19 +294,7 @@ fn inflate_bounded(data: &[u8]) -> Result<Vec<u8>, SealError> {
     Ok(out)
 }
 
-fn encode_payload(wraps: &[Wrap], body: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.extend_from_slice(&(wraps.len() as u32).to_be_bytes());
-    for w in wraps {
-        out.extend_from_slice(&(w.device.len() as u32).to_be_bytes());
-        out.extend_from_slice(&w.device);
-        out.extend_from_slice(&(w.sealed.len() as u32).to_be_bytes());
-        out.extend_from_slice(&w.sealed);
-    }
-    out.extend_from_slice(body);
-    out
-}
-
+/// Split an SR2 payload into its classical wraps and its body. Read only.
 fn decode_payload(b: &[u8]) -> Option<(Vec<Wrap>, Vec<u8>)> {
     let mut i = 0usize;
     let rd = |i: &mut usize| -> Option<usize> {

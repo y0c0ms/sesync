@@ -737,6 +737,8 @@ enforced (see above).
   member and machine bound to each listed key, the open requests with their entries, and `kem_pending`: each listed
   legacy entry whose machine has published a KEM key. The CLI verifies the list with the admin key on this machine and
   shows fingerprints it computes itself, and says when KEM keys are waiting.
+- **Close SR2** (`sesync team close-sr2 <name>`): the admin's close of a team's classical records, after
+  `sesync team reseal <name>` (member-side) has re-sealed them. See PROTOCOL.md "Session records and the SR2 close".
 - **Sign keys** (`sesync team sign-keys <name>`): for each pending key, checks `kem_sig` under the entry's own signing
   key and the key's size, then signs list v+1 with the entry extended by its KEM key. Nothing is signed unless every
   pending key checks. The admin's own entry is upgraded the same way.
@@ -1045,21 +1047,24 @@ one-use per machine.
 ### Record v2 (`sesync-team/src/signed_records.rs`)
 
 ```
-"SR2" | author(32) | list_version(8) | sequence(8)
+"SR2" or "SR3" | author(32) | list_version(8) | sequence(8)
       | space_len(2) | space | conv_len(2) | conversation
       | sig(64) | content
 ```
 
 All integers big-endian. `sig` is Ed25519 over every byte except the 64 signature bytes.
-`sequence` is the lease version. A record that does not start with `SR2` is refused as
-`UnsupportedFormat`; v1 is not converted. There is no production v1 data.
+`sequence` is the lease version. A record that starts with neither magic is refused as
+`UnsupportedFormat`; v1 is not converted. There is no production v1 data. The magic names the wrap: `SR3` (ML-KEM,
+below) for every new record, `SR2` (classical `session_keys` wrap) read only. `open_record` opens both for a session;
+`open_summary_record` opens `SR3` only and refuses `SR2` as the classical summary.
 
 ### Summary record v3 (`sesync-team/src/kem_wrap.rs`, `signed_records.rs`)
 
-The `SR2` container with magic `SR3`. Its content is `count(4) | count × (fingerprint(8) | ML-KEM-768 ciphertext(1088)
+The record container with magic `SR3`. Its content is `count(4) | count × (fingerprint(8) | ML-KEM-768 ciphertext(1088)
 | wrapped data key(48)) | body`: one encapsulation per listed device, the wrap key from HKDF-SHA384 (the salt names
 the format; the info binds the device fingerprint and the ciphertext), the data key sealed with AES-256-GCM under it,
-and the body is the session AEAD under the data key. Opened by `open_summary_record`; `open_record` refuses `SR3`.
+and the body is the session AEAD under the data key. Used by session records and summaries alike; `open_record` and
+`open_summary_record` both open it.
 
 ### Member-list device entries (`sesync-team/src/membership.rs`)
 
@@ -1380,7 +1385,8 @@ sequenceDiagram
 
 1. The server never gets a key or a plaintext session. If a change needs either, the change
    is wrong.
-2. A record format change needs a new magic (`SR3`); never reinterpret `SR2`.
+2. A record format change needs a new magic (`SR3`); never reinterpret `SR2`. `SR2` is read only, and only until a team is
+   closed (`sesync team close-sr2`).
 3. Sequences, list versions and trust never move backwards. If a change could lower any of
    them, stop.
 4. The canonical team copy stays the omp/Pi journal, whatever the source harness.

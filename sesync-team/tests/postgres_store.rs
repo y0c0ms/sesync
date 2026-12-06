@@ -128,3 +128,16 @@ fn join_requests_and_tombstones_survive_a_restart_on_postgres() {
     let token = pending.token().to_string();
     assert_eq!(again.authenticate("team-m", &token, "box-1", T0 + 120).unwrap(), "alice", "approved and bound");
 }
+
+#[test]
+fn a_closed_sr2_team_stays_closed_after_a_restart_on_postgres() {
+    let Some(url) = url() else { skip_or_fail("TEAM_TEST_PG unset"); return };
+    make_schema(&url, "t_sr2_closed");
+    let mut s = fresh(&url, "t_sr2_closed");
+    s.create_space("team-sr2", &["alice"]).unwrap();
+    assert!(!s.sr2_closed("team-sr2"));
+    s.close_sr2("team-sr2").unwrap();
+    // A brand-new connection, as after a process restart.
+    let restarted = Service::new(PgStore::connect(&with_schema(&url, "t_sr2_closed"), [5u8; 32]).expect("reconnect"));
+    assert!(restarted.sr2_closed("team-sr2"), "the close must persist: an old client must not reopen SR2");
+}

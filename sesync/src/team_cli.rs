@@ -4,6 +4,7 @@
 //!   sesync team invite <name> <member>                              add a member to an existing team
 //!   sesync team roster <name>                                       listed devices and join requests, with fingerprints
 //!   sesync team sign-keys <name>                                    sign the KEM keys that devices published into the list
+//!   sesync team close-sr2 <name>                                    refuse SR2 records for the team, once none is left (after `sesync team reseal`)
 //!   sesync team approve <name> <member> <machine> [--fingerprint <fp>]   sign a waiting device into the list
 //!   sesync team decline <name> <member> <machine>                   refuse a waiting device for good
 //!   sesync team revoke <name> <member> <machine>                    sign one device out of the list
@@ -36,6 +37,7 @@ pub enum Command {
     Invite { name: String, member: String },
     Roster { name: String },
     SignKeys { name: String },
+    CloseSr2 { name: String },
     Approve { name: String, member: String, machine: String, fingerprint: Option<String> },
     Decline { name: String, member: String, machine: String },
     Revoke { name: String, member: String, machine: String },
@@ -43,7 +45,7 @@ pub enum Command {
 }
 
 const USAGE: &str = "usage: sesync team create <name> [--member <m>]... | invite <name> <member> | roster <name> \
-| sign-keys <name> | approve <name> <member> <machine> [--fingerprint <fp>] | decline <name> <member> <machine> \
+| sign-keys <name> | close-sr2 <name> | approve <name> <member> <machine> [--fingerprint <fp>] | decline <name> <member> <machine> \
 | revoke <name> <member> <machine> | remove <name> <member>";
 
 /// Parse the arguments after `team`. Returns a usage message on any mistake.
@@ -84,6 +86,10 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         Some("sign-keys") => {
             let [name]: [String; 1] = positional(1)?.try_into().map_err(|_| usage())?;
             Ok(Command::SignKeys { name })
+        }
+        Some("close-sr2") => {
+            let [name]: [String; 1] = positional(1)?.try_into().map_err(|_| usage())?;
+            Ok(Command::CloseSr2 { name })
         }
         Some("approve") => {
             let (rest, fingerprint) = match args.iter().position(|a| a == "--fingerprint") {
@@ -481,6 +487,10 @@ pub fn run_detailed(cmd: &Command, base: &str, token: &str, config_dir: &Path) -
         }
         Command::Roster { name } => Ok((render_roster(&roster_view(base, token, name, config_dir)?), None)),
         Command::SignKeys { name } => sign_keys(&agent, base, &auth, name, config_dir),
+        Command::CloseSr2 { name } => {
+            call(&agent, &format!("{base}/admin/sr2-close"), &auth, serde_json::json!({"space": name}))?;
+            Ok((format!("closed SR2 for '{name}': the team accepts SR3 records only, and an SR2 write is refused from now on."), None))
+        }
         Command::Approve { name, member, machine, fingerprint: want } => {
             let admin = admin_device(config_dir)?;
             let roster = fetch_roster(&agent, base, &auth, name, &admin)?;

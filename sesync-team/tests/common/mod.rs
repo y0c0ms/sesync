@@ -57,6 +57,12 @@ impl Default for TestStore {
 }
 
 impl Store for TestStore {
+    fn sr2_closed(&self, space: &str) -> bool {
+        if self.down() { true } else { self.inner.sr2_closed(space) }
+    }
+    fn close_sr2(&mut self, space: &str) {
+        if !self.down() { self.inner.close_sr2(space) }
+    }
     fn next_mail_seq(&mut self, space: &str, machine: &str) -> u64 {
         if self.down() { 0 } else { self.inner.next_mail_seq(space, machine) }
     }
