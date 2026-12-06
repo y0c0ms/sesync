@@ -29,8 +29,9 @@ use super::turns::{LockTools, Turns};
 use super::uploads;
 use super::transfer;
 use super::usage;
+use parking_lot::Mutex;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
@@ -522,6 +523,34 @@ fn terminal_clear(params: &Value, ctx: &Ctx) -> Result<Value, Failure> {
     Ok(json!({ "terminal": { "handle": handle, "cleared": true } }))
 }
 
+/// Submits through herdr's agent API. herdr refuses it for a pane whose agent it does not know as a built-in one (spidair
+/// names itself, for one): the prompt is then typed into the pane, as a pane with no agent gets it. The fallback is
+/// logged once per pane.
+fn prompt_named_agent(h: &dyn Herdr, pane: &herdr::Pane, text: &str) -> Result<(), String> {
+    match herdr::agent_prompt(h, &pane.pane_id, text) {
+        Err(message) if herdr::is_not_active_named_agent(&message) => {
+            if record_typed_fallback(&pane.pane_id) {
+                eprintln!("bridge: herdr does not take pane {} as an agent; prompts are typed into it", pane.pane_id);
+            }
+            type_prompt(h, &pane.pane_id, text)
+        }
+        sent => sent,
+    }
+}
+
+/// The text, then Enter, typed into the pane.
+fn type_prompt(h: &dyn Herdr, pane_id: &str, text: &str) -> Result<(), String> {
+    herdr::send_text(h, pane_id, text).and_then(|()| herdr::send_keys(h, pane_id, &["enter"]))
+}
+
+/// The panes whose typed fallback was already logged (once per bridge process).
+static TYPED_FALLBACK_PANES: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// Records that `pane_id` takes prompts typed in; true the first time only.
+fn record_typed_fallback(pane_id: &str) -> bool {
+    TYPED_FALLBACK_PANES.lock().insert(pane_id.to_string())
+}
+
 /// A prompt submission from the phone. See `submit_prompt`.
 fn submit(ctx: &Ctx, pane: &herdr::Pane, text: &str) -> Result<(), Failure> {
     submit_prompt(ctx.catalog.as_ref(), &ctx.herdr, &ctx.turns, &ctx.locks, pane, text)
@@ -558,9 +587,9 @@ pub fn submit_prompt(catalog: &dyn Catalog, herdr: &Arc<dyn Herdr>, turns: &Turn
         None => None,
     };
     let sent = if pane.agent.is_some() {
-        herdr::agent_prompt(h, &pane.pane_id, text)
+        prompt_named_agent(h, pane, text)
     } else {
-        herdr::send_text(h, &pane.pane_id, text).and_then(|()| herdr::send_keys(h, &pane.pane_id, &["enter"]))
+        type_prompt(h, &pane.pane_id, text)
     };
     match (sent, conv.zip(turn)) {
         (Ok(()), Some((c, turn))) => {
@@ -1112,6 +1141,53 @@ mod tests {
         let sent: Vec<String> = h.calls.lock().iter().map(|(m, _)| m.clone()).collect();
         assert!(sent.contains(&"pane.send_text".to_string()));
         assert!(!sent.contains(&"pane.send_keys".to_string()), "no Enter without enter:true");
+    }
+
+    /// herdr's refusal of `agent.prompt` for a pane whose agent it does not know as built-in: that call is recorded and
+    /// answered with the refusal; every other call goes to `inner`.
+    struct RefusesAgentPrompt {
+        inner: Arc<Canned>,
+    }
+
+    impl Herdr for RefusesAgentPrompt {
+        fn call(&self, method: &str, params: Value) -> Result<Value, String> {
+            if method == "agent.prompt" {
+                self.inner.calls.lock().push((method.to_string(), params));
+                return Err("agent w1:p1 is not an active named agent".into());
+            }
+            self.inner.call(method, params)
+        }
+    }
+
+    #[test]
+    fn a_prompt_herdr_refuses_as_not_a_named_agent_is_typed_into_the_pane_then_entered() {
+        let panes = json!({"type":"pane_list","panes":[
+            {"pane_id":"w1:p1","terminal_id":"term_a","tab_id":"w1:t1","focused":true,"agent_status":"idle","agent":"spidair"}
+        ]});
+        let h = herdr_with(panes, json!({"process_info":{"foreground_processes":[]}}));
+        let refusing: Arc<dyn Herdr> = Arc::new(RefusesAgentPrompt { inner: h.clone() });
+        let c = ctx(Arc::new(Fixed(vec![])), refusing);
+        let (conn, _rx) = conn();
+        let reply = dispatch(&req("s", "terminal.send", json!({"terminal": "term_a", "text": "fix it", "enter": true})), &c, &conn).unwrap();
+        assert_eq!(reply["result"]["send"]["accepted"], true, "the prompt is delivered: {reply}");
+        let prompt_path: Vec<String> = h
+            .calls
+            .lock()
+            .iter()
+            .map(|(m, _)| m.clone())
+            .filter(|m| matches!(m.as_str(), "agent.prompt" | "pane.send_text" | "pane.send_keys"))
+            .collect();
+        assert_eq!(prompt_path, ["agent.prompt", "pane.send_text", "pane.send_keys"]);
+        let calls = h.calls.lock();
+        let (_, keys) = calls.iter().rev().find(|(m, _)| m == "pane.send_keys").unwrap();
+        assert_eq!(keys["keys"], json!(["enter"]));
+    }
+
+    #[test]
+    fn the_typed_fallback_is_logged_once_per_pane() {
+        assert!(record_typed_fallback("w-once-test:p1"), "the first fallback of a pane is logged");
+        assert!(!record_typed_fallback("w-once-test:p1"), "the next one of that pane is not");
+        assert!(record_typed_fallback("w-once-test:p2"), "another pane is logged on its own");
     }
 
     #[test]
