@@ -36,7 +36,7 @@ Not verified: the operator's live catalog with the bridge restarted (the diagnos
 | **Commands** | `sesync bridge mailbox status|seen`. The phone's two-operand `sesync machine prompt` is unchanged. |
 | **Reach** | An inbound connection is a notice and never flips `reach` to two-way (§13.1 #2). Only an operator action does. |
 | **Deviation** | v3seal opens with the device box key, which Phase 1 publishes as `box_pub`. Design §6.2 named `server.key`, which is never published. |
-| **Verified 2026-12-05 (branch head: this commit)** | `sh build-test.sh` passes (all four crates). With `TEAM_TEST_PG` and `TEAM_SERVER_BIN` set: sesync 1255 passed in 121 test binaries; sesync-team 244 passed; `mailbox_live` 2 passed (the queue, and the TUI end to end). New this phase: `member_entries` 3, `summary_sr3` 1 (sesync-team, shared vectors), `summary_sr3` 5 + 1 ignored (sesync, vector writer), `tui_queue_prompt` 2, `device_keys` upgrade test. |
+| **Verified 2026-12-06 (branch head: this commit)** | `sh build-test.sh` passes (all four crates): protocol 9, lock 22, sesync-conv 128, daemon 1291, team-server 251. With `TEAM_TEST_PG` and `TEAM_SERVER_BIN` set (`TEAM_REQUIRE_PG=1`): sesync 1291 passed in 124 test binaries; sesync-team 251 passed. New this phase: `sealed_client` SR3 and SR2-transition tests (3), `team_reseal` 6 (fake server), `sr2_closed` 4 and the Postgres restart test (sesync-team), `close_sr2` parse 1, `session_sr3` and `session_vectors` shared vectors (2), `team_reseal_live` 1 (the real team-server: close refused, reseal, read back, close, 426). |
 
 ### Remaining gaps, named (not silently skipped)
 
@@ -47,8 +47,14 @@ Not verified: the operator's live catalog with the bridge restarted (the diagnos
    start and publishes it at its next registration. The admin then runs `sesync team sign-keys <team>` once, which
    signs every published key into the list (checked against the device's signature). Until then a machine's summary
    push is refused, naming the device with no KEM key, and viewers refuse an `SR2` summary.
-2. **Summary wrap, option B (Phase 2b, scheduled).** Team session records are `SR2` and stay classical. The re-seal
-   migration and the `SR2` refusal are in the design (§11 Phase 2b).
+2. **Session records, option B (Phase 2b): built (2026-12-06).** New team session records (push, leases, `/record`) are
+   `SR3` (ML-KEM-768 per listed device, the same container and binding); a device without a KEM key is refused by name,
+   with no classical fallback. `SR2` still opens for reading during the transition. `sesync team reseal <team>
+   [--dry-run]` re-seals each stored `SR2` record as `SR3` (member-side, under the lease, resumable). `sesync team
+   close-sr2 <team>` (admin) closes the team once no `SR2` record is left: then an `SR2` write is refused with `426`.
+   The close refuses while any `SR2` record remains. Schema 4 (`sr2_closed` table) on Postgres.
+   Design §11 Phase 2b; §13.1 #5 B. **Operator sequence after the upgrade:** every machine upgrades; a member runs
+   `sesync team reseal <team>` (`--dry-run` first); when it reports every record SR3, the admin runs `sesync team close-sr2 <team>`.
 3. **TUI "queue a prompt" row: built.** `p` on the Machines tab opens a prompt line for the selected conversation's
    machine; enter queues it on a worker thread (the TUI never waits on the network), and the answer shows between frames.
    It sends to the selected row's conversation (its worktree id, which the summary carries as the session id), and the

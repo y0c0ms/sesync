@@ -18,7 +18,7 @@ belongs to configuration files.
 | machine protocol | the `/v1/…` path prefix, plus `X-Sesync-Protocol` | `1` |
 | mux protocol | WebSocket subprotocol `sesync.mux.v1` (a later phase) | `1` |
 | bridge handshake | `e2ee_hello.v` inside a machine's own bridge | `3` |
-| team record | the first bytes of a sealed record | `SR2` (sessions); `SR3` (machine summaries) |
+| team record | the first bytes of a sealed record | `SR3` (sessions and machine summaries); `SR2` is read during the transition and refused once the team is closed |
 | member-list device entry | the length of one entry in the admin-signed list | `64` bytes (legacy: signing key, box key); `1248` bytes (signing key, box key, ML-KEM-768 key) |
 
 - **The path is authoritative.** `/v1/…` is protocol 1. A breaking change adds `/v2/…` and keeps
@@ -135,6 +135,20 @@ with its own device key using the `SR3` record format (the `SR2` container, with
 - fresh data key, encapsulated per listed device to its ML-KEM-768 key (SHA-384 KDF, AES-256-GCM), Ed25519 signature by the machine;
 - every listed device must carry a KEM key: a seal to a device without one is refused by name. An `SR2` summary is refused
   (a client error, not a wire code): the machine re-pushes it as `SR3` at its next change.
+
+## Session records and the SR2 close
+
+A team session record (a push under a lease, `/record/sealed`) is sealed as `SR3` exactly as a summary is, with the
+conversation as its binding. A new client never writes `SR2`.
+
+- A reader opens `SR2` and `SR3` session records during the transition, so existing team data is not lost.
+- `sesync team reseal <team> [--dry-run]` (run on a joined member machine) re-seals each stored `SR2` record as `SR3` at
+  the lease version, reading and writing under the lease. A record already `SR3` is left alone, so a re-run finishes
+  what an interrupted run left. Records it cannot open under the current list, and conversations another machine holds,
+  are listed by id, and the run goes on.
+- `sesync team close-sr2 <team>` (the admin) closes the team: the server refuses while any stored record is `SR2`, and
+  names them. Once closed, an `SR2` record is refused on `/record/sealed` (the lease and the unleased write alike) with
+  HTTP `426 Upgrade Required` and a message to upgrade sesync. The flag persists in the store (Postgres schema 4).
 
 The service stores the bytes and enforces only the version guard. A viewer opens it with its own
 device key against the team's trust root (the admin-signed member list it pinned at join), so the
