@@ -67,9 +67,12 @@ mkdir -p "$BIN" "$SHARE/hooks"
 : > "$MANIFEST.tmp"
 
 install_file() {
-  # install_file <src> <dst> ; records dst in the manifest
-  cp "$1" "$2"
-  chmod 755 "$2" 2>/dev/null || true
+  # install_file <src> <dst> ; records dst in the manifest. The file is copied beside dst and renamed over it, so a
+  # binary that is running (a sesync service) is replaced without a "Text file busy" error.
+  tmp="$2.new.$$"
+  cp "$1" "$tmp"
+  chmod 755 "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$2"
   echo "$2" >> "$MANIFEST.tmp"
 }
 

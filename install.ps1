@@ -65,7 +65,13 @@ Push-Location (Join-Path $Root "sesync"); cargo build --release --quiet; Pop-Loc
 New-Item -ItemType Directory -Force -Path $Bin, (Join-Path $Share "hooks") | Out-Null
 $recorded = @()
 function Install-File([string]$src, [string]$dst) {
-  Copy-Item -Force $src $dst
+  # A running .exe cannot be overwritten, but it can be renamed: the new file is copied beside it, the old one moved
+  # aside, and the new one moved in (the old copy is removed when Windows lets go of it).
+  $tmp = "$dst.new"
+  Copy-Item -Force $src $tmp
+  if (Test-Path $dst) { Move-Item -Force $dst "$dst.old" }
+  Move-Item -Force $tmp $dst
+  Remove-Item -Force "$dst.old" -ErrorAction SilentlyContinue
   $script:recorded += $dst
 }
 

@@ -17,6 +17,8 @@ echo "== daemon-rs: build + tests"
 (cd "$ROOT/sesync" && cargo build --quiet && cargo test --quiet)
 echo "== team-server: build + tests"
 (cd "$ROOT/sesync-team" && cargo test --quiet)
+echo "== install: replaces a running binary"
+sh "$ROOT/tests/install_rename.sh"
 echo "== no python on the build path"
 # Check only command lines: skip comments and echo text. A python3 invocation
 # would start with the command word, not inside a string.
