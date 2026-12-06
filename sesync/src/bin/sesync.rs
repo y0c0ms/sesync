@@ -1440,6 +1440,9 @@ fn run_team(args: &[String]) -> i32 {
     if args.first().map(String::as_str) == Some("renew") {
         return run_renew(&args[1..]);
     }
+    if args.first().map(String::as_str) == Some("reseal") {
+        return run_reseal(&args[1..]);
+    }
     let cmd = match parse(args) {
         Ok(c) => c,
         Err(msg) => { eprintln!("{msg}"); return 2; }
@@ -1500,6 +1503,22 @@ fn run_join(args: &[String]) -> i32 {
         }
         Ok(j) => { println!("joined team '{name}' as '{member}'. Credential saved to {}", j.path.display()); 0 }
         Err(msg) => { eprintln!("sesync team join: {msg}"); 1 }
+    }
+}
+
+/// `sesync team reseal <name> [--dry-run]`: re-seals the team's SR2 records as SR3, from this machine's member
+/// credential. Resumable: a second run finishes what a first left. Settings: SESYNC_TEAM_URL for an old credential.
+fn run_reseal(args: &[String]) -> i32 {
+    let usage = "usage: sesync team reseal <name> [--dry-run]";
+    let (name, dry_run) = match args {
+        [name] if !name.starts_with("--") => (name.as_str(), false),
+        [name, flag] if !name.starts_with("--") && flag == "--dry-run" => (name.as_str(), true),
+        _ => { eprintln!("{usage}"); return 2; }
+    };
+    let base_env = std::env::var("SESYNC_TEAM_URL").ok();
+    match sesync::team_reseal::run_for_team(&team_config_dir(), base_env.as_deref(), name, dry_run) {
+        Ok(text) => { print!("{text}"); 0 }
+        Err(msg) => { eprintln!("sesync team reseal: {msg}"); 1 }
     }
 }
 

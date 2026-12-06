@@ -53,7 +53,7 @@ impl Codec for DaemonCodec<'_> {
 }
 
 /// Why a stored copy could not be read, in words a person can act on. Never the content.
-fn why_unreadable(e: &SealError) -> String {
+pub fn why_unreadable(e: &SealError) -> String {
     match e {
         SealError::StaleList { .. } => "it is sealed under an older member list, so the author must re-seal it".into(),
         SealError::UnknownAuthor => "it was written by a device the member list does not name".into(),

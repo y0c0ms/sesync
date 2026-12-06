@@ -233,7 +233,13 @@ pub fn all_teams(config_dir: &std::path::Path) -> Vec<String> {
 }
 
 /// The team server's record listing and fetch, over HTTP.
-struct HttpRecords { base: String, token: String, machine: String, space: String }
+pub struct HttpRecords { base: String, token: String, machine: String, space: String }
+
+impl HttpRecords {
+    pub fn new(base: &str, token: &str, machine: &str, space: &str) -> HttpRecords {
+        HttpRecords { base: base.into(), token: token.into(), machine: machine.into(), space: space.into() }
+    }
+}
 
 impl HttpRecords {
     /// The current signed list as the server holds it: the raw signed-list bytes, nothing parsed.
