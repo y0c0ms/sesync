@@ -7,7 +7,10 @@ import { machineCatalogRead, machineTerminalSend } from './machine-page-operatio
 import { waitForPaneAgentReady } from './machine-agent-readiness'
 import { planStartAgent, type StartAgentInput } from './machine-start-plan'
 
-export type StartAgentResult = { ok: true; handle: string } | { ok: false; error: string }
+// A warning means the pane opened but its startup or first prompt did not reach it; the session shows it.
+export type StartAgentResult =
+  | { ok: true; handle: string; warning?: string }
+  | { ok: false; error: string }
 
 // Opens a host terminal tab in the folder, starts the agent there, types its startup lines, then sends the first prompt once the agent is ready.
 export function useStartAgent(hostId: string | undefined): {
@@ -41,33 +44,37 @@ export function useStartAgent(hostId: string | undefined): {
           })
         )
         const handle = created.terminal ?? created.id
-        await typeLine(client, handle, startupLines)
-        if (promptLine !== null) {
-          const ready = await waitForPaneAgentReady({
-            readRows: async () =>
-              machineCatalogRead.interpret(
-                await machineCatalogRead.request(client, { limit: 10000 })
-              ).worktrees,
-            handle
-          })
-          if (!ready) {
-            return {
-              ok: false,
-              error:
-                'The agent did not report ready within 20 seconds, so the first prompt was not sent. The pane is open.'
+        // The pane exists from here on: a failure in what is typed into it is a warning on the open pane, not a failed start.
+        try {
+          await typeLine(client, handle, startupLines)
+          if (promptLine !== null) {
+            const ready = await waitForPaneAgentReady({
+              readRows: async () =>
+                machineCatalogRead.interpret(
+                  await machineCatalogRead.request(client, { limit: 10000 })
+                ).worktrees,
+              handle
+            })
+            if (!ready) {
+              return {
+                ok: true,
+                handle,
+                warning:
+                  'The agent did not report ready within 20 seconds, so the first prompt was not sent.'
+              }
             }
+            await typeLine(client, handle, [promptLine])
           }
-          await typeLine(client, handle, [promptLine])
+        } catch (error) {
+          return {
+            ok: true,
+            handle,
+            warning: errorText(error, 'The agent did not start the pane.')
+          }
         }
         return { ok: true, handle }
       } catch (error) {
-        return {
-          ok: false,
-          error:
-            error instanceof Error && error.message !== ''
-              ? error.message
-              : 'Could not start the agent.'
-        }
+        return { ok: false, error: errorText(error, 'Could not start the agent.') }
       } finally {
         setBusy(false)
       }
@@ -76,6 +83,10 @@ export function useStartAgent(hostId: string | undefined): {
   )
 
   return { start, busy }
+}
+
+function errorText(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message !== '' ? error.message : fallback
 }
 
 async function typeLine(

@@ -77,7 +77,7 @@ export function MachinePageScreen({ hostId }: { hostId: string }) {
       if (result.ok) {
         setStartOpen(false)
         refreshAll()
-        const opened = await openPaneSession(input.folder.worktreeId, result.handle)
+        const opened = await openPaneSession(input.folder.worktreeId, result.handle, result.warning)
         if (!opened.ok) {
           setPaneError(opened.error)
         }

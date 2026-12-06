@@ -66,6 +66,22 @@ describe('mobile session route', () => {
     })
   })
 
+  it('carries a startup warning to the session as the warning param', () => {
+    expect(
+      mobileSessionRouteTarget({
+        hostId: 'host-1',
+        worktreeId: 'repo::/tmp/mp2-e2e',
+        paneKey: 'tab-new:leaf',
+        warning: 'agent w5:p33 is not an active named agent'
+      }).params
+    ).toEqual({
+      hostId: 'host-1',
+      worktreeId: 'repo::/tmp/mp2-e2e',
+      paneKey: 'tab-new:leaf',
+      warning: 'agent w5:p33 is not an active named agent'
+    })
+  })
+
   it('omits an absent workspace name instead of sending an empty param', () => {
     expect(
       mobileSessionRouteTarget({ hostId: 'host-1', worktreeId: 'repo::/tmp/wt' }).params

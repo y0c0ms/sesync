@@ -11,16 +11,16 @@ The host route (`/h/[hostId]`) shows one machine: what runs on it now, and the s
 
 ## Host calls
 
-| Action             | Call                                                                                                                                  |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Live panes         | `terminal.list`, `worktree.ps` (agent states)                                                                                         |
-| History            | `worktree.ps` (`conversationAgent` is the harness)                                                                                    |
-| Folders            | `repo.list`, `worktree.ps`                                                                                                            |
-| Start (agent kind) | `session.tabs.createTerminal` with the folder's worktree id (a conversation in that directory, else `repoId::path`) and the harness   |
-| Start (spidair)    | `session.tabs.createTerminal` with no agent, then `terminal.send` of `spidair`                                                        |
-| First prompt       | `terminal.send` of the prompt after the start                                                                                         |
-| Resume             | `session.tabs.createTerminal` with the conversation's worktree id and harness                                                         |
-| Open pane          | `session.tabs.list` for the pane's tab, then the session route with its `paneKey` `tabId:leafId`; the native session selects that tab |
+| Action             | Call                                                                                                                                                          |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Live panes         | `terminal.list`, `worktree.ps` (agent states)                                                                                                                 |
+| History            | `worktree.ps` (`conversationAgent` is the harness)                                                                                                            |
+| Folders            | `repo.list`, `worktree.ps`                                                                                                                                    |
+| Start (agent kind) | `session.tabs.createTerminal` with the folder's repo-path worktree id (`repoId::path`, a fresh session) and the harness                                       |
+| Start (spidair)    | `session.tabs.createTerminal` with `repoId::path` and no agent, then `terminal.send` of `spidair`; a failed send opens the pane with the error as its warning |
+| First prompt       | `terminal.send` of the prompt after the start                                                                                                                 |
+| Resume             | `session.tabs.createTerminal` with the conversation's worktree id and harness                                                                                 |
+| Open pane          | `session.tabs.list` for the pane's tab, then the session route with its `paneKey` `tabId:leafId`; the native session selects that tab                         |
 
 ## Known gaps
 

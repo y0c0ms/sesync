@@ -10,12 +10,16 @@ export type OpenPaneSessionResult = { ok: true } | { ok: false; error: string }
 // Opens the session on the pane's own tab: the pane key names the tab, and the session screen selects it.
 export function useOpenPaneSession(
   hostId: string
-): (worktreeId: string, handle: string) => Promise<OpenPaneSessionResult> {
+): (worktreeId: string, handle: string, warning?: string) => Promise<OpenPaneSessionResult> {
   const { client, state: connState } = useHostClient(hostId)
   const openMachineRoute = useOpenMachineRoute()
 
   return useCallback(
-    async (worktreeId: string, handle: string): Promise<OpenPaneSessionResult> => {
+    async (
+      worktreeId: string,
+      handle: string,
+      warning?: string
+    ): Promise<OpenPaneSessionResult> => {
       if (!client || connState !== 'connected') {
         return { ok: false, error: 'This machine is offline.' }
       }
@@ -27,7 +31,14 @@ export function useOpenPaneSession(
         if (pane === null) {
           return { ok: false, error: 'That pane has closed.' }
         }
-        openMachineRoute(mobileSessionRouteTarget({ hostId, worktreeId, paneKey: pane.paneKey }))
+        openMachineRoute(
+          mobileSessionRouteTarget({
+            hostId,
+            worktreeId,
+            paneKey: pane.paneKey,
+            ...(warning === undefined ? {} : { warning })
+          })
+        )
         return { ok: true }
       } catch (error) {
         return {

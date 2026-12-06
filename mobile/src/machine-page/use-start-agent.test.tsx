@@ -79,7 +79,7 @@ describe('useStartAgent first prompt', () => {
     ])
   })
 
-  it('withholds the prompt and shows the error when the agent never reports ready', async () => {
+  it('keeps the pane and warns when the agent never reports ready', async () => {
     const sendRequest = fakeHost()
     readiness.waitForPaneAgentReady.mockResolvedValue(false)
     const { start } = mountHook()
@@ -88,10 +88,56 @@ describe('useStartAgent first prompt', () => {
       result = await start(INPUT)
     })
     expect(result).toEqual({
-      ok: false,
-      error:
-        'The agent did not report ready within 20 seconds, so the first prompt was not sent. The pane is open.'
+      ok: true,
+      handle: 'term_new',
+      warning: 'The agent did not report ready within 20 seconds, so the first prompt was not sent.'
     })
     expect(sendRequest.mock.calls.filter((call) => call[0] === 'terminal.send')).toEqual([])
+  })
+
+  it('keeps the pane and warns when a startup line does not reach it', async () => {
+    const sendRequest = fakeHost()
+    sendRequest.mockImplementation(async (method) =>
+      method === 'terminal.send'
+        ? {
+            id: 'r',
+            ok: false,
+            error: { code: 'send_failed', message: 'agent w5:p33 is not an active named agent' }
+          }
+        : method === 'session.tabs.createTerminal'
+          ? {
+              id: 'r',
+              ok: true,
+              result: { tab: { type: 'terminal', id: 'term_new', terminal: 'term_new' } }
+            }
+          : { id: 'r', ok: true, result: { accepted: true } }
+    )
+    const { start } = mountHook()
+    let result: StartAgentResult | undefined
+    await act(async () => {
+      result = await start({ ...INPUT, harness: 'spidair', prompt: '' })
+    })
+    expect(result).toEqual({
+      ok: true,
+      handle: 'term_new',
+      warning: 'agent w5:p33 is not an active named agent'
+    })
+    expect(readiness.waitForPaneAgentReady).not.toHaveBeenCalled()
+  })
+
+  it('fails the start when the pane cannot be created', async () => {
+    const sendRequest = fakeHost()
+    sendRequest.mockImplementation(async () => ({
+      id: 'r',
+      ok: false,
+      error: { code: 'bad_request', message: 'this host cannot start the agent' }
+    }))
+    const { start } = mountHook()
+    let result: StartAgentResult | undefined
+    await act(async () => {
+      result = await start(INPUT)
+    })
+    expect(result).toEqual({ ok: false, error: 'this host cannot start the agent' })
+    expect(sendRequest).toHaveBeenCalledTimes(1)
   })
 })

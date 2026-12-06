@@ -36,25 +36,25 @@ describe('folderChoices', () => {
 })
 
 describe('folderChoices worktree ids', () => {
-  it('names a project by its main worktree id when no conversation runs in its directory', () => {
+  it('starts every folder in its repo path, so a start opens a fresh session', () => {
     const choices = folderChoices(repos, [
       row('repo-gamma', '/home/u/src/gamma', 900),
       row('repo-alpha', '/home/u/elsewhere', 100)
     ])
     expect(choices.map((choice) => [choice.label, choice.worktreeId])).toEqual([
-      ['gamma', 'repo-gamma::c'],
+      ['gamma', 'repo-gamma::/home/u/src/gamma'],
       ['alpha', 'repo-alpha::/home/u/projects/alpha'],
       ['beta', 'repo-beta::/home/u/projects/beta']
     ])
   })
 
-  it('names a project by the newest conversation in its own directory', () => {
+  it('does not start in the newest conversation in a project directory', () => {
     const choices = folderChoices(repos, [
       { ...row('repo-beta', '/home/u/projects/beta', 300), worktreeId: 'repo-beta::conv-old' },
       { ...row('repo-beta', '/home/u/projects/beta', 500), worktreeId: 'repo-beta::conv-new' }
     ])
     expect(choices.find((choice) => choice.repoId === 'repo-beta')?.worktreeId).toBe(
-      'repo-beta::conv-new'
+      'repo-beta::/home/u/projects/beta'
     )
   })
 })

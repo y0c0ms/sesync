@@ -360,7 +360,7 @@ describe('machine page with a host', () => {
     expect(requestsFor('session.tabs.createTerminal')).toEqual([
       [
         'session.tabs.createTerminal',
-        expect.objectContaining({ worktree: 'id:wt-claude', agent: 'opencode' })
+        expect.objectContaining({ worktree: 'id:repo-cl::/w/CodeTeacher', agent: 'opencode' })
       ]
     ])
     expect(sessionPushes()).toEqual([
@@ -368,7 +368,7 @@ describe('machine page with a host', () => {
         pathname: '/h/[hostId]/session/[worktreeId]',
         params: {
           hostId: HOST_ID,
-          worktreeId: 'wt-claude',
+          worktreeId: 'repo-cl::/w/CodeTeacher',
           paneKey: `tab-new:${LEAF_NEW}`
         }
       }
@@ -383,10 +383,43 @@ describe('machine page with a host', () => {
     await pressAsync(renderer, 'Start spidair in SkillsOutlie')
     const create = requestsFor('session.tabs.createTerminal')
     expect(create).toHaveLength(1)
+    expect(create[0]?.[1]).toEqual(
+      expect.objectContaining({ worktree: 'id:repo-skills::/w/SkillsOutlie' })
+    )
     expect(create[0]?.[1]).not.toHaveProperty('agent')
     expect(requestsFor('terminal.send').map((call) => call[1])).toEqual([
       { terminal: 'term_new', text: 'spidair', enter: true },
       { terminal: 'term_new', text: 'hello there', enter: true }
+    ])
+  })
+
+  it('opens the new pane with the startup refusal as its warning when the command does not reach it', async () => {
+    sendRequest.mockImplementation(async (method) =>
+      method === 'terminal.send'
+        ? {
+            id: 'reply',
+            ok: false,
+            error: {
+              code: 'send_failed',
+              message: 'agent w5:p33 is not an active named agent'
+            }
+          }
+        : answer(method)
+    )
+    const renderer = await mountPage()
+    await pressAsync(renderer, 'New agent')
+    await pressAsync(renderer, 'SkillsOutlie')
+    await pressAsync(renderer, 'Start spidair in SkillsOutlie')
+    expect(sessionPushes()).toEqual([
+      {
+        pathname: '/h/[hostId]/session/[worktreeId]',
+        params: {
+          hostId: HOST_ID,
+          worktreeId: 'repo-skills::/w/SkillsOutlie',
+          paneKey: `tab-new:${LEAF_NEW}`,
+          warning: 'agent w5:p33 is not an active named agent'
+        }
+      }
     ])
   })
 

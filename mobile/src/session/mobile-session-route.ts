@@ -6,6 +6,8 @@ export type MobileSessionRouteParams = {
   worktreeId: string
   paneKey?: string
   name?: string
+  /** Host text shown as the session's warning banner, for example a startup line that did not reach the pane. */
+  warning?: string
   /** The server a `runtime:` workspace runs on; absent for the desktop's own workspaces. */
   executionHost?: ExecutionHostId
 }
@@ -16,6 +18,7 @@ export function mobileSessionRouteTarget({
   worktreeId,
   name,
   paneKey,
+  warning,
   executionHost
 }: MobileSessionRouteParams): HostStackRouteTarget {
   return {
@@ -25,6 +28,7 @@ export function mobileSessionRouteTarget({
       worktreeId,
       ...(name ? { name } : {}),
       ...(paneKey ? { paneKey } : {}),
+      ...(warning ? { warning } : {}),
       ...(executionHost ? { executionHost } : {})
     }
   }
