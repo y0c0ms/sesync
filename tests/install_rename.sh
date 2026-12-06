@@ -33,7 +33,8 @@ sh "$ROOT/install.sh" --no-build --no-service --prefix "$PREFIX" > /dev/null
 
 echo "== a busy binary sits at the target path"
 cp "$SLEEP" "$PREFIX/bin/sesync"
-"$PREFIX/bin/sesync" 300 &
+# Run it under the name `sleep`: on multi-call coreutils (uutils, busybox) the binary picks its tool from argv[0].
+bash -c 'exec -a sleep "$0" 300' "$PREFIX/bin/sesync" &
 BUSY_PID=$!
 # Only Linux refuses a write into a running executable (ETXTBSY); macOS allows it, so the precondition is Linux-only.
 if [ "$(uname -s)" = Linux ] && cp "$SLEEP" "$PREFIX/bin/sesync" 2>/dev/null; then
