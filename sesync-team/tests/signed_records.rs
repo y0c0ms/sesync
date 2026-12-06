@@ -3,7 +3,7 @@
 //! conversation the reader expects, the author is listed, the list version is not older than the
 //! reader's, the signature verifies, and the sequence is not below the reader's floor.
 use sesync_team::membership::{Device, MemberList, Verifier};
-use sesync_team::signed_records::{authorship, open_record, seal_record, Authorship, Binding, Opened, RecordError};
+use sesync_team::signed_records::{authorship, open_record, seal_record, Authorship, Binding, Format, Opened, RecordError};
 
 fn setup() -> (Device, Device, Device) {
     (Device::generate(), Device::generate(), Device::generate()) // admin, writer, reader
@@ -30,7 +30,7 @@ fn a_record_from_a_listed_writer_opens_for_a_reader() {
     v.accept(&list_of(1, &admin, &[&writer, &reader])).unwrap();
     let rec = seal_record(&writer, 1, 7, "personal", "ses_a", b"session text").unwrap();
     let got = open_record(&v, &expect("personal", "ses_a"), &rec).unwrap();
-    assert_eq!(got, Opened { content: b"session text".to_vec(), sequence: 7, list_version: 1 });
+    assert_eq!(got, Opened { content: b"session text".to_vec(), sequence: 7, list_version: 1, format: Format::Sr3 });
 }
 
 #[test]

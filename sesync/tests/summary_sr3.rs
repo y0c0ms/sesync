@@ -3,8 +3,8 @@
 //! shared vectors in `sesync-team/tests/fixtures/sr3/vectors.json` open back exactly as they were sealed.
 use sesync::device_keys::{load_or_create, DeviceFile};
 use sesync::sealed::{
-    open_own_summary_for_device, open_stored_for_writer, open_summary_for_device, seal_for_devices,
-    seal_summary_for_devices, SealError, Trust,
+    open_own_summary_for_device, open_summary_for_device, seal_for_devices,
+    SealError, Trust,
 };
 use sesync_team::membership::{device_entry, fingerprint, Device, MemberList};
 use sesync_team::signed_records::Binding;
@@ -39,7 +39,7 @@ fn a_summary_seals_as_sr3_and_every_listed_device_opens_it() {
     let reader = load_or_create(&r).unwrap();
     let t = trust_of(&admin, vec![device_entry(&team_device(&writer)), device_entry(&team_device(&reader))]);
 
-    let rec = seal_summary_for_devices(&writer, &t, "personal", SUMMARY, 3, b"{\"machine\":\"laptop-a\"}").unwrap();
+    let rec = seal_for_devices(&writer, &t, "personal", SUMMARY, 3, b"{\"machine\":\"laptop-a\"}").unwrap();
     assert_eq!(&rec[..3], b"SR3", "a summary is sealed as SR3");
     let opened = open_summary_for_device(&reader, &t, &expect("personal", SUMMARY), &rec).unwrap();
     assert_eq!(opened.content, b"{\"machine\":\"laptop-a\"}");
@@ -61,7 +61,7 @@ fn a_seal_to_a_device_without_a_kem_key_is_refused_naming_it() {
     legacy.extend_from_slice(old_device.public_box());
     let t = trust_of(&admin, vec![device_entry(&team_device(&writer)), legacy.clone()]);
 
-    let err = seal_summary_for_devices(&writer, &t, "personal", SUMMARY, 1, b"x").unwrap_err();
+    let err = seal_for_devices(&writer, &t, "personal", SUMMARY, 1, b"x").unwrap_err();
     assert_eq!(err, SealError::NoKemKey { device: fingerprint(&legacy) }, "the error names the device");
     let _ = std::fs::remove_dir_all(&w);
     let _ = std::fs::remove_dir_all(&old);
@@ -73,12 +73,11 @@ fn an_sr2_summary_is_refused_as_the_classical_wrap() {
     let admin = Device::generate();
     let writer = load_or_create(&w).unwrap();
     let t = trust_of(&admin, vec![device_entry(&team_device(&writer))]);
-    let sr2 = seal_for_devices(&writer, &t, "personal", SUMMARY, 1, b"old summary").unwrap();
+    let sr2 = sesync_team::signed_records::seal_sr2_record(&team_device(&writer), t.version().unwrap(), 1,
+        "personal", SUMMARY, b"old summary").unwrap();
 
     assert_eq!(open_summary_for_device(&writer, &t, &expect("personal", SUMMARY), &sr2).unwrap_err(),
         SealError::ClassicalSummary, "an SR2 summary is refused by name, not read");
-    assert_eq!(open_stored_for_writer(&writer, &t, &expect("personal", SUMMARY), &sr2).unwrap(), b"old summary",
-        "the session path still reads SR2");
     let _ = std::fs::remove_dir_all(&w);
 }
 
@@ -90,12 +89,12 @@ fn a_summary_from_an_unlisted_writer_or_for_another_machine_is_not_opened() {
     let writer = load_or_create(&w).unwrap();
     let reader = load_or_create(&r).unwrap();
     let reader_only = trust_of(&admin, vec![device_entry(&team_device(&reader))]);
-    let rec = seal_summary_for_devices(&writer, &reader_only, "personal", SUMMARY, 1, b"x").unwrap();
+    let rec = seal_for_devices(&writer, &reader_only, "personal", SUMMARY, 1, b"x").unwrap();
     assert_eq!(open_summary_for_device(&reader, &reader_only, &expect("personal", SUMMARY), &rec).unwrap_err(),
         SealError::UnknownAuthor, "a writer the list does not name is not opened");
 
     let both = trust_of(&admin, vec![device_entry(&team_device(&writer)), device_entry(&team_device(&reader))]);
-    let rec = seal_summary_for_devices(&writer, &both, "personal", SUMMARY, 1, b"x").unwrap();
+    let rec = seal_for_devices(&writer, &both, "personal", SUMMARY, 1, b"x").unwrap();
     assert!(open_summary_for_device(&reader, &both, &expect("personal", "machine:other"), &rec).is_err(),
         "a summary for one machine is not opened as another's");
     let _ = std::fs::remove_dir_all(&w);
@@ -112,7 +111,7 @@ fn write_the_shared_vectors() {
     let admin = Device::generate();
     let writer = load_or_create(&w).unwrap();
     let t = trust_of(&admin, vec![device_entry(&team_device(&writer))]);
-    let rec = seal_summary_for_devices(&writer, &t, "personal", SUMMARY, 7, b"{\"machine\":\"laptop-a\",\"sessions\":[]}")
+    let rec = seal_for_devices(&writer, &t, "personal", SUMMARY, 7, b"{\"machine\":\"laptop-a\",\"sessions\":[]}")
         .unwrap();
     let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
     let kem_seed = writer.kem_seed().unwrap();
