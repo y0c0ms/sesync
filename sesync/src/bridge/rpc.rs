@@ -161,6 +161,13 @@ fn answer(request: &Value, ctx: &Ctx, conn: &Conn, caller: Kind) -> Option<Value
         "session.tabs.createTerminal" => start::create_terminal_tab(&params, ctx),
         "notifications.getMissedSince" => notify::get_missed_since(&params, ctx),
         "notifications.registerPush" | "notifications.unregisterPush" => Ok(json!({})),
+        // The phone reports each keystroke in a worker's terminal here. Nothing on this bridge tracks a user-driven
+        // terminal, so the report is acknowledged and dropped (an answer the phone takes as accepted, with no retry).
+        "orchestration.workerTerminalUserInput" => Ok(json!({})),
+        // No GitHub remote is read here: `null` is the phone's "no GitHub remote", which hides the PR icon.
+        "github.repoSlug" => Ok(Value::Null),
+        // Linear is not served by this bridge, so it is not connected here.
+        "linear.status" => Ok(json!({ "connected": false })),
         "accounts.list" => usage::accounts_list(&params, ctx),
         "worktree.set" => pins::set(&params, ctx),
         "terminal.clearBuffer" => terminal_clear(&params, ctx),
@@ -1308,6 +1315,22 @@ mod tests {
         dispatch(&req("u", "worktree.set", json!({"worktree": worktree, "isPinned": false})), &c, &conn).unwrap();
         assert_eq!(pinned(&c), json!(false));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_phones_reports_and_probes_it_shows_as_errors_get_empty_answers() {
+        let c = ctx(Arc::new(Fixed(vec![])), herdr_with(json!({}), json!({})));
+        let (conn, _rx) = conn();
+        let cases = [
+            ("orchestration.workerTerminalUserInput", json!({"terminal": "t-1"}), json!({})),
+            ("github.repoSlug", json!({"worktree": "w"}), Value::Null),
+            ("linear.status", json!({}), json!({ "connected": false })),
+        ];
+        for (method, params, result) in cases {
+            let reply = dispatch(&req("e", method, params), &c, &conn).unwrap();
+            assert_eq!(reply["ok"], true, "{method}: {reply}");
+            assert_eq!(reply["result"], result, "{method}");
+        }
     }
 
     #[test]
