@@ -838,9 +838,23 @@ pub fn agent_prompt(h: &dyn Herdr, target: &str, text: &str) -> Result<(), Strin
     h.call("agent.prompt", json!({ "target": target, "text": text })).map(|_| ())
 }
 
+/// Whether herdr refused an `agent.prompt` because it does not know the pane's agent as a built-in one (its
+/// `agent_not_ready` reply, whose message is this text). The prompt is then typed into the pane instead.
+pub fn is_not_active_named_agent(message: &str) -> bool {
+    message.contains("is not an active named agent")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_herdrs_not_an_active_named_agent_refusal_takes_the_typed_fallback() {
+        // The text herdr 0.9.5 answers `agent.prompt` with for a pane whose agent it does not know as built-in.
+        assert!(is_not_active_named_agent("agent w5:p35 is not an active named agent"));
+        assert!(!is_not_active_named_agent("agent target w5:p35 not found"));
+        assert!(!is_not_active_named_agent("agent w5:p35 is blocked and requires interactive input"));
+    }
 
     #[test]
     fn a_reply_yields_its_result_or_herdrs_message() {
