@@ -60,7 +60,7 @@ function mountHook(): { start: (input: StartAgentInput) => Promise<StartAgentRes
 
 const INPUT: StartAgentInput = {
   harness: 'pi',
-  folder: { worktreeId: 'repo-1::/w/alpha', path: '/w/alpha' },
+  folder: { worktreeId: 'repo-1', path: '/w/alpha' },
   prompt: 'do the thing'
 }
 

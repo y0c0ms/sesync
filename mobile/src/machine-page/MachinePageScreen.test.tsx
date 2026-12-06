@@ -360,7 +360,7 @@ describe('machine page with a host', () => {
     expect(requestsFor('session.tabs.createTerminal')).toEqual([
       [
         'session.tabs.createTerminal',
-        expect.objectContaining({ worktree: 'id:repo-cl::/w/CodeTeacher', agent: 'opencode' })
+        expect.objectContaining({ worktree: 'id:repo-cl', agent: 'opencode' })
       ]
     ])
     expect(sessionPushes()).toEqual([
@@ -368,7 +368,7 @@ describe('machine page with a host', () => {
         pathname: '/h/[hostId]/session/[worktreeId]',
         params: {
           hostId: HOST_ID,
-          worktreeId: 'repo-cl::/w/CodeTeacher',
+          worktreeId: 'repo-cl',
           paneKey: `tab-new:${LEAF_NEW}`
         }
       }
@@ -383,9 +383,7 @@ describe('machine page with a host', () => {
     await pressAsync(renderer, 'Start spidair in SkillsOutlie')
     const create = requestsFor('session.tabs.createTerminal')
     expect(create).toHaveLength(1)
-    expect(create[0]?.[1]).toEqual(
-      expect.objectContaining({ worktree: 'id:repo-skills::/w/SkillsOutlie' })
-    )
+    expect(create[0]?.[1]).toEqual(expect.objectContaining({ worktree: 'id:repo-skills' }))
     expect(create[0]?.[1]).not.toHaveProperty('agent')
     expect(requestsFor('terminal.send').map((call) => call[1])).toEqual([
       { terminal: 'term_new', text: 'spidair', enter: true },
@@ -415,7 +413,7 @@ describe('machine page with a host', () => {
         pathname: '/h/[hostId]/session/[worktreeId]',
         params: {
           hostId: HOST_ID,
-          worktreeId: 'repo-skills::/w/SkillsOutlie',
+          worktreeId: 'repo-skills',
           paneKey: `tab-new:${LEAF_NEW}`,
           warning: 'agent w5:p33 is not an active named agent'
         }

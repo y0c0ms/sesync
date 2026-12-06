@@ -36,40 +36,25 @@ describe('folderChoices', () => {
 })
 
 describe('folderChoices worktree ids', () => {
-  it('starts a project in its repo path, so a start opens a fresh session', () => {
+  it('starts every folder in the id repo.list gives it, the id the host resolves', () => {
     const choices = folderChoices(repos, [
       row('repo-gamma', '/home/u/src/gamma', 900),
       row('repo-alpha', '/home/u/elsewhere', 100)
     ])
-    expect(choices.map((choice) => [choice.label, choice.worktreeId, choice.startsFresh])).toEqual([
-      ['gamma', 'repo-gamma::c', false],
-      ['alpha', 'repo-alpha::/home/u/projects/alpha', true],
-      ['beta', 'repo-beta::/home/u/projects/beta', true]
+    expect(choices.map((choice) => [choice.label, choice.worktreeId])).toEqual([
+      ['gamma', 'repo-gamma'],
+      ['alpha', 'repo-alpha'],
+      ['beta', 'repo-beta']
     ])
   })
 
-  it('starts a project in its repo path even when a conversation runs in its directory', () => {
+  it('keeps a project id even when a conversation runs in its directory', () => {
     const choices = folderChoices(repos, [
       { ...row('repo-beta', '/home/u/projects/beta', 300), worktreeId: 'repo-beta::conv-old' },
       { ...row('repo-beta', '/home/u/projects/beta', 500), worktreeId: 'repo-beta::conv-new' }
     ])
-    const beta = choices.find((choice) => choice.repoId === 'repo-beta')
-    expect(beta).toMatchObject({
-      worktreeId: 'repo-beta::/home/u/projects/beta',
-      startsFresh: true,
-      lastActivityAt: 500
-    })
-  })
-
-  it('names a conversation-only folder by its newest conversation, which a start resumes', () => {
-    const choices = folderChoices(repos, [
-      { ...row('repo-gamma', '/home/u/src/gamma', 300), worktreeId: 'repo-gamma::conv-old' },
-      { ...row('repo-gamma', '/home/u/src/gamma', 500), worktreeId: 'repo-gamma::conv-new' }
-    ])
-    expect(choices.find((choice) => choice.repoId === 'repo-gamma')).toMatchObject({
-      worktreeId: 'repo-gamma::conv-new',
-      path: '/home/u/src/gamma',
-      startsFresh: false,
+    expect(choices.find((choice) => choice.repoId === 'repo-beta')).toMatchObject({
+      worktreeId: 'repo-beta',
       lastActivityAt: 500
     })
   })

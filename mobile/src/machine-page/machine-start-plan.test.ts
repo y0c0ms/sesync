@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import { planStartAgent } from './machine-start-plan'
 
-const FOLDER = { worktreeId: 'repo-1::/home/u/projects/alpha', path: '/home/u/projects/alpha' }
+const FOLDER = { worktreeId: 'repo-1', path: '/home/u/projects/alpha' }
 
 describe('planStartAgent', () => {
   it('starts a host agent kind in the folder with no typed lines', () => {
     expect(planStartAgent({ harness: 'opencode', folder: FOLDER, prompt: '' })).toEqual({
       ok: true,
       plan: {
-        worktreeId: 'repo-1::/home/u/projects/alpha',
+        worktreeId: 'repo-1',
         agent: 'opencode',
         startupLines: [],
         promptLine: null
@@ -20,7 +20,7 @@ describe('planStartAgent', () => {
     expect(planStartAgent({ harness: 'spidair', folder: FOLDER, prompt: 'build it' })).toEqual({
       ok: true,
       plan: {
-        worktreeId: 'repo-1::/home/u/projects/alpha',
+        worktreeId: 'repo-1',
         startupLines: ['spidair'],
         promptLine: 'build it'
       }
@@ -30,7 +30,7 @@ describe('planStartAgent', () => {
   it('opens a shell with nothing typed for the shell harness', () => {
     expect(planStartAgent({ harness: 'shell', folder: FOLDER, prompt: '' })).toEqual({
       ok: true,
-      plan: { worktreeId: 'repo-1::/home/u/projects/alpha', startupLines: [], promptLine: null }
+      plan: { worktreeId: 'repo-1', startupLines: [], promptLine: null }
     })
   })
 
@@ -84,7 +84,7 @@ describe('planStartAgent on the phone runtime', () => {
       expect(planStartAgent({ harness: 'pi', folder: FOLDER, prompt: 'héllo' })).toEqual({
         ok: true,
         plan: {
-          worktreeId: 'repo-1::/home/u/projects/alpha',
+          worktreeId: 'repo-1',
           agent: 'pi',
           startupLines: [],
           promptLine: 'héllo'

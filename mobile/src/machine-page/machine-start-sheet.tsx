@@ -156,10 +156,7 @@ function FolderList({
             onPress={() => onSelect(choice)}
             style={[styles.folderRow, isSelected && styles.folderRowSelected]}
           >
-            <View style={styles.stateRow}>
-              <Text style={styles.rowTitle}>{choice.label}</Text>
-              {choice.startsFresh ? null : <Text style={styles.stateText}>resume</Text>}
-            </View>
+            <Text style={styles.rowTitle}>{choice.label}</Text>
             <Text style={styles.rowDetail} numberOfLines={1}>
               {choice.path}
             </Text>
