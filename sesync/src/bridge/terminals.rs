@@ -109,10 +109,10 @@ pub fn running_listed(
                 None => read(),
             }
             .map_err(|e| format!("could not read the processes of pane {}: {e}", pane.pane_id))?;
-            let reported_session = reported.get(&pane.pane_id).map(String::as_str);
-            let argvs = herdr::with_reported_session(argvs, reported_session);
+            let reported_session = reported.get(&pane.pane_id).cloned().or_else(|| spidair_file_session(h, &pane));
+            let argvs = herdr::with_reported_session(argvs, reported_session.as_deref());
             let named = conversations.iter().any(|c| c.idents.iter().any(|i| herdr_open::argv_carries(&argvs, i)));
-            let reported = if named { None } else { reported_session.map(str::to_string) };
+            let reported = if named { None } else { reported_session };
             let prompt = blocked_prompt(h, &pane);
             let owner = owners.get(&pane.terminal_id).cloned();
             Ok(Running { pane, argvs, prompt, owner, fallback: None, reported })
@@ -145,6 +145,15 @@ fn agent_key(panes: &[herdr::Pane]) -> String {
         .collect();
     parts.sort();
     parts.join(";")
+}
+
+/// What a spidair pane's file says its session is, when herdr reports none for the pane (herdr keeps no report for
+/// spidair's label). Only for a spidair pane: the other agents report theirs to herdr.
+fn spidair_file_session(h: &dyn Herdr, pane: &Pane) -> Option<String> {
+    if pane.agent.as_deref() != Some("spidair") {
+        return None;
+    }
+    herdr::spidair_pane_session(&h.spidair_dirs()?, &pane.pane_id)
 }
 
 /// Give each pane its fallback conversation again, after a pane's title or agent changed: the same rules as
@@ -999,5 +1008,56 @@ mod tests {
         assert_eq!(runs("w6:p3").as_deref(), Some("OTmain"));
         assert_eq!(runs("w7:p1").as_deref(), Some("Other"), "the command line wins over the report");
         assert_eq!(runs("w8:p1"), None, "a reported session no conversation has places nothing");
+    }
+
+    /// herdr listing one spidair pane that reports no session (herdr keeps none for spidair), and the spidair dirs.
+    struct SpidairPane {
+        dirs: Option<herdr::SpidairDirs>,
+    }
+
+    impl Herdr for SpidairPane {
+        fn call(&self, method: &str, _params: Value) -> Result<Value, String> {
+            match method {
+                "pane.list" => Ok(json!({ "panes": [{
+                    "pane_id": "w5:p3A", "terminal_id": "term_a", "tab_id": "w1:t1", "focused": false,
+                    "agent_status": "idle", "agent": "spidair",
+                }] })),
+                "pane.process_info" => Ok(json!({ "process_info": { "foreground_processes": [{ "argv": ["spidair"] }] } })),
+                "agent.list" => Ok(json!({ "agents": [] })),
+                "tab.list" => Ok(json!({ "tabs": [] })),
+                other => Err(format!("no answer for {other}")),
+            }
+        }
+
+        fn spidair_dirs(&self) -> Option<herdr::SpidairDirs> {
+            self.dirs.clone()
+        }
+    }
+
+    #[test]
+    fn a_spidair_pane_runs_the_session_its_pane_file_names() {
+        // Live case (2026-12-06): a spidair pane started from the machine page showed "Can't find this conversation" on
+        // the phone, because herdr reports no session for spidair and the bridge never read spidair's pane file.
+        let root = std::env::temp_dir().join(format!("sesync-spidair-terminals-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let sessions = root.join("agent").join("sessions").join("--work-a--");
+        std::fs::create_dir_all(&sessions).unwrap();
+        std::fs::create_dir_all(root.join("herdr-panes")).unwrap();
+        let session = sessions.join("2026-12-06T09-26-10-101Z_abc.jsonl");
+        std::fs::write(&session, "{}\n").unwrap();
+        let file = json!({"pane": "w5:p3A", "pid": 1, "sessionId": "abc", "sessionFile": session.to_str().unwrap()});
+        std::fs::write(root.join("herdr-panes").join("w5_p3A.json"), file.to_string()).unwrap();
+        let dirs = herdr::SpidairDirs { pane_dir: root.join("herdr-panes"), sessions_dir: root.join("agent").join("sessions") };
+        let convs = vec![conv("spidair", "Main agent", session.to_str().unwrap(), "/work/a")];
+
+        let linked = SpidairPane { dirs: Some(dirs) };
+        let panes = running_panes(&linked, &convs).unwrap();
+        assert_eq!(conversation_of(&panes[0], &convs).map(|c| c.title.as_str()), Some("Main agent"));
+        assert_eq!(panes_of(&panes, &convs[0]).len(), 1);
+
+        let unread = SpidairPane { dirs: None };
+        let panes = running_panes(&unread, &convs).unwrap();
+        assert!(conversation_of(&panes[0], &convs).is_none(), "without the dirs the pane runs no conversation");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

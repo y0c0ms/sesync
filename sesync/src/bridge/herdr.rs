@@ -66,6 +66,87 @@ pub trait Herdr: Send + Sync {
     fn hold_pane_size(&self, _pane_id: &str, _cols: u32, _rows: u32) -> Result<Box<dyn PaneSizeLease>, String> {
         Err("herdr cannot size a pane here".into())
     }
+
+    /// Where spidair writes its pane files and keeps its sessions on this host (see `spidair_pane_session`). None for
+    /// the canned answers, so a test's panes never read the machine's files.
+    fn spidair_dirs(&self) -> Option<SpidairDirs> {
+        None
+    }
+}
+
+/// The two spidair directories the bridge reads: the pane files spidair writes at start (`herdr-panes`), and the
+/// sessions dir a pane file's session file must sit under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpidairDirs {
+    pub pane_dir: PathBuf,
+    pub sessions_dir: PathBuf,
+}
+
+/// The spidair directories of this user on this host: spidair's own rules (`$XDG_STATE_HOME/spidair/herdr-panes`, else
+/// `$HOME/.local/state/spidair/herdr-panes`; the agent dir of `harness::spidair`, and its `sessions` dir).
+pub fn spidair_dirs_here() -> Option<SpidairDirs> {
+    use crate::harness::{spidair::Spidair, Harness};
+    let home = crate::home::home_dir();
+    let state = match std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()) {
+        Some(xdg) => PathBuf::from(xdg),
+        None if !home.as_os_str().is_empty() => home.join(".local").join("state"),
+        None => return None,
+    };
+    let spidair = Spidair;
+    Some(SpidairDirs {
+        pane_dir: state.join("spidair").join("herdr-panes"),
+        sessions_dir: spidair.sessions_dir(&spidair.locate(&home)),
+    })
+}
+
+/// The session a spidair pane file names for `pane_id`, when it can be trusted: the file of that pane's name is a plain
+/// file the bridge's user owns, its record names the same pane, and its session file (`sessionFile`) is an existing file
+/// under `sessions_dir`. Returns the session file as spidair wrote it, which is the identifier a conversation carries.
+/// None for any other file, so a stale or foreign file places nothing.
+pub fn spidair_pane_session(dirs: &SpidairDirs, pane_id: &str) -> Option<String> {
+    let path = dirs.pane_dir.join(pane_file_name(pane_id));
+    let meta = std::fs::symlink_metadata(&path).ok()?;
+    if !meta.is_file() || !owned_by_user(&meta) {
+        return None;
+    }
+    let record: Value = serde_json::from_str(&std::fs::read_to_string(&path).ok()?).ok()?;
+    if record["pane"].as_str() != Some(pane_id) {
+        return None;
+    }
+    let session = record["sessionFile"].as_str().filter(|s| !s.is_empty())?;
+    let (file, root) = (std::fs::canonicalize(session).ok()?, std::fs::canonicalize(&dirs.sessions_dir).ok()?);
+    (file.starts_with(&root) && file.extension().is_some_and(|e| e == "jsonl")).then(|| session.to_string())
+}
+
+/// The file name spidair writes a pane's record under: each character outside `[A-Za-z0-9._-]` becomes `_` per UTF-16
+/// unit, as spidair's `pane_file_name` names it (herdr ids look like `w5:p1M`).
+fn pane_file_name(pane_id: &str) -> String {
+    let mut name = String::with_capacity(pane_id.len() + 5);
+    for c in pane_id.chars() {
+        if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+            name.push(c);
+        } else {
+            name.extend(std::iter::repeat('_').take(c.len_utf16()));
+        }
+    }
+    name.push_str(".json");
+    name
+}
+
+/// Whether the bridge's user owns `meta`: the effective uid on Unix. Windows keeps pane files in the user's profile.
+#[cfg(unix)]
+fn owned_by_user(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    extern "C" {
+        fn geteuid() -> u32;
+    }
+    // SAFETY: geteuid takes no arguments and cannot fail.
+    meta.uid() == unsafe { geteuid() }
+}
+
+#[cfg(not(unix))]
+fn owned_by_user(_meta: &std::fs::Metadata) -> bool {
+    true
 }
 
 
@@ -371,6 +452,10 @@ impl Conn {
 impl Herdr for Socket {
     fn process_memo(&self) -> Option<&ProcessMemo> {
         Some(&self.memo)
+    }
+
+    fn spidair_dirs(&self) -> Option<SpidairDirs> {
+        spidair_dirs_here()
     }
 
     fn call(&self, method: &str, params: Value) -> Result<Value, String> {
@@ -1193,6 +1278,47 @@ mod tests {
         let pane = listed("w1:p2", "π > two");
         assert!(memo.argvs(&pane, || Err("herdr refused".into())).is_err());
         assert_eq!(memo.argvs(&pane, || Ok(Vec::new())).unwrap(), Vec::<Vec<String>>::new());
+    }
+
+    /// The spidair directories of one test, under a fresh temp dir. Returns the dirs and the root to remove.
+    fn spidair_test_dirs(name: &str) -> (SpidairDirs, PathBuf) {
+        let root = std::env::temp_dir().join(format!("sesync-spidair-pane-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dirs = SpidairDirs { pane_dir: root.join("herdr-panes"), sessions_dir: root.join("agent").join("sessions") };
+        std::fs::create_dir_all(&dirs.pane_dir).unwrap();
+        std::fs::create_dir_all(dirs.sessions_dir.join("--work-a--")).unwrap();
+        (dirs, root)
+    }
+
+    #[test]
+    fn a_spidair_pane_file_names_the_session_file_its_pane_runs() {
+        let (dirs, root) = spidair_test_dirs("file");
+        let session = dirs.sessions_dir.join("--work-a--").join("2026-12-06T09-26-10-101Z_abc.jsonl");
+        std::fs::write(&session, "{}\n").unwrap();
+        let record = |pane: &str, file: &str| json!({"pane": pane, "pid": 1, "sessionId": "abc", "sessionFile": file}).to_string();
+        let session_text = session.to_str().unwrap();
+        std::fs::write(dirs.pane_dir.join("w5_p3A.json"), record("w5:p3A", session_text)).unwrap();
+        assert_eq!(spidair_pane_session(&dirs, "w5:p3A").as_deref(), Some(session_text), "the pane's own file");
+
+        assert_eq!(spidair_pane_session(&dirs, "w5:p9"), None, "no file for another pane");
+        std::fs::write(dirs.pane_dir.join("w7_p1.json"), record("w7:p2", session_text)).unwrap();
+        assert_eq!(spidair_pane_session(&dirs, "w7:p1"), None, "a record naming another pane is not this pane's");
+        let outside = root.join("elsewhere.jsonl");
+        std::fs::write(&outside, "{}\n").unwrap();
+        std::fs::write(dirs.pane_dir.join("w6_p1.json"), record("w6:p1", outside.to_str().unwrap())).unwrap();
+        assert_eq!(spidair_pane_session(&dirs, "w6:p1"), None, "a session file outside the sessions dir places nothing");
+        let escaping = format!("{}/../../elsewhere.jsonl", dirs.sessions_dir.join("--work-a--").display());
+        std::fs::write(dirs.pane_dir.join("w8_p1.json"), record("w8:p1", &escaping)).unwrap();
+        assert_eq!(spidair_pane_session(&dirs, "w8:p1"), None, "a path that climbs out of the sessions dir places nothing");
+        std::fs::write(dirs.pane_dir.join("w9_p1.json"), "not json").unwrap();
+        assert_eq!(spidair_pane_session(&dirs, "w9:p1"), None, "an unreadable file places nothing");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_spidair_pane_file_is_named_as_spidair_names_it() {
+        assert_eq!(pane_file_name("w5:p1M"), "w5_p1M.json");
+        assert_eq!(pane_file_name("w5:p1-2.x"), "w5_p1-2.x.json");
     }
 }
 
