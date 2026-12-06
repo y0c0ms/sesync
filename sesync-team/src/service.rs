@@ -51,6 +51,8 @@ pub enum ServiceError {
     RateLimited(String),
     /// The target machine has no mailbox key to seal to.
     NoMailbox(String),
+    /// The team has closed SR2 (`close_sr2`): an SR2 record is refused. The message says what to do.
+    Sr2Closed(String),
 }
 
 /// A join waiting for the admin: a device that proved the team code with a key the signed list
@@ -146,6 +148,9 @@ pub trait Store {
     /// Load a space by value (or None). Owned, so a remote store works the same way.
     fn load_space(&self, name: &str) -> Option<Space>;
     fn save_space(&mut self, space: Space);
+    /// Whether the team has closed SR2 (`close_sr2`). Once closed, nothing writes or stores an SR2 record for it.
+    fn sr2_closed(&self, space: &str) -> bool;
+    fn close_sr2(&mut self, space: &str);
     fn record(&self, space: &str, conv: &str) -> Option<Vec<u8>>;
     fn put_record(&mut self, space: &str, conv: &str, sealed: Vec<u8>);
     /// Conversation ids stored in a space, sorted. Ids only; contents stay sealed.
@@ -226,11 +231,14 @@ pub struct MemoryStore {
     summaries: HashMap<(String, String), (u64, Vec<u8>)>,
     mail: Vec<MailRecord>,
     mail_seqs: HashMap<(String, String), u64>,
+    sr2_closed: HashSet<String>,
 }
 
 impl Store for MemoryStore {
     fn load_space(&self, name: &str) -> Option<Space> { self.spaces.get(name).and_then(|s| Space::from_bytes(&s.to_bytes())) }
     fn save_space(&mut self, space: Space) { self.spaces.insert(space.name.clone(), space); }
+    fn sr2_closed(&self, space: &str) -> bool { self.sr2_closed.contains(space) }
+    fn close_sr2(&mut self, space: &str) { self.sr2_closed.insert(space.to_string()); }
     fn record(&self, space: &str, conv: &str) -> Option<Vec<u8>> {
         self.records.get(&(space.to_string(), conv.to_string())).cloned()
     }
@@ -924,6 +932,12 @@ impl<S: Store> Service<S> {
     /// record's sequence. Shared by the plain and the leased write, so both check the same things.
     fn check_client_sealed(&self, space: &str, conv: &str, record: &[u8]) -> Result<u64, ServiceError> {
         self.check_store()?;
+        if crate::signed_records::format_of(record) == Some(crate::signed_records::Format::Sr2)
+            && self.store.sr2_closed(space)
+        {
+            return Err(ServiceError::Sr2Closed(format!(
+                "team '{space}' accepts SR3 records only: this build still seals SR2. Upgrade sesync to a build that seals SR3.")));
+        }
         let list_bytes = self.store.load_trust_list(space).ok_or(ServiceError::NotMember(space.into()))?;
         let admin = self.store.load_admin_key(space).ok_or(ServiceError::NotMember(space.into()))?;
         let signed = crate::membership::SignedList::from_bytes(&list_bytes)
@@ -964,6 +978,30 @@ impl<S: Store> Service<S> {
         }
         self.store.put_record(space, conv, record);
         Ok(())
+    }
+
+    /// Close SR2 for a team. Refused, naming the records, while any stored record is still SR2: the team is then
+    /// SR3 only, and every later SR2 write is refused. Closing an already closed team does nothing.
+    pub fn close_sr2(&mut self, space: &str) -> Result<(), ServiceError> {
+        self.check_store()?;
+        self.store.load_space(space).ok_or_else(|| ServiceError::NoSpace(space.into()))?;
+        let still: Vec<String> = self.store.list_conversations(space).into_iter()
+            .filter(|conv| self.store.record(space, conv).and_then(|r| crate::signed_records::format_of(&r))
+                == Some(crate::signed_records::Format::Sr2))
+            .collect();
+        if !still.is_empty() {
+            let shown: Vec<&str> = still.iter().take(20).map(String::as_str).collect();
+            return Err(ServiceError::Conflict(format!(
+                "{} record(s) are still SR2 ({}); re-seal them with `sesync team reseal` first",
+                still.len(), shown.join(", "))));
+        }
+        self.store.close_sr2(space);
+        Ok(())
+    }
+
+    /// Whether the team has closed SR2.
+    pub fn sr2_closed(&self, space: &str) -> bool {
+        self.store.sr2_closed(space)
     }
 
     /// Whether the store is reachable. The health check reports this, nothing else.

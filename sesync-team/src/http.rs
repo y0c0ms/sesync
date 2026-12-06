@@ -59,6 +59,7 @@ pub fn error_response(e: &ServiceError) -> (u16, Value) {
         ServiceError::MailboxFull(m) => (429, json!({"error": m})),
         ServiceError::RateLimited(m) => (429, json!({"error": m})),
         ServiceError::NoMailbox(m) => (403, json!({"error": m})),
+        ServiceError::Sr2Closed(m) => (426, json!({"error": m})),
     }
 }
 

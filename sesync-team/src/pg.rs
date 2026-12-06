@@ -58,7 +58,7 @@ impl PgStore {
 
     /// The schema version this binary understands. A database recorded above it is refused: an
     /// older binary must never read a schema it cannot know.
-    pub const SCHEMA_VERSION: i32 = 3;
+    pub const SCHEMA_VERSION: i32 = 4;
 
     /// Apply every pending migration step, in order, each in its own transaction, recording it in
     /// `schema_migrations`. Idempotent: a step already recorded is skipped. A database created
@@ -111,7 +111,7 @@ impl PgStore {
     pub fn reset(&self) -> Result<(), String> {
         self.client.borrow_mut().batch_execute(
             "DROP TABLE IF EXISTS records, spaces, gates, backups, owners, enrolled, trust, admin_keys,
-                 devices, requests, tombstones, machines, summaries, mail, schema_migrations;",
+                 devices, requests, tombstones, machines, summaries, mail, sr2_closed, schema_migrations;",
         ).map_err(db_error)?;
         self.migrate()
     }
@@ -190,6 +190,9 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
           PRIMARY KEY (space, machine, seq),
           UNIQUE (space, machine, client_id));
       CREATE INDEX IF NOT EXISTS mail_sender ON mail (space, sender);"),
+    // 4: the per-team SR2 close. A row is a team that no longer accepts SR2 records.
+    (4, "sr2 closed",
+     "CREATE TABLE IF NOT EXISTS sr2_closed (space TEXT PRIMARY KEY);"),
 ];
 
 fn db_error(e: postgres::Error) -> String {
@@ -204,6 +207,21 @@ impl Store for PgStore {
         self.ensure_connected();
         let wrapped = self.one_bytes("SELECT wrapped FROM spaces WHERE name = $1", &[&name])?;
         crate::wrap::unwrap_space(&wrapped, &self.master).ok()
+    }
+
+    /// A read error counts as closed: the safe answer for SR2 is refusal.
+    fn sr2_closed(&self, space: &str) -> bool {
+        self.ensure_connected();
+        self.client.borrow_mut()
+            .query_opt("SELECT space FROM sr2_closed WHERE space = $1", &[&space])
+            .map(|row| row.is_some())
+            .unwrap_or(true)
+    }
+
+    fn close_sr2(&mut self, space: &str) {
+        self.ensure_connected();
+        let _ = self.client.borrow_mut().execute(
+            "INSERT INTO sr2_closed (space) VALUES ($1) ON CONFLICT (space) DO NOTHING", &[&space]);
     }
 
     fn save_space(&mut self, space: Space) {

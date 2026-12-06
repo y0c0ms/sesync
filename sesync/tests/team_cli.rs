@@ -63,6 +63,13 @@ fn remove_takes_a_team_and_a_member() {
 }
 
 #[test]
+fn close_sr2_takes_exactly_a_team() {
+    assert_eq!(parse(&a(&["close-sr2", "personal"])).unwrap(), Command::CloseSr2 { name: "personal".into() });
+    assert!(parse(&a(&["close-sr2"])).is_err(), "name is required");
+    assert!(parse(&a(&["close-sr2", "personal", "extra"])).is_err(), "extra argument refused");
+}
+
+#[test]
 fn publish_and_forget_are_gone() {
     // Revocation is a list change made with revoke or remove; nothing signs enrolled devices in bulk.
     assert!(parse(&a(&["publish", "personal"])).is_err());
