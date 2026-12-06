@@ -19,9 +19,13 @@ ROOT="$SB/root"
 PREFIX="$SB/prefix"
 mkdir -p "$ROOT/sesync-lock/target/release" "$ROOT/sesync-conv/target/release" "$ROOT/sesync/target/release"
 cp "$SRC/install.sh" "$ROOT/install.sh"
-# Stand-in release binaries: each is a copy of /bin/true, so they run and the install can be checked byte for byte.
+# Stand-in release binaries: each is a copy of the system `true` (/bin or /usr/bin: macOS has only the latter), so they
+# run and the install can be checked byte for byte. `command -v true` would name the shell builtin, so look on disk.
+TRUE_BIN=""
+for t in /usr/bin/true /bin/true; do [ -x "$t" ] && { TRUE_BIN=$t; break; }; done
+[ -n "$TRUE_BIN" ] || { echo "no true binary found"; exit 1; }
 for b in sesync-lock/target/release/sesync-lock sesync-conv/target/release/sesync-conv sesync/target/release/sesync; do
-  cp "$(dirname "$SLEEP")/true" "$ROOT/$b"
+  cp "$TRUE_BIN" "$ROOT/$b"
 done
 
 echo "== first install"
@@ -31,7 +35,8 @@ echo "== a busy binary sits at the target path"
 cp "$SLEEP" "$PREFIX/bin/sesync"
 "$PREFIX/bin/sesync" 300 &
 BUSY_PID=$!
-if cp "$SLEEP" "$PREFIX/bin/sesync" 2>/dev/null; then
+# Only Linux refuses a write into a running executable (ETXTBSY); macOS allows it, so the precondition is Linux-only.
+if [ "$(uname -s)" = Linux ] && cp "$SLEEP" "$PREFIX/bin/sesync" 2>/dev/null; then
   echo "precondition failed: a plain cp over the running binary should be refused"
   exit 1
 fi
