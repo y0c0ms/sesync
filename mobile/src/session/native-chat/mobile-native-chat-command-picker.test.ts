@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
+import { getMobileNativeChatCommands } from './mobile-native-chat-send-classification'
+import { mobileComposerSlashItems } from './composer/mobile-native-chat-composer-menu'
 import {
   commandChoicesSchema,
   commandPickerSheet,
@@ -120,5 +122,25 @@ describe('commandChoicesSchema', () => {
         reason: null
       })
     ).toMatchObject({ picker: false })
+  })
+})
+
+describe('hidden commands are offered nowhere on the phone', () => {
+  it('leaves /resume and /import out of the spidair commands the phone reads', () => {
+    const names = getMobileNativeChatCommands('spidair').map((command) => command.name)
+    expect(names).not.toContain('resume')
+    expect(names).not.toContain('import')
+    expect(names).toContain('model')
+  })
+
+  it('leaves them out of the slash menu for every query that would name them', () => {
+    for (const query of ['', 're', 'res', 'im', 'imp']) {
+      const tokens = mobileComposerSlashItems({
+        agent: 'spidair',
+        structured: undefined,
+        query
+      }).map((item) => item.token)
+      expect(tokens.join(' ')).not.toMatch(/resume|import(?!-providers)/)
+    }
   })
 })

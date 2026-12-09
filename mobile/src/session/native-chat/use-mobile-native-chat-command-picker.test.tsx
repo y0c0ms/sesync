@@ -27,6 +27,7 @@ describe('useMobileNativeChatCommandPickerSend', () => {
   let renderer: ReactTestRenderer | null = null
   let api: PickerSend | null = null
   const sendText = vi.fn(() => Promise.resolve('accepted' as const))
+  const onNote = vi.fn()
   let sendRequest = vi.fn()
 
   function mount(answer: unknown): void {
@@ -35,7 +36,8 @@ describe('useMobileNativeChatCommandPickerSend', () => {
       api = useMobileNativeChatCommandPickerSend({
         client: { sendRequest } as never,
         handleRef: { current: 'term' },
-        sendWithOutcome: sendText
+        sendWithOutcome: sendText,
+        onNote
       })
       return null
     }
@@ -49,6 +51,7 @@ describe('useMobileNativeChatCommandPickerSend', () => {
     renderer = null
     api = null
     sendText.mockClear()
+    onNote.mockClear()
   })
 
   it('keeps a bare picker command out of the pane and opens its choices', async () => {
@@ -120,5 +123,46 @@ describe('useMobileNativeChatCommandPickerSend', () => {
       status: 'failed',
       message: 'the engine is not installed'
     })
+  })
+
+  it('refuses a hidden command with a one-line note and opens no sheet', async () => {
+    mount({
+      ok: true,
+      result: {
+        command: '/resume',
+        picker: true,
+        kind: 'hidden',
+        title: 'Resume',
+        items: [],
+        reason: 'not available from the phone: use the machine page'
+      }
+    })
+    let outcome: unknown
+    await act(async () => {
+      outcome = await api!.sendWithOutcome('/resume')
+    })
+    expect(outcome).toBe('rejected')
+    expect(sendText).not.toHaveBeenCalled()
+    expect(onNote).toHaveBeenCalledWith('not available from the phone: use the machine page')
+    expect(api!.commandPicker.picker).toBeNull()
+  })
+
+  it('shows the same note when a hidden command answer has no reason', async () => {
+    mount({
+      ok: true,
+      result: {
+        command: '/import',
+        picker: true,
+        kind: 'hidden',
+        title: '',
+        items: [],
+        reason: null
+      }
+    })
+    await act(async () => {
+      await api!.sendWithOutcome('/import')
+    })
+    expect(onNote).toHaveBeenCalledWith('not available from the phone: use the machine page')
+    expect(api!.commandPicker.picker).toBeNull()
   })
 })

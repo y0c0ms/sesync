@@ -100,11 +100,14 @@ export function getNativeChatCommandReply(
   )
 }
 
-/** Exclude desktop-only answers: mobile lacks composer answers/transcript reply rows and would offer commands with no visible result. */
+/** Exclude desktop-only answers: mobile lacks composer answers/transcript reply rows and would offer commands with no visible result.
+ *  Hidden commands (`/resume`, `/import` for spidair) are not offered from the phone either: the machine page covers them. */
 export function getAgentAnsweredNativeChatCommands(
   agent: AgentType
 ): readonly SlashCommandSuggestion[] {
-  return getVerifiedNativeChatCommands(agent).filter((command) => command.reply === undefined)
+  return getVerifiedNativeChatCommands(agent).filter(
+    (command) => command.reply === undefined && command.hidden !== true
+  )
 }
 
 /** Offer catalog commands handled by agent message text in the picker as well as accepting typed input. */

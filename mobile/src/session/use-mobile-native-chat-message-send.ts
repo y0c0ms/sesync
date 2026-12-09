@@ -239,7 +239,8 @@ export function useMobileNativeChatMessageSend(args: {
   const { sendWithOutcome, commandPicker } = useMobileNativeChatCommandPickerSend({
     client,
     handleRef,
-    sendWithOutcome: sendMessageWithOutcome
+    sendWithOutcome: sendMessageWithOutcome,
+    onNote: onSendError
   })
 
   const send = useCallback(

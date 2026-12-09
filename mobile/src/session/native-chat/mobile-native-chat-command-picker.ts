@@ -4,9 +4,11 @@ import { rpcResultVariant } from '../../transport/rpc-operation-result-reader'
 import type { ActionSheetAction } from '../../components/ActionSheetModal'
 
 // The bridge's answer for a bare command: the picker's choices, or `picker: false` for a command that opens no picker.
+// `kind` is the engine's inventory kind: `hidden` commands have no choices and a note instead (`/resume`, `/import`).
 export const commandChoicesSchema = z.object({
   command: z.string(),
   picker: z.boolean(),
+  kind: z.enum(['native', 'reason', 'hidden']).optional(),
   title: z.string(),
   items: z.array(
     z.object({

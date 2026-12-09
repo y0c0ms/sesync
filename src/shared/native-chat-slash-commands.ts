@@ -18,6 +18,8 @@ export type SlashCommandSuggestion = {
   reply?: NativeChatCommandReply
   /** The desktop chat runs it itself: it hides an agent command of the same name, never a skill. */
   orcaOwned?: true
+  /** Not offered from a remote client (the phone): the machine page covers it. The desktop still lists it. */
+  hidden?: true
 }
 
 // Curated stable commands: CLIs provide no machine-readable catalog.
@@ -127,7 +129,8 @@ const SPIDAIR_COMMANDS: readonly SlashCommandSuggestion[] = [
   { name: 'export', description: 'Export session (HTML default, or specify path: .html/.jsonl)' },
   {
     name: 'import',
-    description: 'Import a session sesync mirrors (opens /resume on its sesync tab)'
+    description: 'Import a session sesync mirrors (opens /resume on its sesync tab)',
+    hidden: true
   },
   {
     name: 'import-providers',
@@ -173,7 +176,8 @@ const SPIDAIR_COMMANDS: readonly SlashCommandSuggestion[] = [
   {
     name: 'resume',
     description: 'Resume a session: this folder, the whole machine, or sesync',
-    argumentHint: '[filter]'
+    argumentHint: '[filter]',
+    hidden: true
   },
   { name: 'tree', description: 'Go back to an earlier message and continue from there' },
   { name: 'compact', description: 'Compact the conversation now', argumentHint: '[instructions]' },
