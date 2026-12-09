@@ -37,8 +37,18 @@ export type TransferRpcParams = {
 }
 export type TransferRpcMethodName = keyof TransferRpcParams
 
-type BridgeRpcParams = MachinesRpcParams & TransferRpcParams
-type BridgeRpcMethodName = MachinesRpcMethodName | TransferRpcMethodName
+// The choices of a bare picker command (`/model`) for the session a pane runs, from the engine's `spidair choices`,
+// served by sesync's bridge. Orca's catalog does not carry it, so a desktop answers method_not_found.
+export type CommandChoicesRpcParams = {
+  'session.commandChoices': { terminal: string; command: string }
+}
+export type CommandChoicesRpcMethodName = keyof CommandChoicesRpcParams
+
+type BridgeRpcParams = MachinesRpcParams & TransferRpcParams & CommandChoicesRpcParams
+type BridgeRpcMethodName =
+  | MachinesRpcMethodName
+  | TransferRpcMethodName
+  | CommandChoicesRpcMethodName
 
 type BridgeRpcValue<Method extends BridgeRpcMethodName> = BridgeRpcParams[Method] extends null
   ? void

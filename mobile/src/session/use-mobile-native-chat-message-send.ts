@@ -23,6 +23,10 @@ import {
   buildAgentTuiClearInputForText
 } from '../../../src/shared/agent-tui-input-clear'
 import { buildNativeChatPasteBytes } from '../../../src/shared/native-chat-paste-bytes'
+import {
+  useMobileNativeChatCommandPickerSend,
+  type MobileNativeChatCommandPickerController
+} from './native-chat/use-mobile-native-chat-command-picker'
 
 export type MobileNativeChatMessageSend = {
   send: (text: string, images?: string[]) => Promise<boolean>
@@ -40,6 +44,8 @@ export type MobileNativeChatMessageSend = {
     text: string,
     options?: { delivery?: CatalogCommandDelivery }
   ) => Promise<MobileNativeChatSendOutcome>
+  // The picker sheet a bare command (`/model`) opens instead of being sent to the pane's hidden picker.
+  commandPicker: MobileNativeChatCommandPickerController
 }
 
 export function useMobileNativeChatMessageSend(args: {
@@ -220,7 +226,7 @@ export function useMobileNativeChatMessageSend(args: {
     ]
   )
 
-  const sendWithOutcome = useCallback(
+  const sendMessageWithOutcome = useCallback(
     (
       text: string,
       images?: string[],
@@ -230,6 +236,11 @@ export function useMobileNativeChatMessageSend(args: {
     ) => sendMessage(text, images, true, true, deadline, undefined, sentAt),
     [sendMessage]
   )
+  const { sendWithOutcome, commandPicker } = useMobileNativeChatCommandPickerSend({
+    client,
+    handleRef,
+    sendWithOutcome: sendMessageWithOutcome
+  })
 
   const send = useCallback(
     async (text: string, images?: string[]): Promise<boolean> =>
@@ -303,5 +314,5 @@ export function useMobileNativeChatMessageSend(args: {
     [client, deviceTokenRef, enabled, handleRef, sendMessage]
   )
 
-  return { send, sendWithOutcome, answerQuestion, dispatchCommand }
+  return { send, sendWithOutcome, answerQuestion, dispatchCommand, commandPicker }
 }

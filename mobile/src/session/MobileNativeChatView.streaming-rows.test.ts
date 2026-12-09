@@ -226,7 +226,8 @@ function Harness({
     chatComposerText: '',
     setChatComposerText: stable.onComposerTextChange,
     getChatComposerEditGeneration: stable.getComposerEditGeneration,
-    nativeChatQueued: { cards: [], pause: null, sessionKey: 'session' }
+    nativeChatQueued: { cards: [], pause: null, sessionKey: 'session' },
+    nativeChatCommandPicker: { picker: null, choose: () => {}, close: () => {} }
   } as unknown as MobileNativeChatController
   return createElement(MobileNativeChatOverlay, {
     controller,

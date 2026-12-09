@@ -3,6 +3,14 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MobileNativeChatSendOutcome } from './native-chat/mobile-native-chat-send'
 
+// The bridge answers a bare command that opens no picker with picker:false, so the composer sends it as text.
+const commandChoicesNotAPicker = vi.fn(() =>
+  Promise.resolve({
+    ok: true,
+    result: { command: '', picker: false, title: '', items: [], reason: null }
+  })
+)
+
 const sendWithOutcome = vi.fn()
 const clearInputWrite = vi.fn()
 const typeCommandWithOutcome = vi.fn()
@@ -50,7 +58,7 @@ describe('useMobileNativeChatMessageSend', () => {
     agentRef.current = agent
     function Probe(): null {
       api = useMobileNativeChatMessageSend({
-        client: { sendRequest: vi.fn() } as never,
+        client: { sendRequest: commandChoicesNotAPicker } as never,
         enabled: true,
         handleRef: { current: 'term' },
         deviceTokenRef: { current: 'device' },
@@ -335,6 +343,11 @@ describe('useMobileNativeChatMessageSend', () => {
     let sending!: Promise<boolean>
     act(() => {
       sending = api!.send('/clear')
+    })
+    // A bare command waits for the bridge's picker answer before it is sent, so the tab is read once that answer lands.
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
     })
     commandSendRef.current = nextRecorder
     await act(async () => {

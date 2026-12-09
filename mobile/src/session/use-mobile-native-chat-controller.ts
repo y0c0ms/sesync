@@ -182,12 +182,7 @@ export function useMobileNativeChatController(args: {
   // Break the send/options cycle through a ref so snapshot changes cannot recreate send callbacks.
   const recordSessionOptionCommandRef = useRef<(command: string) => void>(() => {})
 
-  const {
-    send: handleNativeChatSend,
-    sendWithOutcome: handleNativeChatSendWithOutcome,
-    answerQuestion: legacyHandleNativeChatQuestionAnswer,
-    dispatchCommand: handleNativeChatDispatchCommand
-  } = useMobileNativeChatMessageSend({
+  const messageSend = useMobileNativeChatMessageSend({
     client,
     enabled: inputSendable && !activeChatStructured,
     handleRef: activeHandleRef,
@@ -219,7 +214,7 @@ export function useMobileNativeChatController(args: {
       activeChatStructured,
       activeSessionTabId,
       agent: activeChatResolution?.agent ?? null,
-      dispatchCommand: handleNativeChatDispatchCommand,
+      dispatchCommand: messageSend.dispatchCommand,
       hostId,
       isTabChatView,
       isWorking: nativeChatAgentWorking,
@@ -252,7 +247,7 @@ export function useMobileNativeChatController(args: {
       sessionKey: streamIdentity,
       observing: showNativeChat && !activeChatStructured && nativeChatStatus != null,
       respondPermission: legacyHandleNativeChatRespondPermission,
-      answerQuestion: legacyHandleNativeChatQuestionAnswer
+      answerQuestion: messageSend.answerQuestion
     },
     structured: activeChatStructured ? structuredNativeChat : null,
     onSendResolved
@@ -308,15 +303,14 @@ export function useMobileNativeChatController(args: {
     nativeChatQueued: structuredNativeChat.queued,
     nativeChatBackgroundTasks: activeChatStructured ? structuredNativeChat.backgroundTasks : null,
     ...nativeChatFiles,
-    handleNativeChatSend: activeChatStructured
-      ? structuredNativeChatSend.send
-      : handleNativeChatSend,
+    handleNativeChatSend: activeChatStructured ? structuredNativeChatSend.send : messageSend.send,
     handleNativeChatSendWithOutcome: activeChatStructured
       ? structuredNativeChatSend.sendWithOutcome
-      : handleNativeChatSendWithOutcome,
+      : messageSend.sendWithOutcome,
     readSeededLaunchDraft,
     nativeChatSessionOptions,
     nativeChatSessionCommands: nativeChatLane.sessionCommands,
-    nativeChatAcceptsImages: !activeChatStructured || structuredNativeChat.acceptsImages
+    nativeChatAcceptsImages: !activeChatStructured || structuredNativeChat.acceptsImages,
+    nativeChatCommandPicker: messageSend.commandPicker
   }
 }

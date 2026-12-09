@@ -20,6 +20,7 @@ import {
   useMobileNativeChatReplyReveals
 } from './mobile-native-chat-reply-reveals'
 import { MobileNativeChatRowOverlaysHost } from './MobileNativeChatRowOverlaysHost'
+import { MobileNativeChatCommandPickerSheet } from './native-chat/MobileNativeChatCommandPickerSheet'
 
 type Props = {
   controller: MobileNativeChatController
@@ -206,6 +207,7 @@ export function MobileNativeChatOverlay({
                   onSendFile={onSendFile}
                   keyboardInset={keyboardInset}
                 />
+                <MobileNativeChatCommandPickerSheet picker={controller.nativeChatCommandPicker} />
               </MobileNativeChatReplyRevealsContext.Provider>
             </MobileNativeChatRootItemSourceContext.Provider>
           </MobileNativeChatImageSourceContext.Provider>

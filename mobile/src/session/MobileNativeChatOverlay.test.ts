@@ -19,6 +19,9 @@ vi.mock('./MobileNativeChatBackgroundTasks', () => ({
   MobileNativeChatBackgroundTasks: 'BackgroundTasks'
 }))
 vi.mock('./MobileNativeChatVisual', () => ({ useMobileNativeChatVisualRenderer: () => null }))
+vi.mock('./native-chat/MobileNativeChatCommandPickerSheet', () => ({
+  MobileNativeChatCommandPickerSheet: 'CommandPickerSheet'
+}))
 vi.mock('./MobileNativeChatRowOverlaysHost', () => ({
   MobileNativeChatRowOverlaysHost: 'View'
 }))
@@ -69,7 +72,8 @@ function overlayElement(tick: Tick): ReturnType<typeof createElement> {
       pause: null,
       resume: vi.fn(),
       sessionKey: 'session-a'
-    }
+    },
+    nativeChatCommandPicker: { picker: null, choose: () => {}, close: () => {} }
   } as unknown as MobileNativeChatController
   return createElement(MobileNativeChatOverlay, {
     controller,

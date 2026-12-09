@@ -8,6 +8,7 @@ import type {
 } from '../../../src/shared/native-chat-ask'
 import type { detectAgentPermission } from './mobile-native-chat-permission'
 import type { parseAgentQuestion } from './mobile-native-chat-question'
+import type { MobileNativeChatCommandPickerController } from './native-chat/use-mobile-native-chat-command-picker'
 import type {
   NativeChatLiveTurnIndicator,
   NativeChatSettledTurns
@@ -96,4 +97,6 @@ export type MobileNativeChatController = {
   nativeChatSessionOptions: MobileNativeChatSessionOptionPickersProps | null
   nativeChatSessionCommands: ReturnType<typeof useMobileStructuredSessionCommands>
   nativeChatAcceptsImages: boolean
+  // The picker sheet a bare command (`/model`) opens instead of being sent to the pane's hidden picker.
+  nativeChatCommandPicker: MobileNativeChatCommandPickerController
 }

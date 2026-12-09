@@ -219,7 +219,8 @@ async function mountPhone(): Promise<Phone> {
       chatComposerText: drafts.composerText,
       setChatComposerText: drafts.setComposerText,
       getChatComposerEditGeneration: drafts.getComposerEditGeneration,
-      nativeChatQueued: session.queued
+      nativeChatQueued: session.queued,
+      nativeChatCommandPicker: { picker: null, choose: () => {}, close: () => {} }
     } as unknown as MobileNativeChatController
     return createElement(MobileNativeChatOverlay, {
       controller,
