@@ -1,3 +1,5 @@
+// The picker's bundled icon PNGs are Metro requires; vitest cannot load them.
+vi.mock('../components/mobile-agent-icon-assets', () => ({ MOBILE_AGENT_ICON_ASSETS: {} }))
 import { act } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { markRpcDeliveryUnknown } from '../transport/rpc-delivery-ambiguity'

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Agent Hub",
     "slug": "agent-hub",
-    "version": "0.0.68",
+    "version": "0.0.69",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -85,7 +85,7 @@
         "MODIFY_AUDIO_SETTINGS"
       ],
       "package": "dev.yocoms.agenthub",
-      "versionCode": 32
+      "versionCode": 33
     },
     "plugins": [
       "expo-router",

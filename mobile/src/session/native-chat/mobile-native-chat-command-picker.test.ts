@@ -3,8 +3,11 @@ import { getMobileNativeChatCommands } from './mobile-native-chat-send-classific
 import { mobileComposerSlashItems } from './composer/mobile-native-chat-composer-menu'
 import {
   commandChoicesSchema,
+  commandPickerProviders,
   commandPickerSheet,
+  filterCommandPickerItems,
   isBareCommandWord,
+  toggleCommandPickerProvider,
   type MobileNativeChatCommandChoices,
   type MobileNativeChatCommandPickerState
 } from './mobile-native-chat-command-picker'
@@ -96,6 +99,76 @@ describe('commandPickerSheet', () => {
       message: 'chooses a message of this branch to go back to: only on the desktop',
       actions: []
     })
+  })
+})
+
+describe('model picker filters', () => {
+  const models = [
+    { label: 'Claude Opus', detail: 'anthropic', apply: '/model anthropic/opus', current: false },
+    { label: 'Claude Haiku', detail: 'anthropic', apply: '/model anthropic/haiku', current: true },
+    { label: 'GPT Five', detail: 'openai', apply: '/model openai/gpt-5', current: false },
+    { label: 'Local Llama', detail: 'llama-swap', apply: '/model llama-swap/l', current: false },
+    { label: 'Plain choice', detail: null, apply: '/model plain', current: false }
+  ]
+  const none = { query: '', providers: [] }
+
+  it('lists providers in order of first appearance, skipping items without one', () => {
+    expect(commandPickerProviders(models)).toEqual(['anthropic', 'openai', 'llama-swap'])
+  })
+
+  it('shows every item when nothing is selected or typed', () => {
+    expect(filterCommandPickerItems(models, none)).toEqual(models)
+  })
+
+  it('keeps one provider', () => {
+    expect(
+      filterCommandPickerItems(models, { query: '', providers: ['openai'] }).map((i) => i.label)
+    ).toEqual(['GPT Five'])
+  })
+
+  it('keeps the union of two providers', () => {
+    expect(
+      filterCommandPickerItems(models, { query: '', providers: ['openai', 'anthropic'] }).map(
+        (i) => i.label
+      )
+    ).toEqual(['Claude Opus', 'Claude Haiku', 'GPT Five'])
+  })
+
+  it('combines the search with the chips as AND, case-insensitively', () => {
+    expect(filterCommandPickerItems(models, { query: 'CLAUDE', providers: ['openai'] })).toEqual([])
+    expect(
+      filterCommandPickerItems(models, { query: 'HAIKU', providers: ['anthropic'] }).map(
+        (i) => i.label
+      )
+    ).toEqual(['Claude Haiku'])
+  })
+
+  it('searches the provider id as well as the label', () => {
+    expect(
+      filterCommandPickerItems(models, { query: 'llama', providers: [] }).map((i) => i.label)
+    ).toEqual(['Local Llama'])
+  })
+
+  it('ignores surrounding spaces in the query', () => {
+    expect(filterCommandPickerItems(models, { query: '  gpt  ', providers: [] })).toHaveLength(1)
+  })
+
+  it('unselects a provider on a second tap', () => {
+    const once = toggleCommandPickerProvider([], 'anthropic')
+    expect(once).toEqual(['anthropic'])
+    expect(toggleCommandPickerProvider(['anthropic', 'openai'], 'anthropic')).toEqual(['openai'])
+  })
+
+  it('applies the filter to the sheet actions, and keeps the message from the full list', () => {
+    const choose = vi.fn()
+    const ready: MobileNativeChatCommandPickerState = {
+      command: '/model',
+      status: 'ready',
+      choices: { command: '/model', picker: true, title: 'Model', items: models, reason: null }
+    }
+    const sheet = commandPickerSheet(ready, choose, { query: '', providers: ['openai'] })
+    expect(sheet.actions.map((a) => a.label)).toEqual(['GPT Five'])
+    expect(sheet.message).toBeUndefined()
   })
 })
 

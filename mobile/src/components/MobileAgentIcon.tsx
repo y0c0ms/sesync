@@ -12,15 +12,13 @@ const iconAssets: Partial<Record<string, ImageSourcePropType>> = MOBILE_AGENT_IC
 
 // Match desktop/new-worktree agent branding across mobile pickers.
 
+// The pi mark: the official favicon.svg of pi.dev (560 grid), its three blocks.
 function PiIcon({ size = 16 }: { size?: number }) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 800 800">
-      <Path
-        fill={colors.textPrimary}
-        fillRule="evenodd"
-        d="M165.29 165.29 H517.36 V400 H400 V517.36 H282.65 V634.72 H165.29 Z M282.65 282.65 V400 H400 V282.65 Z"
-      />
-      <Path fill={colors.textPrimary} d="M517.36 400 H634.72 V634.72 H517.36 Z" />
+    <Svg width={size} height={size} viewBox="0 0 560 560">
+      <Path fill={colors.textPrimary} d="M420 280H280V140H0V0H420V280Z" />
+      <Path fill={colors.textPrimary} d="M560 560H420V280H560V560Z" />
+      <Path fill={colors.textPrimary} d="M140 560H0V140H140V280H280V420H140V560Z" />
     </Svg>
   )
 }
@@ -72,7 +70,7 @@ function FaviconIcon({ domain, size = 16 }: { domain: string; size?: number }) {
   )
 }
 
-function AgentLetterIcon({ letter, size = 16 }: { letter: string; size?: number }) {
+export function AgentLetterIcon({ letter, size = 16 }: { letter: string; size?: number }) {
   return (
     <View
       style={[

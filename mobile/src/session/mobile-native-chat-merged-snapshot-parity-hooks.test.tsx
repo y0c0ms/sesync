@@ -1,3 +1,5 @@
+// The picker's bundled icon PNGs are Metro requires; vitest cannot load them.
+vi.mock('../components/mobile-agent-icon-assets', () => ({ MOBILE_AGENT_ICON_ASSETS: {} }))
 import { resolveMobileNativeChatRowProps } from './use-mobile-native-chat-row-props'
 import { MobileNativeChatRow } from './MobileNativeChatRowItemSource'
 // Compare live merged hooks/list output after every frame with a newly opened chat, including own echoes and host Stopping. Native row rendering, controller input construction and reconnects are outside this proof.

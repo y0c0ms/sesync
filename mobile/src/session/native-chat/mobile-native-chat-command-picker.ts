@@ -51,10 +51,65 @@ export type MobileNativeChatCommandPickerSheet = {
   actions: ActionSheetAction[]
 }
 
+/** The search text and the selected providers. No provider selected means every provider shows. */
+export type CommandPickerFilter = {
+  query: string
+  providers: readonly string[]
+}
+
+export const NO_COMMAND_PICKER_FILTER: CommandPickerFilter = { query: '', providers: [] }
+
+/** The providers in a picker's items (each item's `detail`), in order of first appearance. Items without one add none. */
+export function commandPickerProviders(items: readonly { detail: string | null }[]): string[] {
+  const providers: string[] = []
+  for (const item of items) {
+    if (item.detail !== null && !providers.includes(item.detail)) {
+      providers.push(item.detail)
+    }
+  }
+  return providers
+}
+
+/** The provider chips after a tap: a selected provider unselects, an unselected one joins the selection. */
+export function toggleCommandPickerProvider(
+  selected: readonly string[],
+  provider: string
+): string[] {
+  return selected.includes(provider)
+    ? selected.filter((p) => p !== provider)
+    : [...selected, provider]
+}
+
+/**
+ * The items a filter keeps: a provider chip keeps that provider's items (several chips keep their union), and the
+ * search keeps items whose label or provider contains the query, case-insensitively. Both must hold.
+ */
+export function filterCommandPickerItems<T extends { label: string; detail: string | null }>(
+  items: readonly T[],
+  filter: CommandPickerFilter
+): T[] {
+  const query = filter.query.trim().toLowerCase()
+  return items.filter((item) => {
+    if (
+      filter.providers.length > 0 &&
+      (item.detail === null || !filter.providers.includes(item.detail))
+    ) {
+      return false
+    }
+    if (query === '') {
+      return true
+    }
+    return (
+      item.label.toLowerCase().includes(query) || (item.detail ?? '').toLowerCase().includes(query)
+    )
+  })
+}
+
 /** The sheet for a picker state. A choice sends its `apply` text through `choose`; the sheet never sends a bare command. */
 export function commandPickerSheet(
   state: MobileNativeChatCommandPickerState | null,
-  choose: (apply: string) => void
+  choose: (apply: string) => void,
+  filter: CommandPickerFilter = NO_COMMAND_PICKER_FILTER
 ): MobileNativeChatCommandPickerSheet {
   if (state === null) {
     return { title: '', message: undefined, actions: [] }
@@ -72,7 +127,7 @@ export function commandPickerSheet(
       choices.items.length === 0
         ? (choices.reason ?? 'No choices.')
         : (choices.reason ?? undefined),
-    actions: choices.items.map((item) => ({
+    actions: filterCommandPickerItems(choices.items, filter).map((item) => ({
       label: item.current ? `${item.label} (current)` : item.label,
       hint: item.detail ?? undefined,
       onPress: () => choose(item.apply)
