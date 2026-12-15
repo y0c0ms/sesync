@@ -4,6 +4,22 @@ Snapshot, not truth. When this file disagrees with the code or the tests, the co
 tests win, and you fix this file. Update it at the end of every work session. The history of
 earlier sessions is in `git log`.
 
+## State on 2026-12-15 (v0.2.0 release; branch `v0.2.0-prep`)
+
+| Item | What changed |
+|---|---|
+| **Version** | `0.2.0` for the five crates (`sesync`, `sesync-conv`, `sesync-lock`, `sesync-protocol`, `sesync-team`) and their path dependencies. The release is a tag `v0.2.0`; `release.yml` builds and publishes it. |
+| **`state.json` on Windows** | `State::save` tries the rename over `state.json` again, for about one second, when Windows answers access denied, sharing violation or lock violation (5, 32, 33). A reader that holds the file open (the `/resume` sesync tab) no longer makes the save fail or hides the tab. Any other error is returned at once. Tests: `state::tests` (three: a busy replace is retried, a replace that stays busy gives up after its last try, a non-busy error is not retried). |
+| **Lock files** | `serde_json` 1.0.154 to 1.0.157 (RUSTSEC-2026-0649, -0650, -0659) and `serde` 1.0.229 to 1.0.230 (the 1.0.229 crates were yanked). `cargo audit --deny warnings` had failed on `main` since 2026-12-07 in four lock files; this clears it. Lock files only, no source change. |
+
+Not done: `machines.json` for the peer names in spidair's `/resume` tab (#34 follow-up). sesync writes `machines.json` only for bridge pairings, and that file holds device tokens; a team-shared session has no sharer name in sesync's state. Writing names into the pairing file, or another file for them, is a decision left open.
+
+### Tests (2026-12-15, Linux)
+
+- `sh build-test.sh` stops at `bridge` (`tests/bridge.rs`): `a_phone_lists_subscribes_types_into_and_watches_a_live_herdr_pane`, `an_approval_card_denies_without_running_and_approves_by_running_the_tool` and `finished_and_needs_input_reach_the_app_stream_and_the_ntfy_topic` fail on this machine. The same three fail with `src/state.rs` reverted to `main`, so they are not caused by this change.
+- The full `cargo test --no-fail-fast` of `sesync`: 485 lib tests pass, and `bridge::dictation::tests::an_unreachable_server_is_reported` failed once under load and passed alone three times (a port race, not this change). Every other test binary passes.
+- `sesync-team`, `sesync-conv`, `sesync-lock` and `sesync-protocol`: pass.
+
 ## State (bridge chat mapping; branch `bridge/chat-mapping`, PR open, not merged)
 
 | Item | What changed |

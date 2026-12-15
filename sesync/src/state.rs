@@ -934,7 +934,7 @@ impl State {
             io::Write::write_all(&mut f, json.as_bytes())?;
             f.sync_all()?;
             drop(f);
-            fs::rename(&tmp, path)?;
+            replace_file(&tmp, path)?;
             if let Some(dir) = path.parent() {
                 sync_dir(dir)?;
             }
@@ -958,4 +958,87 @@ fn sync_dir(dir: &Path) -> io::Result<()> {
 #[cfg(not(unix))]
 fn sync_dir(_dir: &Path) -> io::Result<()> {
     Ok(())
+}
+
+/// Replace `to` with `from`. On Windows the rename is a replace (`MoveFileExW` with `MOVEFILE_REPLACE_EXISTING`), but it
+/// fails while another process has `to` open without delete sharing, so it is tried again for a short while.
+fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
+    retry_busy(|| fs::rename(from, to), is_busy, REPLACE_WAIT)
+}
+
+/// How long a replace waits between tries, and how many tries it makes: about one second in all.
+const REPLACE_WAIT: std::time::Duration = std::time::Duration::from_millis(20);
+const REPLACE_TRIES: u32 = 50;
+
+/// Run `op` until it succeeds, fails with an error `busy` does not name, or has been tried `REPLACE_TRIES` times.
+fn retry_busy(mut op: impl FnMut() -> io::Result<()>, busy: impl Fn(&io::Error) -> bool, wait: std::time::Duration) -> io::Result<()> {
+    let mut tries = 1;
+    loop {
+        match op() {
+            Err(e) if tries < REPLACE_TRIES && busy(&e) => {
+                tries += 1;
+                std::thread::sleep(wait);
+            }
+            done => return done,
+        }
+    }
+}
+
+/// Windows' ERROR_ACCESS_DENIED (5), ERROR_SHARING_VIOLATION (32) and ERROR_LOCK_VIOLATION (33): what a rename onto a file
+/// that another process holds open returns while that process has it.
+#[cfg(windows)]
+fn is_busy(e: &io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(5 | 32 | 33))
+}
+
+#[cfg(not(windows))]
+fn is_busy(_: &io::Error) -> bool {
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    fn sharing_violation() -> io::Error {
+        io::Error::from_raw_os_error(32)
+    }
+
+    fn sharing(e: &io::Error) -> bool {
+        e.raw_os_error() == Some(32)
+    }
+
+    #[test]
+    fn a_busy_replace_is_tried_again_until_the_other_process_lets_go() {
+        let calls = Cell::new(0);
+        let result = retry_busy(|| {
+            calls.set(calls.get() + 1);
+            if calls.get() < 3 { Err(sharing_violation()) } else { Ok(()) }
+        }, sharing, std::time::Duration::ZERO);
+        assert!(result.is_ok());
+        assert_eq!(calls.get(), 3);
+    }
+
+    #[test]
+    fn a_replace_that_stays_busy_gives_up_after_the_last_try() {
+        let calls = Cell::new(0);
+        let result = retry_busy(|| {
+            calls.set(calls.get() + 1);
+            Err(sharing_violation())
+        }, sharing, std::time::Duration::ZERO);
+        assert_eq!(result.unwrap_err().raw_os_error(), Some(32));
+        assert_eq!(calls.get(), REPLACE_TRIES);
+    }
+
+    #[test]
+    fn an_error_that_is_not_busy_is_not_tried_again() {
+        let calls = Cell::new(0);
+        let result = retry_busy(|| {
+            calls.set(calls.get() + 1);
+            Err(io::Error::from(io::ErrorKind::NotFound))
+        }, sharing, std::time::Duration::ZERO);
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert_eq!(calls.get(), 1);
+    }
 }
