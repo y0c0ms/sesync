@@ -18,7 +18,7 @@ the section "Wire contract" below and the app's `src/shared/rpc-contract/*`.
 | `sesync bridge pair [--endpoint ws://HOST:PORT] [--label NAME]` | Pairs a new device. Prints the pairing offer (v2 JSON), the `agenthub://pair?code=` URL and a terminal QR. The device token is in that output and nowhere else. |
 | `sesync bridge serve [--listen ADDR:PORT] [--allow CIDR,…] [--herdr-socket PATH] [--ntfy-url URL] [--ntfy-topic NAME] [--ntfy-token-command CMD] [--no-ntfy] [--usage-every SECONDS] [--omp PATH] [--no-usage]` | Serves in the foreground until Ctrl-C. Defaults: `0.0.0.0:6768`, allowed networks loopback, private and shared-VPN ranges, herdr socket `$HERDR_SOCKET_PATH` else `$HOME/.config/herdr/herdr.sock`, ntfy off (topic `agents` once a server is set), plan usage every 600 s from `omp`. |
 | `sesync bridge devices` | Lists paired devices: id, kind (`phone` or `machine`), label, creation time. Never prints tokens. |
-| `sesync bridge revoke <device-id>` | Removes a device. Its token is refused on the next frame, with no restart. |
+| `sesync bridge revoke <device-id>` | Removes a device, with no restart. Its token is refused on the next frame, and an open connection is closed within about two seconds. |
 
 `--endpoint` is the address the pairing offer tells the phone to dial (`ws://HOST:6768`): the machine's LAN or VPN
 address that the phone reaches. With no flag, `endpoint` from the settings file is used; with neither, `pair` stops
@@ -297,7 +297,7 @@ The stream ends with `{type:"end"}` when the pane is gone or the stream is unsub
 connection stops its streams.
 
 Orca's flow control (Ack) is for its multiplexer, which the phone does not use. Input from the phone
-goes through `terminal.send`, not binary Input frames. The phone's viewport is not claimed: the pane keeps herdr's size, and the phone shows it at that size.
+goes through `terminal.send`, not binary Input frames. The pane is held at the phone's viewport while the phone views it, when herdr has the size override (see above).
 
 ### Why polling
 
@@ -368,7 +368,14 @@ The client refuses an `e2ee_ready` without the ciphertext (a bridge that speaks 
   X25519 and the ML-KEM secret to read, and the ML-KEM one is fresh per connection. The bridge is still
   authenticated only by its pinned X25519 key; resisting an attacker who breaks X25519 during a live connection
   would need an ML-DSA signature. The phone's channel is Orca's legacy X25519 + XSalsa20-Poly1305, classical,
-  acceptable only because it runs inside WireGuard (also classical) until the app speaks the hybrid hello.
+  acceptable only because it runs inside WireGuard (also classical) until the app speaks the hybrid hello. The default
+  allowlist also admits the plain LAN, where that reason does not hold: a recording made there can be read by whoever
+  later breaks X25519, or obtains `server.key`, since that channel has no forward secrecy. Every frame carries the
+  device token, so revoke and pair again a phone that was used outside the VPN when that matters.
+- **A recorded phone connection cannot be played back.** The bridge brings nothing fresh to the legacy handshake, so
+  the same hello always gives the same keys. A client key therefore authenticates once (`legacy-hellos`, 16 bytes for
+  each connection, kept across restarts), and a frame opens once in its connection. The app makes a new key for each
+  connection. The hybrid channel needs neither: its keys are fresh on both sides and its frames are counted.
 - **Pairing is the trust decision.** Whoever can read the offer can pair. Show the QR only to the
   phone being paired. Revoke with `sesync bridge revoke`.
 - **A paired phone can type into your agents.** `terminal.send` writes text and Enter into the herdr
@@ -376,10 +383,12 @@ The client refuses an `e2ee_ready` without the ciphertext (a bridge that speaks 
   phone as a keyboard on this machine's agent sessions. The conversation claim stops a phone from writing
   while the TUI or another harness is mid-turn, but it does not stop a phone from typing when they are idle.
 - **Tokens:** 256 random bits; stored as SHA-256; compared in constant time; checked on every
-  frame; a revoked device is refused on its next frame.
+  frame; a revoked device is refused on its next frame, and an open connection is checked every two seconds, so a
+  device that only watches a terminal is cut off too.
 - **Network:** a peer outside the allowlist is dropped at accept, before any protocol bytes. Only
   IPv4 is bound. An IPv4-mapped IPv6 peer is checked against the same list.
-- **Limits:** 1 MiB messages; each frame before auth must arrive within 10 s of the one before. A
+- **Limits:** 1 MiB messages; the WebSocket request, the hello and the auth must each arrive within 10 s, whatever
+  else is sent meanwhile. A
   frame that does not decrypt is dropped without a reply. Terminal snapshots and frames are 48 KiB
   pieces; a screen is at most the pane's visible rows.
 - **What a paired phone can read:** conversation titles, harness names, project directory paths, and
@@ -387,7 +396,7 @@ The client refuses an `e2ee_ready` without the ciphertext (a bridge that speaks 
   read the files under each conversation's project directory and that repository's git status, diffs,
   history and branch comparisons (see Files and source control), and any PNG, JPEG, GIF or WebP image on the
   host by its absolute path (see Images). Nothing else from the session stores is
-  sent. Its only writes are `server.key`, `devices.json`, `pins.json`, `machines.json` (the grants, see Machines the phone grants),
+  sent. Its only writes are `server.key`, `devices.json`, `legacy-hellos`, `pins.json`, `machines.json` (the grants, see Machines the phone grants),
   the sesync-lock claims for prompt turns, and the upload staging.
 - **Notifications and push.** The ntfy publish token is read once at startup and held in memory; it is never logged or written. Publishing is best effort on a detached thread: a failure is logged without the token and never blocks a notification.
 - **Uploads.** Staged images live under `$SESYNC_CONFIG_DIR/bridge/uploads/<conversation>/` (directory `0700`, files `0600`), at most 20 MB decoded per image, and must start with a PNG, JPEG, GIF or WEBP signature. An upload that is refused or idle for 5 minutes is removed.
@@ -568,8 +577,9 @@ once:
   is left), `waiting` (the pane is waiting on a question), `locked`, `expired`, `refused` (wrong machine or space, not
   a listed signer, empty text, or no Enter), `failed`. The outcome is recorded in `mailbox-seen.json` before the
   envelope is acked, and the newest 32 ride in the next summary (`acks`), so a viewer sees what became of its prompt.
-- **Exactly once.** The ledger remembers the last 512 prompt ids; a redelivered envelope is acked and not typed again.
-  A prompt's outcome is final: a `failed` prompt is not retried by the machine.
+- **At most once.** The ledger remembers the last 512 prompt ids; a redelivered envelope is acked and not typed again.
+  A prompt is noted there before it is typed, so one cut off by a crash is not typed again either: its outcome is
+  `failed`, though it may have reached the pane. An outcome is final: a `failed` prompt is not retried by the machine.
 
 The interval is 60 s when idle, 10 s while an agent here works or waits, and 3 s for a minute after a prompt
 arrives or while the service reports more mail waiting. Each wait varies by up to ±10 % so machines do not check in
@@ -578,7 +588,7 @@ step. A failed check keeps its acks for the next one.
 A prompt is sealed to the machine with `v3seal`, a post-quantum hybrid: the viewer's fresh X25519 key and a fresh
 ML-KEM-768 key, against the machine's pinned X25519 key and its mailbox ML-KEM-768 key; the keys come from the
 handshake's derivation (HKDF-SHA384, the handshake label), and the payload is AES-256-GCM. The plaintext is a JSON
-prompt signed by the sender's Ed25519 device key over its header, target, text and the envelope's own ephemeral keys.
+prompt signed by the sender's Ed25519 device key (classical, not ML-DSA) over its header, target, text and the envelope's own ephemeral keys.
 Envelopes are padded to a kilobyte. The byte format is pinned by the shared vectors in
 `sesync/tests/fixtures/v3seal/vectors.json`, which the app implements against.
 

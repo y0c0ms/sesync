@@ -4,6 +4,28 @@ Snapshot, not truth. When this file disagrees with the code or the tests, the co
 tests win, and you fix this file. Update it at the end of every work session. The history of
 earlier sessions is in `git log`.
 
+## State on 2026-12-23 (code review; branch `review/sesync-2026-12`, not merged)
+
+| Item | What changed |
+|---|---|
+| **Hooks** | The omp extension stops a turn whose claim is refused (it had ignored the answer since the Node hook was retired). Both hooks let a prompt through that the bridge claimed as `phone`; the Claude Code hook blocked it. |
+| **Windows archive** | v0.2.0's `claude-hook.sh` has CRLF line endings and fails in bash. `.gitattributes` keeps `hooks/*` and `*.sh` LF; `release.yml` and the Windows CI job refuse a hook with CRLF. The next release carries the fix. |
+| **Lock** | Claim, release and sweep run under one file lock (`<locks>/.guard`): two claimers could both be told they won. |
+| **Bridge** | A recorded phone connection cannot be played back (`legacy-hellos`), a revoked device that only watches is cut off, an unauthenticated peer is dropped after 10 s per step, and a queued prompt cut off by a crash is not typed twice. |
+| **Device key** | Processes that start together make one key, not one each. |
+| **Team service** | Revoked and declined devices are recognised by their signing and box keys, a team with a trust root refuses a plaintext `/record`, a lease key cannot collide between teams, and token signatures are compared in constant time. No schema change. |
+| **Docs** | README: how to install, and that every device of a team can prompt a machine registered with it. |
+
+Tests (2026-12-23, Linux, sandboxed HOME, `TEAM_REQUIRE_PG=1` with a throwaway Postgres and a freshly built `team-server`):
+protocol 9, lock 23, sesync-conv 128, daemon 1308, team-server 255; 0 failed. `tests/hooks.sh` and
+`tests/install_rename.sh` pass. Each behaviour fix has a test that fails on v0.2.0, except the token comparison and `install.ps1` (parsed, not run). The three `tests/bridge.rs` tests that failed
+here before: the herdr one expected the layout's size for a pane held at the phone's viewport, and is corrected; the two
+that run the real omp now need `HS_E2E=1`, as every other test that starts a harness does, and were not run.
+
+Open, for a decision: whether any device of a team should be able to prompt a machine registered with it, or only the
+devices of that machine's member; ML-DSA signatures; the phone's channel (classical until the app speaks the hybrid
+hello); TLS to the team server (`rustls` with `ring` offers no ML-KEM key exchange).
+
 ## State on 2026-12-15 (v0.2.0 release; branch `v0.2.0-prep`)
 
 | Item | What changed |

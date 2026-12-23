@@ -1144,7 +1144,7 @@ Server store (`sesync-team/src/pg.rs`), one schema per deployment:
 | `admin_keys` | the admin public key pinned at create |
 | `devices` | machine bindings: the listed key each machine joined with or was approved for |
 | `requests` | open join requests: `(space, machine) → member, entry, requested_at` |
-| `tombstones` | revoked and declined keys per space, refused at every join |
+| `tombstones` | revoked and declined device entries per space; the device (its signing and box keys) is refused at every join, whatever KEM key it brings |
 | `enrolled` | enrolment timestamps |
 | `gates` | per-machine authenticator code state (used codes, lockout) |
 | `owners` | the member each bound machine belongs to |
@@ -1170,7 +1170,7 @@ Server store (`sesync-team/src/pg.rs`), one schema per deployment:
 | `POST /admin/roster` | admin token | `{version, signed_list, listed: [{member, machine, fingerprint, entry}], pending: [{member, machine, fingerprint, entry, requested_at, age_secs}]}` |
 | `POST /admin/decline` | admin token | `{space, member, machine}`: drop the request and tombstone its key |
 | `POST /record/sealed`, `/record/sealed/read` | member token | the live sealed push/pull |
-| `POST /record`, `/record/read` | member token | legacy plaintext routes, still used by old tests only |
+| `POST /record`, `/record/read` | member token | legacy plaintext routes, for teams without a trust root; a write to a team that has one is refused with 400 |
 | `GET /v1/protocol` | none | the machine protocol version and the features this service speaks |
 | `POST /v1/machines/register` | the machine's token | upsert a registry row (reach, endpoint, `box_pub`); `bad_key` if `box_pub` is not the device's box key |
 | `POST /v1/machines/list` | any member token | every machine of the space, sorted, with the keys a viewer seals to |

@@ -240,7 +240,7 @@ sequenceDiagram
   alt lease held by another device
     TS-->>A: refused → retry next pass
   else lease granted
-    A->>A: build canonical journal, seal to each listed device (X25519 wrap, ChaCha20-Poly1305), sign (Ed25519)
+    A->>A: build canonical journal, seal to each listed device (ML-KEM-768 wrap, AES-256-GCM), sign (Ed25519)
     A->>TS: POST /record/sealed
     TS-->>A: stored (server cannot open it)
   end
@@ -259,7 +259,7 @@ sequenceDiagram
 
 Verified 2026-10-26: a throwaway session pushed from desktop arrived on the laptop. It opened in the laptop's herdr as `omp --resume …/2026-10-26T10-00-00-000Z_c29e4365-….jsonl`, in the tab "omp: agenthub proof small".
 
-**Crypto note:** the key wrap is classical (X25519) and the signatures are Ed25519. Before phone traffic uses team records, the wrap becomes hybrid X25519 + ML-KEM-768 (agent-hub #6).
+**Crypto note:** a new record's key is wrapped with ML-KEM-768 (`SR3`); records from before that (`SR2`, X25519) are read until the team closes them (`sesync team close-sr2`). The signatures, on records and on the member list, are Ed25519: classical, so they hold against anyone without a quantum computer today and prove nothing once one exists.
 
 ---
 
@@ -312,7 +312,7 @@ sequenceDiagram
     App->>App: store host: endpoint, token (keystore), pinned bridge key
     App->>BR: connect (see 10)
   end
-  Note over Op,BR: later: sesync bridge revoke ID → the next frame from that device is refused
+  Note over Op,BR: later: sesync bridge revoke ID → that device is refused on its next frame, and cut off within about 2 s if it sends none
 ```
 
 ---

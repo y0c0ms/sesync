@@ -19,12 +19,13 @@ The lock is enforced inside each harness:
 
 | Harness | Hook |
 |---|---|
-| omp and Pi | `hooks/omp-lock-shim.ts`, a thin omp extension that forwards events to `sesync-lock hook`. Claims on `turn_start`, releases on `turn_end` and session lifecycle events. |
+| omp and Pi | `hooks/omp-lock-shim.ts`, a thin omp extension that forwards events to `sesync-lock hook`. Claims on `turn_start` (stops the turn on refusal), releases on `turn_end` and session lifecycle events. |
 | Claude Code | `hooks/claude-hook.sh`, wired to `UserPromptSubmit` (claim, block on refusal) and `Stop` / `SessionEnd` (release). |
 | OpenCode | A plugin that claims on `chat.message` and releases on `session.idle` and `session.deleted`. |
 | Antigravity CLI (`agy`) | None yet (sesync ships no agy hook). The daemon still claims the conversation's lock for every write, refuses to refresh a copy agy holds open (retried later), and archives any agy turn it would replace. |
 
-A refused claim blocks the prompt and names the holder, so two harnesses never write the same conversation at once.
+A refused claim blocks the prompt and names the holder, so two harnesses never write the same conversation at once. A
+prompt sent from a phone is claimed by the bridge before it is typed, and the hooks let it through.
 
 ## Layout
 
@@ -51,19 +52,29 @@ docs/          architecture, status, research notes
 
 ## Requirements
 
-- Rust (stable) to build `sesync-lock` and `sesync-conv`.
+- Rust (stable), only to build from source.
 - The harnesses you want to sync: omp, Pi, OpenCode, Claude Code, Antigravity CLI (`agy`).
   Gemini CLI was retired on 2026-06-18 in favour of Antigravity: sesync moves Gemini-era records
   to a surviving copy on its first start and never touches a Gemini file.
 
-## Build
+## Install
+
+**From source** (Linux, macOS). Needs only Rust:
 
 ```sh
-cargo build --release --manifest-path sesync-lock/Cargo.toml
-cargo build --release --manifest-path sesync-conv/Cargo.toml
+git clone https://github.com/y0c0ms/sesync && cd sesync
+sh install.sh                # sesync, sesync-conv and sesync-lock into ~/.local/bin, the hooks into ~/.local/share/sesync
+sh install.sh --uninstall    # removes what it added
 ```
 
-Copy the two binaries somewhere on your `PATH` (for example `~/bin/`).
+It also starts `sesync --watch` at login (a systemd user service on Linux, a launch agent on macOS); `--no-service`
+leaves that out, and `--prefix DIR` installs elsewhere. On Windows, run
+`powershell -ExecutionPolicy Bypass -File install.ps1` (per user, no administrator rights; `-Uninstall`, `-NoService`).
+
+**From a release.** [Releases](https://github.com/y0c0ms/sesync/releases) has archives for Linux x64, macOS arm64 and
+Windows x64, with a `SHA256SUMS` file. Check the sum, then put the three programs in `bin/` together in one folder on
+your `PATH`. The archives hold no installer, so nothing starts at login: run `sesync --watch` yourself. The Linux
+build needs glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, Debian 13); on an older system build from source.
 
 ## Configuration
 
@@ -77,7 +88,7 @@ The daemon reads these environment variables. All are optional.
 | `OPENCODE_DB` | `~/.local/share/opencode/opencode.db` | OpenCode database |
 | `ANTIGRAVITY_CLI_HOME` | `~/.gemini/antigravity-cli` | Antigravity CLI store (`conversations/<id>.db`) |
 | `AGY_BIN` | `%LOCALAPPDATA%\agy\bin\agy.exe`, else `agy` on PATH | Only decides whether Antigravity is offered as a target; never run |
-| `SESYNC_CONV` | `~/bin/sesync-conv.exe` | Path to the converter |
+| `SESYNC_CONV` | beside `sesync`, else `~/.local/bin/sesync-conv` | Path to the converter |
 | `SESYNC_CONFIG_DIR` | `~/.config/sesync` | Team credentials, device key and admin key |
 | `SESYNC_TEAM_URL` | unset | Team server for `team create`/`join`; a joined team remembers its own server |
 
@@ -211,8 +222,13 @@ an agent how to use it. Details: [docs/BRIDGE.md](docs/BRIDGE.md).
 ### List a machine you cannot dial
 
 A machine that accepts no inbound connection — a laptop behind a corporate proxy, a host whose owner opens no port —
-can still register with the team service and publish its session list. Nothing is typed and no prompt is delivered:
-a viewer sees the machine and what it is running, read-only.
+can still register with the team service, publish its session list and take prompts. It opens every connection itself.
+
+**Every device in the team can send it prompts.** The machine asks the service for queued prompts (every minute, more
+often while an agent works) and types each one into the pane of the conversation it names, as a paired phone would. A
+prompt is sealed to the machine and signed, and only a device the team's admin approved is accepted, but that means any
+member's: add `machine.team` only on a machine whose agents you would let every member of that team drive. Leave the
+entry out and the machine is not registered, not listed, and takes no prompts.
 
 The machine needs a joined team and one settings entry. In `<config>/bridge/settings.json` (default
 `~/.config/sesync/bridge/settings.json`):
@@ -236,8 +252,8 @@ sesync machine list                 # saved machines, then the team registry wit
 The TUI's Machines tab (`sesync --tui`, then `m`) shows the same rows: every registered machine, its reach, when it
 was last seen, and whether it has pushed a summary yet.
 
-`reach` is discovered, not typed. A machine stays `outbound-only` until its bridge accepts its first connection from
-outside this machine, then it reports itself `two-way` and viewers may dial it. If that is wrong, pin the value:
+A machine is `outbound-only` until you say otherwise. When its bridge accepts a first connection from outside, it logs a
+notice and changes nothing. To let viewers dial it, or to take that back:
 
 ```sh
 sesync bridge reach two-way --direct-endpoint ws://laptop-b.example:6768
