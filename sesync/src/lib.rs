@@ -30,6 +30,7 @@ pub mod turn;
 
 // Manage TUI: state, key handling, rendering, dialogs.
 pub mod app;
+pub mod cli_help;
 pub mod clipboard;
 pub mod form;
 pub mod herdr_check;

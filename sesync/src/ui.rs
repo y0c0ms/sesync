@@ -669,12 +669,12 @@ fn draw_machines(f: &mut Frame, app: &App, th: &Theme, area: Rect) {
         }
         Row::Conversation(c) => {
             let state_color = match c.state.as_str() {
-                "blocked" | "waiting" => th.warn,
+                "blocked" => th.warn,
                 "working" => th.text,
                 _ => th.dim,
             };
             ListItem::new(Line::from(vec![
-                Span::styled(format!("{}  ", fit(&c.state, MACHINE_STATE_W)), Style::default().fg(state_color)),
+                Span::styled(format!("{}  ", fit(crate::cli_help::agent_state(&c.state), MACHINE_STATE_W)), Style::default().fg(state_color)),
                 Span::styled(format!("{}  ", fit(&display_safe(&c.title), title_w)), Style::default().fg(th.text)),
                 Span::styled(format!("{}  ", fit(&c.harness, MACHINE_HARNESS_W)), Style::default().fg(th.dim)),
                 Span::styled(fit(&display_safe(&c.path), MACHINE_PROJECT_W), Style::default().fg(th.dim)),

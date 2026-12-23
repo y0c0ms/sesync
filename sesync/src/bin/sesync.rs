@@ -610,6 +610,10 @@ fn run_mirrors(env: &Env, state: &mut State, apply: bool) -> i32 {
 fn run_herdr(args: &[String]) -> i32 {
     use sesync::herdr_check;
     let usage = "usage: sesync herdr check [--herdr <exe>] | sesync herdr guard [--remove]";
+    if sesync::cli_help::asked(args) {
+        println!("{usage}");
+        return 0;
+    }
     let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
     let home = sesync::home::home_dir();
     match args.first().map(String::as_str) {
@@ -669,6 +673,10 @@ fn run_herdr(args: &[String]) -> i32 {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if sesync::cli_help::asked(&args) {
+        println!("{}", sesync::cli_help::OVERVIEW);
+        return;
+    }
     // Team admin commands do not touch the session state, so they run before it is loaded.
     if args.first().map(String::as_str) == Some("team") {
         std::process::exit(run_team(&args[1..]));
@@ -726,7 +734,12 @@ fn main() {
         return;
     }
     if args.iter().any(|a| a == "--status") {
-        print!("{}", format_status(&state));
+        let text = format_status(&state);
+        // A script reads "no sessions" as no output; a person at a terminal is told what the empty answer means.
+        if text.is_empty() && std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+            eprintln!("No sessions yet. `sesync --once` reads the harnesses on this machine; `sesync --tui` shows them.");
+        }
+        print!("{text}");
         return;
     }
     if args.iter().any(|a| a == "--once") {
@@ -915,7 +928,10 @@ fn main() {
             std::thread::sleep(poll);
         }
     }
-    eprintln!("usage: sesync --status | --once | --watch | --tui");
+    match args.first() {
+        Some(unknown) => eprintln!("{}", sesync::cli_help::mistake("sesync", &format!("there is no {unknown:?} command"))),
+        None => eprintln!("{}", sesync::cli_help::OVERVIEW),
+    }
     std::process::exit(2);
 }
 
@@ -1442,6 +1458,10 @@ fn run_team(args: &[String]) -> i32 {
     }
     if args.first().map(String::as_str) == Some("reseal") {
         return run_reseal(&args[1..]);
+    }
+    if sesync::cli_help::asked(args) {
+        println!("{}", sesync::team_cli::HELP);
+        return 0;
     }
     let cmd = match parse(args) {
         Ok(c) => c,
