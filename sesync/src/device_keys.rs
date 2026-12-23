@@ -106,8 +106,16 @@ impl DeviceFile {
 
 /// Load this device's keys from `dir`, creating them on the first run. A file from before the KEM key gets one
 /// here (its signing and box keys are kept), so every start after the upgrade leaves the device with a KEM key.
+/// The daemon, the bridge and the TUI may all come here at once: a key is made under a lock, so they agree on one.
 pub fn load_or_create(dir: &Path) -> Result<DeviceFile, String> {
     let path = dir.join(FILE);
+    if path.exists() {
+        let file = DeviceFile::read(&path)?;
+        if file.kem_seed.is_some() {
+            return Ok(file);
+        }
+    }
+    let _making = lock_for_making(dir)?;
     if path.exists() {
         let file = DeviceFile::read(&path)?;
         if file.kem_seed.is_some() {
@@ -123,6 +131,18 @@ pub fn load_or_create(dir: &Path) -> Result<DeviceFile, String> {
     ring::rand::SecureRandom::fill(&rng, &mut box_secret).map_err(|_| "cannot generate a device key".to_string())?;
     DeviceFile::write(&path, pkcs8.as_ref(), &box_secret, &fresh_kem_seed()?)?;
     DeviceFile::read(&path)
+}
+
+/// Held while a key is made; the system releases it when the file closes, also after a crash. The config directory
+/// itself is locked, so no lock file is left in it; Windows cannot open a directory as a file and locks one beside the key.
+fn lock_for_making(dir: &Path) -> Result<std::fs::File, String> {
+    std::fs::create_dir_all(dir).map_err(|_| "cannot create the config directory".to_string())?;
+    #[cfg(unix)]
+    let held = std::fs::File::open(dir).map_err(|_| "cannot open the config directory".to_string())?;
+    #[cfg(not(unix))]
+    let held = open_owner_only(&dir.join("device.key.lock"))?;
+    held.lock().map_err(|_| "cannot lock the config directory".to_string())?;
+    Ok(held)
 }
 
 /// A new ML-KEM-768 seed from the system's randomness.

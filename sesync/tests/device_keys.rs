@@ -86,3 +86,37 @@ fn a_device_from_before_the_kem_key_gets_one_on_the_first_start_and_keeps_its_id
     assert_eq!(&entry[..64], &sesync_team::membership::device_entry(&full.device().unwrap())[..64],
         "the upgrade keeps the device's legacy entry prefix, so the admin's re-sign replaces it in place");
 }
+
+#[test]
+fn processes_that_start_together_agree_on_one_device_key() {
+    // The daemon and the bridge both load the key at login. On a first start, and on the first start after the KEM
+    // upgrade, each would make its own and one would go on with a key the file no longer holds.
+    for upgrade in [false, true] {
+        for round in 0..20 {
+            let dir = std::env::temp_dir().join(format!("sesync-device-race-{}-{upgrade}-{round}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            if upgrade {
+                sesync::device_keys::load_or_create(&dir).unwrap();
+                let path = dir.join("device.key");
+                let text = std::fs::read_to_string(&path).unwrap();
+                let legacy: String = text.lines().filter(|l| !l.starts_with("kem=")).map(|l| format!("{l}\n")).collect();
+                std::fs::write(&path, legacy).unwrap();
+            }
+            let gate = std::sync::Arc::new(std::sync::Barrier::new(4));
+            let threads: Vec<_> = (0..4).map(|_| {
+                let (dir, gate) = (dir.clone(), gate.clone());
+                std::thread::spawn(move || {
+                    gate.wait();
+                    let keys = sesync::device_keys::load_or_create(&dir).expect("a key");
+                    (keys.public_signing().to_vec(), keys.kem_public().expect("a KEM key"))
+                })
+            }).collect();
+            let keys: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+            let kept = sesync::device_keys::load_or_create(&dir).unwrap();
+            let kept = (kept.public_signing().to_vec(), kept.kem_public().unwrap());
+            assert!(keys.iter().all(|k| *k == kept), "every process holds the key the file keeps (upgrade: {upgrade}, round {round})");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
