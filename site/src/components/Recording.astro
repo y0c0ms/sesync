@@ -5,6 +5,7 @@ interface Props {
   alt: string;
   width: number;
   height: number;
+  /** Written here in the repo, never by a visitor: its <kbd> and <code> tags are rendered. */
   caption: string;
   steps?: string[];
 }
@@ -31,10 +32,10 @@ const { name, alt, width, height, caption, steps } = Astro.props;
     </video>
   </div>
   <figcaption>
-    {caption}
+    <span set:html={caption} />
     {steps && (
       <ol class="steps">
-        {steps.map((step) => <li>{step}</li>)}
+        {steps.map((step) => <li set:html={step} />)}
       </ol>
     )}
   </figcaption>

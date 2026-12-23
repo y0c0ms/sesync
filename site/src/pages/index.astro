@@ -1,5 +1,6 @@
 ---
 import DesignLayout from '../layouts/DesignLayout.astro';
+import { version } from '../version';
 import Story from '../components/Story.astro';
 import TentacleField from '../components/TentacleField.astro';
 
@@ -18,6 +19,7 @@ const sections = [
 
 <DesignLayout
   variant="v-c"
+  chooser={false}
   title="sesync: one conversation across coding agent harnesses"
   description="sesync keeps one AI coding conversation in step across omp, Pi, OpenCode, Claude Code and Antigravity CLI, with a lock, a TUI, a herdr popup, a phone bridge and machine-to-machine prompts."
 >
@@ -31,12 +33,12 @@ const sections = [
 
   <section class="hero hero-live">
     <div class="hero-copy">
-      <span class="kicker"><b>sesync</b> v0.1.0 · MIT · Linux and Windows builds</span>
+      <span class="kicker"><b>sesync</b> {version} · MIT · Linux and Windows builds</span>
       <h1>One conversation, every harness.</h1>
       <p class="lead">Start a conversation in omp, continue it in Pi, pick it up in OpenCode, resume it in Claude Code or Antigravity. sesync converts each copy, keeps them in step, and locks the conversation while a turn is running.</p>
       <p>A TUI on the machine, a popup inside herdr, a bridge for the phone, and prompts that travel from one machine to another.</p>
       <div class="actions">
-        <a class="button primary" href={`${repo}/releases`}>Download v0.1.0</a>
+        <a class="button primary" href={`${repo}/releases`}>Download {version}</a>
         <a class="button" href={repo}>Source on GitHub</a>
         <a class="button" href="#herdr">See the herdr popup</a>
       </div>
