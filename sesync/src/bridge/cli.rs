@@ -56,6 +56,10 @@ pub struct Sessions {
 /// the other commands never read a session store. `locks` says where sesync-lock is and where its claims live; `serve`
 /// uses it for prompt turns. `machines` is `machines.json`, which the `machines.*` RPCs of `serve` keep.
 pub fn run(args: &[String], dir: &Path, machines: &Path, locks: LockTools, sessions: impl FnOnce() -> Sessions) -> i32 {
+    if crate::cli_help::asked(args) {
+        println!("{USAGE}");
+        return 0;
+    }
     let result = match args.first().map(String::as_str) {
         Some("pair") => pair(&args[1..], dir),
         Some("devices") => list_devices(&args[1..], dir),
@@ -68,7 +72,7 @@ pub fn run(args: &[String], dir: &Path, machines: &Path, locks: LockTools, sessi
     match result {
         Ok(()) => 0,
         Err(Fail::Usage(message)) => {
-            eprintln!("sesync bridge: {message}\n{USAGE}");
+            eprintln!("{}", crate::cli_help::mistake("sesync bridge", &message));
             2
         }
         Err(Fail::Failed(message)) => {
@@ -108,18 +112,31 @@ fn pair(args: &[String], dir: &Path) -> Result<(), Fail> {
     Ok(())
 }
 
+/// One line per device: id, kind, label and how long ago it was paired, in columns.
+fn device_lines(list: &[devices::Device], now: u64) -> Vec<String> {
+    let label = |d: &devices::Device| format!("{:?}", d.label);
+    let width = list.iter().map(|d| label(d).chars().count()).max().unwrap_or(0);
+    list.iter()
+        .map(|d| {
+            let kind = match d.kind {
+                devices::Kind::Phone => "phone",
+                devices::Kind::Machine => "machine",
+            };
+            let ago = crate::team_cli::age(now.saturating_sub(d.created));
+            format!("{}  {kind:<7}  {:<width$}  paired {ago} ago", d.id, label(d))
+        })
+        .collect()
+}
+
 fn list_devices(args: &[String], dir: &Path) -> Result<(), Fail> {
     no_arguments(args)?;
     let list = devices::list(dir).map_err(Fail::Failed)?;
     if list.is_empty() {
-        println!("no paired devices");
+        println!("no paired devices; pair one with `sesync bridge pair`");
     }
-    for d in list {
-        let kind = match d.kind {
-            devices::Kind::Phone => "phone",
-            devices::Kind::Machine => "machine",
-        };
-        println!("{}  {kind}  {:?}  paired at unix time {}", d.id, d.label, d.created);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    for line in device_lines(&list, now) {
+        println!("{line}");
     }
     Ok(())
 }
@@ -561,5 +578,25 @@ fn walk_while(cancel: &push::Cancel, total: Duration) {
         let step = Duration::from_millis(250).min(total - waited);
         std::thread::sleep(step);
         waited += step;
+    }
+}
+
+#[cfg(test)]
+mod device_line_tests {
+    use super::*;
+
+    #[test]
+    fn devices_line_up_and_say_how_long_ago_they_were_paired() {
+        let device = |id: &str, label: &str, kind, created| devices::Device {
+            id: id.into(), label: label.into(), created, token_sha256: String::new(), kind,
+        };
+        let list = [
+            device("3d4313be6ba48237", "phone", devices::Kind::Phone, 1_000_000),
+            device("593188ba5268d721", "work laptop", devices::Kind::Machine, 1_000_000 - 3 * 86_400),
+        ];
+        assert_eq!(device_lines(&list, 1_000_000 + 600), [
+            "3d4313be6ba48237  phone    \"phone\"        paired 10m ago",
+            "593188ba5268d721  machine  \"work laptop\"  paired 3d ago",
+        ]);
     }
 }

@@ -29,6 +29,10 @@ enum Fail {
 /// Run one `sesync machine` command. `path` is the machines file; `config_dir` is where the team
 /// credential lives, so `list` can show the team registry too.
 pub fn run(args: &[String], path: &Path, config_dir: &Path) -> i32 {
+    if crate::cli_help::asked(args) {
+        println!("{USAGE}");
+        return 0;
+    }
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match words.as_slice() {
         ["add", name, link] => add(path, name, link),
@@ -51,7 +55,7 @@ pub fn run(args: &[String], path: &Path, config_dir: &Path) -> i32 {
     match result {
         Ok(()) => 0,
         Err(Fail::Usage(message)) => {
-            eprintln!("sesync machine: {message}\n{USAGE}");
+            eprintln!("{}", crate::cli_help::mistake("sesync machine", &message));
             2
         }
         Err(Fail::Failed(message)) => {

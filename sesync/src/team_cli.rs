@@ -46,7 +46,33 @@ pub enum Command {
 
 const USAGE: &str = "usage: sesync team create <name> [--member <m>]... | invite <name> <member> | roster <name> \
 | sign-keys <name> | close-sr2 <name> | approve <name> <member> <machine> [--fingerprint <fp>] | decline <name> <member> <machine> \
-| revoke <name> <member> <machine> | remove <name> <member>";
+| revoke <name> <member> <machine> | remove <name> <member>
+Run `sesync team --help` to see what each one does.";
+
+/// `sesync team --help`.
+pub const HELP: &str = "sesync team: share sessions with a team
+
+On any member's machine
+  join <name> --member <you>       ask to join; reads the 6-digit code
+  renew <name>                     renew this machine's token
+  reseal <name> [--dry-run]        re-seal old records in today's format
+
+On the admin's machine
+  create <name> [--member <m>]...  make a team
+  invite <name> <member>           let someone ask to join
+  roster <name>                    who is listed, and who is waiting
+  approve <name> <member> <machine> [--fingerprint <fp>]
+                                   list a machine that asked
+  decline <name> <member> <machine>
+                                   turn a request down
+  revoke <name> <member> <machine>
+                                   remove one machine
+  remove <name> <member>           remove a member and all their machines
+  sign-keys <name>                 sign the machines' new keys into the list
+  close-sr2 <name>                 refuse the old record format from now on
+
+SESYNC_TEAM_URL is the team server's address. The admin commands also need
+SESYNC_ADMIN_TOKEN_FILE, the file that holds the admin token.";
 
 /// Parse the arguments after `team`. Returns a usage message on any mistake.
 pub fn parse(args: &[String]) -> Result<Command, String> {

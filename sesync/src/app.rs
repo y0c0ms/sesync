@@ -779,7 +779,7 @@ impl App {
                     f
                 }
                 View::Team => "i import · enter resolve · ctrl+r pull · ? help · ctrl+p cmds · tab machines · q quit".to_string(),
-                View::Machines => "enter attach · o attach, opening a closed one · p queue a prompt · ctrl+r refresh · ? help · ctrl+p cmds · tab settings · q quit".to_string(),
+                View::Machines => "enter attach · o open a closed one · p queue prompt · ctrl+r refresh · ? help · ctrl+p cmds · tab settings · q quit".to_string(),
             },
         }
     }
