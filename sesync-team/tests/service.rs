@@ -146,3 +146,16 @@ fn http_errors_never_carry_plaintext_or_key_material() {
         assert!(!text.contains("123"), "no code in an error: {text}");
     }
 }
+
+#[test]
+fn a_lease_in_one_team_never_holds_a_conversation_of_another_whatever_the_names() {
+    // Team names may hold a slash, and so may a conversation id: "a" with "b/c" and "a/b" with "c" are two conversations.
+    let mut s = svc();
+    s.create_space("a", &["alice"]).unwrap();
+    s.create_space("a/b", &["bob"]).unwrap();
+    s.acquire("a", "b/c", "box-a", T0).unwrap();
+    let other = s.acquire("a/b", "c", "box-b", T0);
+    assert!(other.is_ok(), "another team's lease does not hold it: {other:?}");
+    s.release("a", "b/c", "box-a").unwrap();
+    s.release("a/b", "c", "box-b").unwrap();
+}

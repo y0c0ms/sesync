@@ -130,6 +130,12 @@ fn check_name(kind: &str, name: &str) -> Result<(), ServiceError> {
     Ok(())
 }
 
+/// The lease table's key for a conversation of a team. A team name never holds a control character
+/// (`create_space`), so the first newline always ends it: "a" with "b/c" and "a/b" with "c" are two keys.
+fn lease_key(space: &str, conv: &str) -> String {
+    format!("{space}\n{conv}")
+}
+
 impl From<LeaseError> for ServiceError {
     fn from(e: LeaseError) -> Self { ServiceError::Lease(format!("{e:?}")) }
 }
@@ -187,9 +193,11 @@ pub trait Store {
     /// Record or replace the request for `request.machine`.
     fn save_request(&mut self, space: &str, request: &JoinRequest);
     fn remove_request(&mut self, space: &str, machine: &str);
-    /// Whether a device entry was revoked or declined in this space.
+    /// Whether the device of `entry` was revoked or declined in this space. A device is its signing and box keys
+    /// (`membership::device_id`): whoever holds them can put any KEM key beside them, so that part never decides.
     fn is_tombstoned(&self, space: &str, entry: &[u8]) -> bool;
     fn save_tombstone(&mut self, space: &str, entry: &[u8]);
+    /// Lift every tombstone of the device of `entry`.
     fn remove_tombstone(&mut self, space: &str, entry: &[u8]);
     /// The registry row for one machine, if it registered.
     fn load_machine(&self, space: &str, machine: &str) -> Option<MachineRecord>;
@@ -312,13 +320,15 @@ impl Store for MemoryStore {
         self.requests.remove(&(space.to_string(), machine.to_string()));
     }
     fn is_tombstoned(&self, space: &str, entry: &[u8]) -> bool {
-        self.tombstones.contains(&(space.to_string(), entry.to_vec()))
+        let device = crate::membership::device_id(entry);
+        self.tombstones.iter().any(|(s, e)| s == space && crate::membership::device_id(e) == device)
     }
     fn save_tombstone(&mut self, space: &str, entry: &[u8]) {
         self.tombstones.insert((space.to_string(), entry.to_vec()));
     }
     fn remove_tombstone(&mut self, space: &str, entry: &[u8]) {
-        self.tombstones.remove(&(space.to_string(), entry.to_vec()));
+        let device = crate::membership::device_id(entry);
+        self.tombstones.retain(|(s, e)| s != space || crate::membership::device_id(e) != device);
     }
     fn save_backup(&mut self, space: &str, policy: BackupPolicy) {
         self.backups.insert(space.to_string(), policy);
@@ -756,7 +766,7 @@ impl<S: Store> Service<S> {
     pub fn acquire(&mut self, space: &str, conv: &str, machine: &str, now: u64) -> Result<Lease, ServiceError> {
         self.check_store()?;
         self.store.load_space(space).ok_or_else(|| ServiceError::NoSpace(space.into()))?;
-        let key = format!("{space}/{conv}");
+        let key = lease_key(space, conv);
         // After a restart this table has no grants. Continue from the sequence of the record
         // already stored, so the next version is above every sequence a reader may have accepted.
         if !self.leases.has_grant(&key) {
@@ -768,14 +778,14 @@ impl<S: Store> Service<S> {
     }
 
     pub fn release(&mut self, space: &str, conv: &str, machine: &str) -> Result<(), ServiceError> {
-        Ok(self.leases.release(&format!("{space}/{conv}"), machine)?)
+        Ok(self.leases.release(&lease_key(space, conv), machine)?)
     }
 
     /// Store a sealed record. Only the holder of the live lease, under its current version,
     /// may write. The content is sealed with the space key before it is stored.
     pub fn put_record(&mut self, space: &str, conv: &str, machine: &str, version: u64,
                       plaintext: Vec<u8>, now: u64) -> Result<(), ServiceError> {
-        let key = format!("{space}/{conv}");
+        let key = lease_key(space, conv);
         self.leases.check_write(&key, version, machine)?;
         let _ = now;
         let owner = self.store.load_owner(space, machine)
@@ -965,7 +975,7 @@ impl<S: Store> Service<S> {
     /// Nothing is stored unless all of it passes.
     pub fn put_sealed_leased(&mut self, space: &str, conv: &str, machine: &str, version: u64,
                              record: Vec<u8>) -> Result<(), ServiceError> {
-        let key = format!("{space}/{conv}");
+        let key = lease_key(space, conv);
         self.leases.check_write(&key, version, machine)?;
         // Exact match: a writer may write only under the version it was granted, never a later one.
         let current = self.leases.current_version(&key);

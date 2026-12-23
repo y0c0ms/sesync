@@ -406,8 +406,9 @@ impl Store for PgStore {
     fn is_tombstoned(&self, space: &str, entry: &[u8]) -> bool {
         self.ensure_connected();
         self.client.borrow_mut()
-            .query_opt("SELECT 1 FROM tombstones WHERE space = $1 AND entry = $2", &[&space, &entry])
-            .ok().flatten().is_some()
+            .query_one("SELECT EXISTS (SELECT 1 FROM tombstones WHERE space = $1 AND substring(entry FROM 1 FOR 64) = $2)",
+                &[&space, &crate::membership::device_id(entry)])
+            .map(|row| row.get::<_, bool>(0)).unwrap_or(false)
     }
     fn save_tombstone(&mut self, space: &str, entry: &[u8]) {
         self.ensure_connected();
@@ -418,7 +419,8 @@ impl Store for PgStore {
     fn remove_tombstone(&mut self, space: &str, entry: &[u8]) {
         self.ensure_connected();
         let _ = self.client.borrow_mut().execute(
-            "DELETE FROM tombstones WHERE space = $1 AND entry = $2", &[&space, &entry]);
+            "DELETE FROM tombstones WHERE space = $1 AND substring(entry FROM 1 FOR 64) = $2",
+            &[&space, &crate::membership::device_id(entry)]);
     }
 
     fn load_token_key(&self, space: &str) -> Option<[u8; 32]> {

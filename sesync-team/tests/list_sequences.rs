@@ -120,8 +120,8 @@ async fn the_listing_carries_each_stored_record_sequence_and_still_every_id() {
 
 #[tokio::test]
 async fn a_conversation_whose_stored_bytes_carry_no_sequence_is_listed_without_one() {
-    // A plain (non-signed) write stores bytes with no sequence. The id stays in "conversations";
-    // it is left out of "sequences", so a client fetches it as it did before.
+    // Bytes a plain (non-signed) write left before this team took sealed records only carry no sequence. The id stays
+    // in "conversations"; it is left out of "sequences", so a client fetches it as it did before.
     let (app, state) = app();
     let admin = Device::generate();
     let writer = Device::generate();
@@ -129,9 +129,8 @@ async fn a_conversation_whose_stored_bytes_carry_no_sequence_is_listed_without_o
 
     put_signed(&app, &auth, &writer, "ses_signed").await;
     let version = acquire(&app, &auth, "ses_plain").await;
-    let uri = format!("/record?space={SPACE}&conversation=ses_plain&machine=box-w&version={version}");
-    let (st, j) = send(&app, &uri, Some(&auth), b"plain session".to_vec()).await;
-    assert_eq!(st, StatusCode::OK, "{j}");
+    state.service.lock().unwrap()
+        .put_record(SPACE, "ses_plain", "box-w", version, b"plain session".to_vec(), T0).expect("an old plain record");
     release(&app, &auth, "ses_plain").await;
 
     let (st, j) = list(&app, Some(&auth)).await;

@@ -126,6 +126,12 @@ pub fn entry_kem(entry: &[u8]) -> Option<&[u8]> {
     (entry.len() == ENTRY_KEM_LEN).then(|| &entry[ENTRY_LEGACY_LEN..])
 }
 
+/// The part of an entry that names the device: its signing key and box key. An entry too short to hold both is its own
+/// name.
+pub fn device_id(entry: &[u8]) -> &[u8] {
+    entry.get(..ENTRY_LEGACY_LEN).unwrap_or(entry)
+}
+
 /// Whether two entries are one device: the same signing key and box key. A device whose entry gains its KEM key
 /// is the same device, so the admin's re-sign replaces the entry rather than removing and re-adding the device.
 pub fn same_device(a: &[u8], b: &[u8]) -> bool {

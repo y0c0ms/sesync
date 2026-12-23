@@ -254,12 +254,17 @@ pub fn release<S: Store>(svc: &mut Service<S>, auth: Option<&str>, body: &LeaseB
     }
 }
 
-/// Store a session under the caller's live lease. The caller must hold a token for its machine.
+/// Store a session under the caller's live lease. The caller must hold a token for its machine. Legacy teams only: a
+/// team with a trust root takes sealed records alone, so no session reaches this server in the clear, and none replaces
+/// a sealed record its readers can verify.
 pub fn write_record<S: Store>(svc: &mut Service<S>, auth: Option<&str>, space: &str, conv: &str,
                               machine: &str, version: u64, plain: Vec<u8>, now: u64) -> (u16, Value)
 {
     if let Err(r) = require_token(svc, space, auth, machine, now) {
         return r;
+    }
+    if svc.admin_key(space).is_some() {
+        return (400, json!({"error": "this team takes sealed records only; upgrade the client"}));
     }
     match svc.put_record(space, conv, machine, version, plain, now) {
         Ok(()) => (200, json!({"stored": true})),

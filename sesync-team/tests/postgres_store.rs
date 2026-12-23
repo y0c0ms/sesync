@@ -121,6 +121,11 @@ fn join_requests_and_tombstones_survive_a_restart_on_postgres() {
     assert_eq!(roster.pending[0].entry, device_entry(&waiting));
     assert_eq!(restarted.enrol("team-m", "alice", "box-2", &code_at(&secret, T0 + 60), Some(&device_entry(&revoked)), T0 + 60),
         Err(ServiceError::Removed), "the tombstone persists");
+    let mut other_kem = device_entry(&revoked);
+    let last = other_kem.len() - 1;
+    other_kem[last] ^= 1;
+    assert_eq!(restarted.enrol("team-m", "alice", "box-2", &code_at(&secret, T0 + 90), Some(&other_kem), T0 + 90),
+        Err(ServiceError::Removed), "it names the device, whatever KEM key the entry carries");
     // Approval binds the waiting machine, and that survives a restart too.
     restarted.publish_trust_list("team-m", &MemberList::new(3, vec![device_entry(&admin), device_entry(&waiting)])
         .sign(&admin).to_bytes(), &[], T0 + 90).unwrap();

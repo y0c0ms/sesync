@@ -414,3 +414,72 @@ fn requests_and_tombstones_survive_a_restart() {
     assert_eq!(restarted.enrol(SPACE, "alice", "box-2", &code, Some(&device_entry(&revoked)), T0 + 60),
         Err(ServiceError::Removed), "the tombstone persists");
 }
+
+/// The same device with a different ML-KEM key in its entry: the holder of a device's signing key can make one at will.
+fn with_new_kem(device: &Device) -> Device {
+    let mut seed = [0u8; 64];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut seed).unwrap();
+    Device::from_keys_with_kem(device.private_pkcs8(), device.box_secret_bytes(), seed).unwrap()
+}
+
+#[tokio::test]
+async fn a_revoked_or_declined_device_cannot_ask_again_by_changing_its_kem_key() {
+    let mut t = Team::create(&["alice"]).await;
+    let laptop = Device::generate();
+    assert_eq!(t.join("alice", "laptop", &laptop).await.0, StatusCode::ACCEPTED);
+    assert_eq!(t.publish(&[&laptop], &[], &[]).await.0, StatusCode::OK);
+    assert_eq!(t.publish(&[], &[&laptop], &[]).await.0, StatusCode::OK, "the admin revokes the laptop");
+
+    t.set_now(T0 + 60);
+    let (st, j) = t.join("alice", "laptop", &with_new_kem(&laptop)).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "a revoked signing key is refused whatever KEM key it brings: {j}");
+    t.set_now(T0 + 120);
+    let legacy = Device::from_keys(laptop.private_pkcs8(), laptop.box_secret_bytes()).unwrap();
+    let (st, j) = t.join("alice", "laptop-2", &legacy).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "nor without its KEM key: {j}");
+
+    let phone = Device::generate();
+    t.set_now(T0 + 180);
+    assert_eq!(t.join("alice", "phone", &phone).await.0, StatusCode::ACCEPTED);
+    let (st, _) = post(&t.app, "/admin/decline", Some(&format!("Bearer {ADMIN_TOKEN}")),
+        serde_json::json!({"space": SPACE, "member": "alice", "machine": "phone"})).await;
+    assert_eq!(st, StatusCode::OK);
+    t.set_now(T0 + 240);
+    let (st, j) = t.join("alice", "phone", &with_new_kem(&phone)).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "a declined device stays declined: {j}");
+    assert!(t.roster().await["pending"].as_array().unwrap().is_empty(), "no request waits for the admin again");
+
+    // The admin's own decision still lifts it, whichever entry the revoked device had then.
+    assert_eq!(t.publish(&[&with_new_kem(&laptop)], &[], &[]).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn signing_a_revoked_device_back_in_lets_it_join_again() {
+    let mut t = Team::create(&["alice"]).await;
+    let laptop = Device::generate();
+    t.join("alice", "laptop", &laptop).await;
+    t.publish(&[&laptop], &[], &[]).await;
+    t.publish(&[], &[&laptop], &[]).await;
+    let renewed = with_new_kem(&laptop);
+    assert_eq!(t.publish(&[&renewed], &[], &[]).await.0, StatusCode::OK);
+    t.set_now(T0 + 60);
+    let (st, j) = t.join("alice", "laptop", &renewed).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(j["status"], "listed");
+}
+
+#[tokio::test]
+async fn a_team_with_a_trust_root_takes_no_plaintext_record() {
+    let mut t = Team::create(&["alice"]).await;
+    let laptop = Device::generate();
+    let token = token_of(&t.join("alice", "laptop", &laptop).await.1);
+    t.publish(&[&laptop], &[], &[]).await;
+    let auth = format!("Bearer {token}");
+    let (st, j) = post(&t.app, "/lease/acquire", Some(&auth),
+        serde_json::json!({"space": SPACE, "conversation": "ses_x", "machine": "laptop"})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let uri = format!("/record?space={SPACE}&conversation=ses_x&machine=laptop&version={}", j["version"]);
+    let (st, j) = post(&t.app, &uri, Some(&auth), serde_json::json!("a session in the clear")).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{j}");
+    assert!(t.state.service.lock().unwrap().raw_stored(SPACE, "ses_x").is_none(), "nothing is stored");
+}
