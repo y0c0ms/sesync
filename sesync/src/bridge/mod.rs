@@ -24,6 +24,7 @@ pub mod e2ee;
 pub mod hybrid;
 pub mod herdr;
 pub mod keys;
+pub mod legacy_hellos;
 pub mod mailbox;
 pub mod net;
 pub mod offer;

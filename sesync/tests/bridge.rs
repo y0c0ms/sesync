@@ -13,6 +13,7 @@ use sesync::bridge::devices;
 use sesync::bridge::{notify, ntfy, start, transfer, uploads, usage};
 use sesync::bridge::dictation::{Dictation, Whisper};
 use sesync::bridge::keys;
+use sesync::bridge::legacy_hellos::LegacyHellos;
 use sesync::bridge::net;
 use sesync::bridge::rpc::{Ctx, Host};
 use sesync::bridge::turns::{LockTools, Turns};
@@ -69,6 +70,7 @@ async fn start_with(dir: PathBuf, catalog: Arc<dyn Catalog>, herdr: Arc<dyn herd
     let shared = Arc::new(Shared {
         dir: dir.clone(),
         keys,
+        legacy_hellos: LegacyHellos::load(&dir).unwrap(),
         allow: net::parse_list(allow).unwrap(),
         reach: Default::default(),
         ctx: Ctx {
@@ -587,11 +589,11 @@ async fn a_phone_lists_subscribes_types_into_and_watches_a_live_herdr_pane() {
     let read = phone.rpc_params(&token, "rd", "terminal.read", json!({ "terminal": handle })).await;
     assert!(read["result"]["terminal"]["tail"].to_string().contains("hello"), "{read}");
 
-    // Subscribe with the binary stream: a subscribed reply, then the screen as snapshot frames.
+    // Subscribe with the binary stream: a subscribed reply, then the screen as snapshot frames. It names no viewport, so
+    // the pane keeps the size herdr lays it out at (a viewport would be held as the pane's size, checked further down).
     phone.request(&token, "sub", "terminal.subscribe", json!({
         "terminal": handle,
         "client": { "id": "phone", "type": "mobile" },
-        "viewport": { "cols": 80, "rows": 24 },
         "capabilities": { "terminalBinaryStream": 1 },
     })).await;
     let subscribed = phone.reply_to("sub").await;
@@ -692,6 +694,20 @@ async fn a_phone_lists_subscribes_types_into_and_watches_a_live_herdr_pane() {
         "subscriptionId": format!("{handle}:phone-json"), "client": { "id": "phone-json" }, "requestId": "json",
     })).await;
     assert_eq!(phone.reply_to("json-stop").await["result"]["unsubscribed"], true);
+
+    // A viewport is held as the pane's size when this herdr has the size override; an older one keeps the layout's size.
+    phone.request(&token, "held", "terminal.subscribe", json!({
+        "terminal": handle, "client": { "id": "phone-held", "type": "mobile" }, "viewport": { "cols": 47, "rows": 21 },
+    })).await;
+    let held = phone.reply_to("held").await;
+    let announced = (held["result"]["cols"].as_u64(), held["result"]["rows"].as_u64());
+    let expected = if api.hold_pane_size(&root, 47, 21).is_ok() { (47, 21) } else { (new_cols as u64, new_rows as u64) };
+    assert_eq!(announced, (Some(expected.0), Some(expected.1)), "{held}");
+    assert_eq!(held["result"]["displayMode"], "desktop", "{held}");
+    phone.request(&token, "held-stop", "terminal.unsubscribe", json!({
+        "subscriptionId": format!("{handle}:phone-held"), "client": { "id": "phone-held" }, "requestId": "held",
+    })).await;
+    assert_eq!(phone.reply_to("held-stop").await["result"]["unsubscribed"], true);
 
     // The status stream lists the pane as a session; herdr has no agent status for a plain shell.
     phone.request(&token, "st", "agentSession.subscribeStatus", json!({})).await;
@@ -864,7 +880,7 @@ async fn start_ctx(dir: PathBuf, ctx: Ctx) -> Bridge {
     let server_public = PublicKey::from_slice(&STANDARD.decode(keys.public_key_b64()).unwrap()).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let shared = Arc::new(Shared { dir: dir.clone(), keys, allow: net::parse_list(LOOPBACK).unwrap(), ctx, reach: Default::default() });
+    let shared = Arc::new(Shared { dir: dir.clone(), keys, legacy_hellos: LegacyHellos::load(&dir).unwrap(), allow: net::parse_list(LOOPBACK).unwrap(), ctx, reach: Default::default() });
     tokio::spawn(server::serve(listener, shared));
     Bridge { addr, dir, server_public }
 }
@@ -1003,6 +1019,11 @@ static LIVE_TESTS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 async fn live_world(name: &str, scenario: &str, push: Option<ntfy::Config>) -> Option<World> {
     // One live world at a time: each runs omp and herdr, and their 40 s budgets fail under parallel load.
+    // Real harness CLIs run only when HS_E2E=1. Plain `cargo test` never starts them, not even in a sandbox.
+    if std::env::var("HS_E2E").map_or(true, |v| v != "1") {
+        eprintln!("skipped {name}: it runs the real omp CLI; set HS_E2E=1");
+        return None;
+    }
     let serial = LIVE_TESTS.lock();
     let Some(herdr) = SandboxHerdr::start(name) else {
         eprintln!("skipped {name}: no herdr on PATH");
@@ -1946,4 +1967,151 @@ async fn a_phone_grants_a_machine_a_link_and_taking_it_back_stops_that_link() {
     let again = client::connect(&saved).await.err().expect("a revoked grant is refused at auth");
     assert!(again.contains("refused"), "{again}");
     assert!(store::load(&a.dir.join("machines.json")).unwrap().is_empty());
+}
+
+/// A herdr with one shell pane that records what is typed into it. Every read of its screen differs from the last, so
+/// a terminal stream of it always has something to send.
+#[derive(Default)]
+struct TypingHerdr {
+    typed: parking_lot::Mutex<Vec<String>>,
+    reads: std::sync::atomic::AtomicU64,
+}
+
+impl Herdr for TypingHerdr {
+    fn call(&self, method: &str, params: Value) -> Result<Value, String> {
+        match method {
+            "pane.list" => Ok(json!({ "panes": [{ "pane_id": "w1:p1", "terminal_id": "term_a", "tab_id": "w1:t1",
+                "focused": true, "agent_status": "unknown" }] })),
+            "pane.send_text" => {
+                self.typed.lock().push(params["text"].as_str().unwrap_or_default().to_string());
+                Ok(json!({}))
+            }
+            "pane.read" => {
+                let n = self.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                Ok(json!({ "read": { "text": format!("secret line {n}\r\n"), "pane_id": "w1:p1" } }))
+            }
+            other => Err(format!("this fake pane does not model {other}")),
+        }
+    }
+}
+
+/// Send recorded client frames to the bridge again on a connection of their own, as someone who captured them would:
+/// no key is needed. Returns once the bridge has closed the connection or gone quiet.
+async fn play_back(addr: std::net::SocketAddr, frames: &[String]) {
+    let (mut ws, _) = connect_async(format!("ws://{addr}")).await.unwrap();
+    for frame in frames {
+        if ws.send(Message::Text(frame.clone().into())).await.is_err() {
+            return;
+        }
+    }
+    while let Ok(Some(Ok(msg))) = tokio::time::timeout(Duration::from_secs(1), ws.next()).await {
+        if matches!(msg, Message::Close(_)) {
+            return;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recorded_phone_connection_played_back_types_nothing() {
+    let dir = sandbox("playback");
+    let pane = Arc::new(TypingHerdr::default());
+    let b = start_with(dir.clone(), Arc::new(FixedCatalog(vec![])), pane.clone(), LOOPBACK).await;
+    let (_, token) = pair(&b.dir, "phone");
+
+    // The phone types one line. Everything it put on the wire is kept, as a listener on the network would.
+    let hello = json!({ "type": "e2ee_hello",
+        "publicKeyB64": STANDARD.encode(SecretKey::from_slice(&[9u8; 32]).unwrap().public_key().as_bytes()) }).to_string();
+    let mut phone = Phone::hello(&b, 9).await;
+    let auth = phone.seal(&json!({ "type": "e2ee_auth", "deviceToken": token }));
+    phone.ws.send(Message::Text(auth.clone().into())).await.unwrap();
+    assert_eq!(phone.recv().await["type"], "e2ee_authenticated");
+    let line = phone.seal(&json!({ "id": "1", "deviceToken": token, "method": "terminal.send",
+        "params": { "terminal": "term_a", "text": "make deploy\r" } }));
+    phone.ws.send(Message::Text(line.clone().into())).await.unwrap();
+    assert_eq!(phone.recv().await["ok"], true);
+    assert_eq!(*pane.typed.lock(), ["make deploy\r"]);
+
+    // The same frame again on the open connection.
+    phone.ws.send(Message::Text(line.clone().into())).await.unwrap();
+    assert_eq!(phone.rpc(&token, "2", "status.get").await["id"], "2", "the repeated frame gets no answer");
+    assert_eq!(pane.typed.lock().len(), 1, "a repeated frame is not typed again");
+
+    // The whole connection again, then again after the bridge restarted.
+    let recorded = [hello, auth, line];
+    play_back(b.addr, &recorded).await;
+    assert_eq!(pane.typed.lock().len(), 1, "a recorded connection types nothing");
+    let restarted = start_with_kept_dir(&dir, pane.clone()).await;
+    play_back(restarted.addr, &recorded).await;
+    assert_eq!(pane.typed.lock().len(), 1, "nor after a restart");
+
+    // The phone itself connects again with a new key, as it does on every connection.
+    let mut again = Phone::hello(&restarted, 10).await;
+    assert_eq!(again.auth(&token).await["type"], "e2ee_authenticated");
+}
+
+/// A second bridge over the state directory of an earlier one.
+async fn start_with_kept_dir(dir: &Path, herdr: Arc<dyn Herdr>) -> Bridge {
+    start_with(dir.to_path_buf(), Arc::new(FixedCatalog(vec![])), herdr, LOOPBACK).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_revoked_phone_that_only_watches_a_terminal_is_cut_off() {
+    let dir = sandbox("revoke-watching");
+    let b = start_with(dir, Arc::new(FixedCatalog(vec![])), Arc::new(TypingHerdr::default()), LOOPBACK).await;
+    let (device, token) = pair(&b.dir, "phone");
+    let mut phone = Phone::hello(&b, 9).await;
+    phone.auth(&token).await;
+    phone.request(&token, "sub", "terminal.subscribe", json!({ "terminal": "term_a", "client": { "id": "p" } })).await;
+    assert_eq!(phone.recv().await["id"], "sub", "the stream is open");
+
+    devices::revoke(&b.dir, &device.id).unwrap();
+    // The phone sends no request any more: it only watches, and answers each update with a frame that does not decrypt.
+    let cut = tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            let next = phone.ws.next().await;
+            let _ = phone.ws.send(Message::Text(STANDARD.encode([0u8; 64]).into())).await;
+            match next {
+                Some(Ok(Message::Close(Some(frame)))) => return Some(u16::from(frame.code)),
+                Some(Ok(_)) => continue,
+                _ => return None,
+            }
+        }
+    })
+    .await
+    .expect("a revoked phone still receives the terminal");
+    assert_eq!(cut, Some(4001));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_peer_that_never_authenticates_is_dropped_however_it_stalls() {
+    let b = start("stall", Arc::new(FixedCatalog(vec![])), LOOPBACK).await;
+    let limit = Duration::from_secs(16);
+    // One opens the TCP connection and never sends the WebSocket request.
+    let addr = b.addr;
+    let silent = async move {
+        use tokio::io::AsyncReadExt;
+        let mut tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let mut byte = [0u8; 1];
+        tokio::time::timeout(limit, tcp.read(&mut byte)).await.is_ok()
+    };
+    // The other completes the hello and then sends a frame that does not decrypt every second.
+    let mut phone = Phone::hello(&b, 9).await;
+    let noisy = async move {
+        tokio::time::timeout(limit, async {
+            loop {
+                if phone.ws.send(Message::Text(STANDARD.encode([0u8; 64]).into())).await.is_err() {
+                    return;
+                }
+                match tokio::time::timeout(Duration::from_secs(1), phone.ws.next()).await {
+                    Ok(None | Some(Err(_)) | Some(Ok(Message::Close(_)))) => return,
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .is_ok()
+    };
+    let (silent, noisy) = tokio::join!(silent, noisy);
+    assert!(silent, "a peer that sends no WebSocket request is dropped");
+    assert!(noisy, "a peer that sends undecryptable frames is dropped");
 }

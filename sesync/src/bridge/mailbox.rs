@@ -7,7 +7,8 @@
 //! a listed team device, and it is typed through the same turn rule as a phone prompt (`rpc::submit_prompt`):
 //! a conversation held by another turn is refused, never typed over. The outcome is recorded in the ledger
 //! (`mailbox-seen.json`, the last 512 prompt ids), carried in the next summary, and the envelope is acked only
-//! after that. A crash between the apply and the ack redelivers the envelope, and the ledger absorbs it.
+//! after that. The ledger also notes a prompt just before it is typed, so a crash anywhere between that and the ack
+//! redelivers the envelope and types nothing: a prompt cut off while it was typed is recorded as `failed`.
 //!
 //! The seams (`Link`, `TrustSource`, `Activity`) keep the loop testable without a service or a herdr.
 
@@ -49,6 +50,9 @@ pub struct Outcome {
 struct LedgerFile {
     #[serde(default)]
     outcomes: VecDeque<Outcome>,
+    /// The prompt being typed now. One found here at a start was cut off, and may or may not have reached its pane.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    typing: Option<String>,
     /// When the check loop last reached the service, seconds since the epoch.
     #[serde(default)]
     checked_at: u64,
@@ -79,9 +83,26 @@ impl Ledger {
         self.inner.lock().outcomes.iter().find(|o| o.id == id).cloned()
     }
 
+    /// Note that `id` is about to be typed. On an error nothing may be typed: a restart would not know of it.
+    /// A prompt cut off earlier that never came back keeps its outcome, `failed`.
+    pub fn begin(&self, id: &str, at: u64) -> Result<(), String> {
+        let mut file = self.inner.lock();
+        if let Some(cut_off) = file.typing.take() {
+            file.outcomes.push_back(Outcome { id: cut_off, outcome: "failed".to_string(), at });
+        }
+        file.typing = Some(id.to_string());
+        self.save(&file).inspect_err(|_| file.typing = None)
+    }
+
+    /// Whether `id` was being typed when this machine last stopped.
+    pub fn was_cut_off(&self, id: &str) -> bool {
+        self.inner.lock().typing.as_deref() == Some(id)
+    }
+
     /// Record a finished prompt and persist the ledger before the caller acks the envelope.
     pub fn record(&self, id: &str, outcome: &str, at: u64) -> Result<(), String> {
         let mut file = self.inner.lock();
+        file.typing = None;
         file.outcomes.push_back(Outcome { id: id.to_string(), outcome: outcome.to_string(), at });
         while file.outcomes.len() > SEEN_RING {
             file.outcomes.pop_front();
@@ -148,7 +169,7 @@ impl Applier {
         if let Some(done) = self.ledger.seen(&prompt.id) {
             return Ok(Some(done));
         }
-        let outcome = self.decide(&prompt, trust, now)?;
+        let outcome = if self.ledger.was_cut_off(&prompt.id) { "failed" } else { self.decide(&prompt, trust, now)? };
         self.ledger.record(&prompt.id, outcome, now)?;
         eprintln!("bridge: mailbox: prompt {} {outcome}", prompt.id);
         Ok(Some(Outcome { id: prompt.id, outcome: outcome.to_string(), at: now }))
@@ -165,6 +186,7 @@ impl Applier {
         if prompt.expires <= now {
             return Ok("expired");
         }
+        self.ledger.begin(&prompt.id, now)?;
         Ok(self.apply(prompt))
     }
 
@@ -435,5 +457,26 @@ mod tests {
         assert_eq!(reloaded.recent().len(), ACKS_IN_SUMMARY);
         std::fs::write(dir.join(FILE), "not json").unwrap();
         assert!(Ledger::load(&dir).is_err(), "a damaged ledger is refused, never forgotten");
+    }
+
+    #[test]
+    fn a_prompt_cut_off_while_typed_stays_known_and_one_never_begun_can_be_tried_again() {
+        let dir = std::env::temp_dir().join(format!("sesync-ledger-cut-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Ledger::load(&dir).unwrap().begin("p-1", 10).unwrap();
+        let restarted = Ledger::load(&dir).unwrap();
+        assert!(restarted.was_cut_off("p-1") && !restarted.was_cut_off("p-2"));
+        assert!(restarted.recent().is_empty(), "it has no outcome until it is handled");
+        restarted.begin("p-2", 20).unwrap();
+        assert_eq!(restarted.seen("p-1").map(|o| o.outcome).as_deref(), Some("failed"), "a later prompt does not hide it");
+        restarted.record("p-2", "sent", 21).unwrap();
+        assert!(!restarted.was_cut_off("p-2"));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::write(&dir, "not a directory").unwrap();
+        assert!(restarted.begin("p-3", 30).is_err(), "nothing is typed when the ledger cannot be written");
+        assert!(!restarted.was_cut_off("p-3"), "so the prompt is tried again, not reported as cut off");
+        let _ = std::fs::remove_file(&dir);
     }
 }

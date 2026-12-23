@@ -3,6 +3,7 @@
 
 use super::catalog::Catalog;
 use super::herdr::{self, Herdr};
+use super::legacy_hellos::LegacyHellos;
 use super::offer::{self, Offer};
 use super::rpc::{self, Ctx};
 use super::turns::{LockTools, Turns};
@@ -169,6 +170,7 @@ fn serve(args: &[String], dir: &Path, machines: &Path, sessions: Sessions, locks
     let herdr_socket = opts.get("herdr-socket").map_or_else(herdr::default_socket, Into::into);
 
     let keys = keys::load_or_create(&dir.join("server.key")).map_err(Fail::Failed)?;
+    let legacy_hellos = LegacyHellos::load(dir).map_err(Fail::Failed)?;
     let paired = devices::list(dir).map_err(Fail::Failed)?.len();
     let push = push_config(&opts, &saved);
     let Sessions { catalog, locations, home } = sessions;
@@ -210,7 +212,7 @@ fn serve(args: &[String], dir: &Path, machines: &Path, sessions: Sessions, locks
             push::Cancel::default()
         }
     };
-    let shared = Arc::new(server::Shared { dir: dir.to_path_buf(), keys, allow, ctx, reach: reach_tracker });
+    let shared = Arc::new(server::Shared { dir: dir.to_path_buf(), keys, legacy_hellos, allow, ctx, reach: reach_tracker });
 
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()
         .map_err(|e| Fail::Failed(format!("cannot start the runtime: {e}")))?;

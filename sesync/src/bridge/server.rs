@@ -5,18 +5,21 @@
 //!   3. encrypted RPC requests, each carrying the device token, answered in order. A request may open a
 //!      stream (terminal, tabs, status); the stream's frames are sent on the same connection, through the
 //!      one writer task, so frames from streams and replies never interleave mid-frame.
-//! A peer outside the allowlist is dropped before step 1. A token is checked on every frame, so a
-//! revoked device is refused on its next frame. A machine device may use every method but the grant ones (`grants.rs`).
+//! A peer outside the allowlist is dropped before step 1. A token is checked on every frame, and the connection's own
+//! every [`PAIRING_CHECK`], so a revoked device is refused on its next frame and cut off when it sends none. A legacy
+//! client key authenticates once (`legacy_hellos.rs`). A machine device may use every method but the grant ones (`grants.rs`).
 
 use super::devices::{self, Kind};
 use super::e2ee::{self, Channel, Side};
 use super::hybrid;
 use super::keys::ServerKeys;
+use super::legacy_hellos::LegacyHellos;
 use super::net::{self, Cidr};
 use super::rpc::{self, Ctx};
 use super::stream::{Conn, Sink};
 use super::UNAUTHORIZED_CLOSE;
 use futures_util::stream::SplitSink;
+use crypto_box::PublicKey;
 use futures_util::{SinkExt, Stream, StreamExt};
 use serde_json::{json, Value};
 use std::net::SocketAddr;
@@ -25,13 +28,21 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
+use tokio::time::{Instant, MissedTickBehavior};
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_tungstenite::WebSocketStream;
 
-/// How long a peer may take to send its hello, and then its auth, before it is dropped.
+/// How long a peer may take for each step before it is dropped: the WebSocket request, its hello, and its auth. Frames
+/// that do not decrypt do not extend the last one.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How often an open connection's device is looked up again: a revoked one that only watches a stream sends no frame to
+/// refuse.
+const PAIRING_CHECK: Duration = Duration::from_secs(2);
+/// Lookups in a row that may fail to read the device list before the connection is closed. One can fail while the file
+/// is being replaced.
+const PAIRING_READ_FAILURES: u32 = 3;
 /// The largest WebSocket message accepted. Orca's frames are far smaller.
 const MAX_MESSAGE_BYTES: usize = 1 << 20;
 
@@ -41,6 +52,8 @@ pub struct Shared {
     /// The bridge's state directory; holds `devices.json`.
     pub dir: PathBuf,
     pub keys: ServerKeys,
+    /// The phone connections served so far, so a recorded one is not served again.
+    pub legacy_hellos: LegacyHellos,
     pub allow: Vec<Cidr>,
     pub ctx: Ctx,
     /// The first inbound connection that proves this machine is dialable (`reach`).
@@ -87,7 +100,9 @@ async fn connection(stream: TcpStream, peer: SocketAddr, shared: Arc<Shared>) ->
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_MESSAGE_BYTES))
         .max_frame_size(Some(MAX_MESSAGE_BYTES));
-    let ws = tokio_tungstenite::accept_async_with_config(stream, Some(config)).await
+    let ws = tokio::time::timeout(HANDSHAKE_TIMEOUT, tokio_tungstenite::accept_async_with_config(stream, Some(config)))
+        .await
+        .map_err(|_| "no WebSocket request before the handshake timeout".to_string())?
         .map_err(|e| e.to_string())?;
     let (mut tx, mut rx) = ws.split();
 
@@ -108,6 +123,7 @@ async fn connection(stream: TcpStream, peer: SocketAddr, shared: Arc<Shared>) ->
         return close(&mut tx, None, "").await;
     };
     // A sesync client asks for the hybrid (ML-KEM) handshake; the phone sends the legacy hello.
+    let mut legacy = None;
     let channel = if hello.get("v").and_then(Value::as_u64) == Some(hybrid::VERSION) {
         let ek = hello.get("mlkemEncapsulationKeyB64").and_then(Value::as_str).unwrap_or("");
         match hybrid::accept(&shared.keys.secret, &client, ek) {
@@ -122,7 +138,9 @@ async fn connection(stream: TcpStream, peer: SocketAddr, shared: Arc<Shared>) ->
         }
     } else {
         send_text(&mut tx, json!({ "type": "e2ee_ready" }).to_string()).await?;
-        Arc::new(Channel::new(&client, &shared.keys.secret))
+        let channel = Arc::new(Channel::new(&client, &shared.keys.secret));
+        legacy = Some(client);
+        channel
     };
 
     // From here on every frame leaves through the writer, so replies and stream frames are ordered.
@@ -130,30 +148,66 @@ async fn connection(stream: TcpStream, peer: SocketAddr, shared: Arc<Shared>) ->
     let writer = tokio::spawn(write_frames(tx, out_rx));
     let sink = Sink::new(out_tx, Arc::clone(&channel));
     let conn = Arc::new(Conn::new(sink.clone()));
-    let result = serve_requests(&mut rx, &channel, &sink, &conn, &shared, peer).await;
+    let result = serve_requests(&mut rx, &channel, legacy.as_ref(), &sink, &conn, &shared, peer).await;
     // The phone's dictation ends with its connection: its audio is dropped, never transcribed later.
     shared.ctx.dictation.cancel_connection(conn.id());
     // Dropping the connection stops its streams; each stream's sender goes with it, so the writer ends.
     drop(conn);
     drop(sink);
-    let _ = writer.await;
+    // A peer that stopped reading would hold the last frames, and this task, for as long as its socket stays open.
+    let stop_writer = writer.abort_handle();
+    if tokio::time::timeout(HANDSHAKE_TIMEOUT, writer).await.is_err() {
+        stop_writer.abort();
+    }
     result
 }
 
-/// Steps 2 and 3: authenticate, then answer requests until the peer leaves.
+/// The device a connection authenticated as.
+struct Authed {
+    kind: Kind,
+    token: String,
+}
+
+/// Steps 2 and 3: authenticate, then answer requests until the peer leaves or its device is revoked. `legacy` is the
+/// client's key when the channel is the phone's.
 async fn serve_requests(
     rx: &mut (impl Stream<Item = Result<Message, WsError>> + Unpin),
     channel: &Arc<Channel>,
+    legacy: Option<&PublicKey>,
     sink: &Sink,
     conn: &Arc<Conn>,
     shared: &Arc<Shared>,
     peer: SocketAddr,
 ) -> Result<(), String> {
-    // The kind of the device this connection authenticated with; None until it does.
-    let mut authed: Option<Kind> = None;
+    // The device this connection authenticated with; None until it does.
+    let mut authed: Option<Authed> = None;
+    let deadline = Instant::now() + HANDSHAKE_TIMEOUT;
+    // Its ticks go on whatever the peer sends, so frames that do not decrypt cannot put the check off.
+    let mut pairing_check = tokio::time::interval_at(Instant::now() + PAIRING_CHECK, PAIRING_CHECK);
+    pairing_check.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut read_failures = 0;
     loop {
-        let limit = if authed.is_some() { None } else { Some(HANDSHAKE_TIMEOUT) };
-        let Some(frame) = next_text(rx, limit).await? else { return Ok(()) };
+        let next = match &authed {
+            None => tokio::time::timeout_at(deadline, next_text(rx, None))
+                .await
+                .map_err(|_| "not authenticated before the handshake timeout".to_string())??,
+            Some(device) => tokio::select! {
+                next = next_text(rx, None) => next?,
+                _ = pairing_check.tick() => {
+                    match devices::kind_of(&shared.dir, &device.token) {
+                        Ok(Some(_)) => read_failures = 0,
+                        Err(_) if read_failures + 1 < PAIRING_READ_FAILURES => read_failures += 1,
+                        Ok(None) | Err(_) => {
+                            eprintln!("bridge: {peer} is no longer paired; closed");
+                            sink.close(UNAUTHORIZED_CLOSE, "unauthorized");
+                            return Ok(());
+                        }
+                    }
+                    continue;
+                }
+            },
+        };
+        let Some(frame) = next else { return Ok(()) };
         // An undecryptable frame is dropped, not answered: it proves nothing about the peer.
         let Some(plain) = channel.open(&frame) else { continue };
         let msg: Value = match serde_json::from_str(&plain) {
@@ -167,14 +221,18 @@ async fn serve_requests(
         };
         let token = msg.get("deviceToken").and_then(Value::as_str).unwrap_or("");
 
-        if authed.is_none() {
+        let Some(device) = &authed else {
             let kind = if msg.get("type") == Some(&json!("e2ee_auth")) {
                 devices::authenticate(&shared.dir, token)
             } else {
                 None
             };
-            if let Some(kind) = kind {
-                authed = Some(kind);
+            let played_back = kind.is_some() && legacy.is_some_and(|key| !shared.legacy_hellos.first_use(key));
+            if played_back {
+                eprintln!("bridge: {peer} sent a hello that already authenticated a connection");
+            }
+            if let Some(kind) = kind.filter(|_| !played_back) {
+                authed = Some(Authed { kind, token: token.to_string() });
                 eprintln!("bridge: {peer} authenticated ({kind:?} device)");
                 if !sink.json(&json!({ "type": "e2ee_authenticated" })) {
                     return Ok(());
@@ -186,7 +244,7 @@ async fn serve_requests(
             sink.json(&json!({ "type": "e2ee_error", "error": { "code": "unauthorized" } }));
             sink.close(UNAUTHORIZED_CLOSE, "unauthorized");
             return Ok(());
-        }
+        };
 
         // The token is checked on every frame: a revoked device is refused on its next frame.
         let Some(frame_kind) = devices::authenticate(&shared.dir, token) else {
@@ -198,7 +256,7 @@ async fn serve_requests(
         };
         // A machine on the connection or on the frame makes the request a machine's: a machine cannot use another
         // device's token to mint access (grants.rs).
-        let caller = if authed == Some(Kind::Machine) || frame_kind == Kind::Machine { Kind::Machine } else { Kind::Phone };
+        let caller = if device.kind == Kind::Machine || frame_kind == Kind::Machine { Kind::Machine } else { Kind::Phone };
 
         // Catalog and herdr reads touch the disk and the socket; keep them off the reactor.
         let ctx = shared.ctx.clone();

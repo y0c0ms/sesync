@@ -5,7 +5,9 @@
 //! plaintext `{"type":"e2ee_ready"}`. Every later frame is `base64(nonce ‖ box)` under the shared key
 //! `nacl.box.before(clientPublic, serverSecret)`, where `box` is NaCl's `secretbox` output: the
 //! 16-byte Poly1305 tag followed by the ciphertext. The `crypto_box` crate emits that same layout,
-//! which the known-answer test below pins against tweetnacl output byte for byte.
+//! which the known-answer test below pins against tweetnacl output byte for byte. A frame carries a random nonce and
+//! no order, so the channel remembers the nonces it opened and refuses a repeated one; a whole connection played back is
+//! refused by `legacy_hellos.rs`.
 //! Crypto note: X25519 + XSalsa20-Poly1305 is classical. It is acceptable for the phone only because it runs
 //! inside WireGuard, itself classical; the app has no post-quantum handshake yet.
 //!
@@ -21,6 +23,7 @@ use crypto_box::{Nonce, PublicKey, SalsaBox, SecretKey};
 use parking_lot::Mutex;
 use ring::aead::{Aad, LessSafeKey, Nonce as GcmNonce, UnboundKey, AES_256_GCM};
 use ring::rand::{SecureRandom, SystemRandom};
+use std::collections::HashSet;
 
 const NONCE_LEN: usize = 24;
 const TAG_LEN: usize = 16;
@@ -32,7 +35,7 @@ pub struct Channel {
 }
 
 enum Kind {
-    Legacy(SalsaBox),
+    Legacy(Legacy),
     Hybrid(Hybrid),
 }
 
@@ -41,6 +44,12 @@ enum Kind {
 pub enum Side {
     Bridge,
     Client,
+}
+
+struct Legacy {
+    boxed: SalsaBox,
+    /// The nonce of every frame opened on this connection.
+    opened: Mutex<HashSet<[u8; NONCE_LEN]>>,
 }
 
 struct Hybrid {
@@ -55,7 +64,7 @@ struct Hybrid {
 impl Channel {
     /// The legacy channel: `client`'s public key against `server`'s secret (or the other way round).
     pub fn new(client: &PublicKey, server: &SecretKey) -> Channel {
-        Channel { kind: Kind::Legacy(SalsaBox::new(client, server)) }
+        Channel { kind: Kind::Legacy(Legacy { boxed: SalsaBox::new(client, server), opened: Mutex::default() }) }
     }
 
     /// The hybrid channel for `side`, from a finished handshake's keys.
@@ -72,7 +81,7 @@ impl Channel {
     /// taken until `deliver` returns, so frames sealed on different threads still leave in counter order.
     pub fn seal_then<T>(&self, plaintext: &[u8], deliver: impl FnOnce(Vec<u8>) -> T) -> Result<T, String> {
         match &self.kind {
-            Kind::Legacy(boxed) => {
+            Kind::Legacy(Legacy { boxed, .. }) => {
                 let mut nonce = [0u8; NONCE_LEN];
                 SystemRandom::new().fill(&mut nonce)
                     .map_err(|_| "no system randomness for an E2EE frame".to_string())?;
@@ -105,16 +114,20 @@ impl Channel {
     }
 
     /// Decrypt one inbound text frame. None for anything that is not a valid frame under this key:
-    /// malformed base64, too short, a failed tag, a replayed or reordered hybrid frame, or non-UTF-8 plaintext.
+    /// malformed base64, too short, a failed tag, a replayed frame, a reordered hybrid frame, or non-UTF-8 plaintext.
     pub fn open(&self, frame: &str) -> Option<String> {
         let bytes = STANDARD.decode(frame).ok()?;
         let plaintext = match &self.kind {
-            Kind::Legacy(boxed) => {
+            Kind::Legacy(Legacy { boxed, opened }) => {
                 if bytes.len() < NONCE_LEN + TAG_LEN {
                     return None;
                 }
                 let (nonce, boxed_bytes) = bytes.split_at(NONCE_LEN);
-                boxed.decrypt(Nonce::from_slice(nonce), boxed_bytes).ok()?
+                let plain = boxed.decrypt(Nonce::from_slice(nonce), boxed_bytes).ok()?;
+                if !opened.lock().insert(nonce.try_into().ok()?) {
+                    return None;
+                }
+                plain
             }
             Kind::Hybrid(h) => {
                 if bytes.len() < COUNTER_LEN + TAG_LEN {
@@ -187,6 +200,7 @@ mod tests {
         // The bridge's side of the same shared key: client public against server secret.
         let channel = Channel::new(&client_pub, &secret(2));
         assert_eq!(channel.open(FRAME_B64).as_deref(), Some("hello bridge"));
+        assert_eq!(channel.open(FRAME_B64), None, "a repeated frame is refused");
         let nonce = [3u8; NONCE_LEN];
         let boxed = SalsaBox::new(&client_pub, &secret(2));
         assert_eq!(STANDARD.encode(legacy_frame(&boxed, &nonce, b"hello bridge").unwrap()), FRAME_B64);

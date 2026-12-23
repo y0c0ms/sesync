@@ -3,8 +3,8 @@
 //! reveal a token that would work. SHA-256 rather than a slow hash is deliberate: the input carries 256 bits of
 //! entropy, so there is nothing to brute-force.
 //!
-//! Every authenticated frame re-reads the store, so revoking a device takes effect on its next frame, with no
-//! restart. Any read failure denies access. Writes made in this process are serialised: the bridge serves
+//! Every authenticated frame re-reads the store, and an open connection is checked every two seconds (`server.rs`), so
+//! revoking a device cuts it off with no restart, also when it only watches a stream. Any read failure denies access. Writes made in this process are serialised: the bridge serves
 //! connections on blocking threads at once, and a grant and a revoke must not overwrite each other.
 
 use ring::rand::{SecureRandom, SystemRandom};
@@ -113,16 +113,21 @@ pub fn revoke_machine(dir: &Path, id: &str) -> Result<Device, Refusal> {
 
 /// The kind of the device `token` belongs to, or None when no paired device has it. Any read failure is None.
 pub fn authenticate(dir: &Path, token: &str) -> Option<Kind> {
-    let store = read(dir).ok()?;
+    kind_of(dir, token).ok().flatten()
+}
+
+/// `authenticate`, with a store that could not be read told apart from a device that is not paired.
+pub fn kind_of(dir: &Path, token: &str) -> Result<Option<Kind>, String> {
+    let store = read(dir)?;
     let presented = token_hash(token);
     // Compare every entry, not until the first match, so timing does not reveal which device.
-    store.devices.iter().fold(None, |found, d| {
+    Ok(store.devices.iter().fold(None, |found, d| {
         if constant_time_eq(presented.as_bytes(), d.token_sha256.as_bytes()) {
             Some(d.kind)
         } else {
             found
         }
-    })
+    }))
 }
 
 /// Equal bytes compare equal without an early exit on the first difference.
