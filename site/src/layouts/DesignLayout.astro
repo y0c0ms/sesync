@@ -7,7 +7,7 @@ interface Props {
   variant: "v-a" | "v-b" | "v-c";
   title: string;
   description: string;
-  /** Show the design chooser in the header. */
+  /** Link the design chooser in the header: the design pages do, the live page does not. */
   chooser?: boolean;
 }
 
@@ -29,7 +29,7 @@ const repo = 'https://github.com/y0c0ms/sesync';
   <body class:list={["design-body", variant]}>
     <div class="tide" aria-hidden="true"></div>
     <header class="top">
-      <a class="brand" href={`${base}designs/`}>
+      <a class="brand" href={base}>
         <img src={`${base}media/brand/mark.png`} alt="" width="64" height="66" />
         <span>sesync</span>
       </a>
@@ -56,6 +56,16 @@ const repo = 'https://github.com/y0c0ms/sesync';
     </footer>
 
     <script>
+      // A reader who asked for less motion gets still recordings with controls, not looping ones.
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        for (const video of document.querySelectorAll("video")) {
+          video.removeAttribute("autoplay");
+          video.pause();
+          video.load();
+          video.controls = true;
+        }
+      }
+
       // Reveal sections once, as they come into view.
       const reveal = document.querySelectorAll<HTMLElement>("[data-reveal], main > section");
       if ("IntersectionObserver" in window) {

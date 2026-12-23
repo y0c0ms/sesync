@@ -260,11 +260,12 @@ body.v-c {
   --tentacle-mid: #7fbfb2;
   --tentacle-tip: #35d0b0;
 
+  color-scheme: dark;
   color: var(--ink);
   background:
     radial-gradient(120rem 60rem at 80% -20%, rgb(53 208 176 / 14%), transparent 62%),
     radial-gradient(90rem 50rem at -10% 30%, rgb(20 90 110 / 22%), transparent 60%),
-    linear-gradient(180deg, #071413 0%, #050d0d 40%, #04090a 100%);
+    linear-gradient(180deg, #071413 0%, #050d0d 40%, #04090a 100%) #06100f;
   background-attachment: fixed;
 }
 
@@ -447,3 +448,72 @@ body.v-c .foot { position: relative; z-index: 1; }
 .v-c .hero > .tentacle-field { z-index: 0; }
 
 
+
+/* ---------- small screens ---------- */
+
+.design-body .foot { padding-inline: clamp(1rem, 4vw, 2.5rem); padding-bottom: 1.5rem; }
+
+.design-body .button { min-height: 44px; }
+
+.design-body .top nav a { padding: 0.6rem 0; }
+
+.design-body :is(a, button, summary):focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+@media (max-width: 899px) {
+  /* The words cover the whole width here, so the arms go back to being a hint behind them. */
+  .tentacle-bg { opacity: 0.26; }
+}
+
+@media (max-width: 720px) {
+  /* One row that scrolls sideways, instead of three rows of the screen kept for the menu. */
+  .design-body .top { padding-block: 0.25rem; }
+
+  .design-body .top nav {
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 2rem), transparent);
+    padding-right: 2rem;
+  }
+
+  .design-body .top nav a { padding: 0.85rem 0; }
+
+  /* A command and what it does, one above the other: side by side the command broke at every word. */
+  .design-body .table-scroll :is(table, tbody, tr, td) { display: block; }
+
+  .design-body .table-scroll thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .design-body .table-scroll tr { padding: 0.75rem 0; border-bottom: 1px solid var(--line); }
+
+  .design-body .table-scroll td { padding: 0; border: 0; }
+
+  .design-body .table-scroll td + td { margin-top: 0.35rem; }
+
+  /* Three phone screens under each other were three full screens of scrolling. */
+  .design-body .phone-row {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    padding-bottom: 0.75rem;
+  }
+
+  .design-body .phone-row figure { flex: 0 0 62%; scroll-snap-align: start; }
+
+  .design-body .kicker { border-radius: 14px; }
+
+  .design-body .flow { flex-direction: column; align-items: stretch; }
+
+  .design-body .flow .arrow { align-self: center; transform: rotate(90deg); }
+}
