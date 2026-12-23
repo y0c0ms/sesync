@@ -2,7 +2,7 @@
 
 Three surfaces were reviewed screen by screen with invented data: the Agent Hub app (0.0.70, on an Android 15 emulator
 at phone and tablet size), the site, and the output of `sesync`. This page has the choices that are the operator's, then
-what the polish branches changed. The options are tracked in one issue, linked from each polish pull request.
+what the polish branches changed. The options are tracked in #82.
 
 ## Where the redesign stood
 

@@ -4,6 +4,19 @@ Snapshot, not truth. When this file disagrees with the code or the tests, the co
 tests win, and you fix this file. Update it at the end of every work session. The history of
 earlier sessions is in `git log`.
 
+## State on 2026-12-23 (design review; nothing merged, deployed or installed)
+
+| Item | Where |
+|---|---|
+| **App polish** | agent-hub repository, five branches, each on top of the one before: `phone/terminal-keys-above-keyboard`, `phone/readable-status`, `phone/offline-and-empty-states`, `phone/words`, `phone/touch-targets`. Base `phone/release-0.0.70`. |
+| **Site polish** | `site/polish`. **Merging it to `main` deploys the site** (`pages.yml`). |
+| **Command line** | `cli/readable-output`: `--help` everywhere, a usage mistake says what is wrong in two lines, `bridge devices` in columns with ages, the TUI's Machines tab says `idle` and `needs you`. `sesync machine list` keeps the bridge's state words, which the `prompt-agent-over-bridge` skill reads. |
+| **Choices for the operator** | #82, with the options in [`docs/design/2026-12`](design/2026-12/README.md). |
+
+Not done: the Detox specs were edited for the new labels but not run (they run a real omp); nothing was tried on a physical phone.
+
+Next action: the operator answers #82; the app branches go into the next app release.
+
 ## State on 2026-12-15 (v0.2.0 release; branch `v0.2.0-prep`)
 
 | Item | What changed |
