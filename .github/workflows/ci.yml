@@ -90,6 +90,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "--status failed" }
           & "sesync\target\release\sesync.exe" --once
           if ($LASTEXITCODE -ne 0) { throw "--once failed" }
+      - name: the hooks a Windows checkout packages run under bash
+        shell: bash
+        run: |
+          if grep -l $'\r' hooks/*; then echo "a hook has CRLF line endings" >&2; exit 1; fi
+          bash -n hooks/claude-hook.sh
       - name: per-user installer lifecycle (no admin)
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File tests\install_package.ps1

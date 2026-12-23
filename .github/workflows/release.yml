@@ -44,6 +44,9 @@ jobs:
           cp "sesync/target/release/sesync${EXT}" "$STAGE/bin/"
           cp hooks/* "$STAGE/share/sesync/hooks/"
           cp README.md LICENSE "$STAGE/"
+          # The hooks run under a Unix shell on every OS: one with CRLF endings fails on each prompt.
+          if grep -l $'\r' "$STAGE"/share/sesync/hooks/*; then echo "a hook has CRLF line endings" >&2; exit 1; fi
+          for hook in "$STAGE"/share/sesync/hooks/*.sh; do bash -n "$hook"; done
           if [ "${{ runner.os }}" = "Windows" ]; then
             # winget resolves RelativeFilePath from the root of the zip, so bin\ must sit
             # at the top level of the archive, not inside the versioned folder.

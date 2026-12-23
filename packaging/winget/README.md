@@ -4,7 +4,7 @@ These templates follow the winget manifest schema v1.10.0
 (microsoft/winget-cli, schemas/JSON/manifests/v1.10.0). Three files make one version:
 `*.yaml` version, installer, and default locale.
 
-Placeholders in `<angle brackets>` are filled by the release workflow:
+Placeholders in `<angle brackets>` are filled by hand for each version (the release workflow does not do it):
 - `<VERSION>`: the release version, for example 0.1.0
 - `<URL>`: the HTTPS URL of the Windows zip archive on the GitHub release
 - `<SHA256>`: SHA256 of that zip, from the release's SHA256SUMS file

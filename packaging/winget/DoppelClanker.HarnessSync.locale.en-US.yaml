@@ -5,7 +5,7 @@ PackageLocale: en-US
 Publisher: y0c0ms
 PublisherUrl: https://github.com/y0c0ms
 PackageName: sesync
-PackageUrl: https://github.com/y0c0ms/DoppelClanker
+PackageUrl: https://github.com/y0c0ms/sesync
 License: MIT
 ShortDescription: Keep coding-agent sessions in step across harnesses (omp, Pi, OpenCode, Claude Code).
 Tags:

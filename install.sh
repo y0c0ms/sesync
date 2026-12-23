@@ -56,9 +56,10 @@ fi
 if [ "$NOBUILD" = 0 ]; then
   command -v cargo >/dev/null 2>&1 || { echo "cargo is required (install Rust stable)" >&2; exit 1; }
   echo "== building"
-  (cd "$ROOT/sesync-lock" && cargo build --release --quiet)
-  (cd "$ROOT/sesync-conv" && cargo build --release --quiet)
-  (cd "$ROOT/sesync" && cargo build --release --quiet)
+  for crate in sesync-lock sesync-conv sesync; do
+    # The target directory is named, because CARGO_TARGET_DIR or a cargo config may point builds elsewhere.
+    (cd "$ROOT/$crate" && cargo build --release --quiet --target-dir "$ROOT/$crate/target")
+  done
 else
   echo "== using existing release binaries (--no-build)"
 fi

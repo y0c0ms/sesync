@@ -58,9 +58,11 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
 }
 
 Write-Host "== building"
-Push-Location (Join-Path $Root "sesync-lock");      cargo build --release --quiet; Pop-Location
-Push-Location (Join-Path $Root "sesync-conv");    cargo build --release --quiet; Pop-Location
-Push-Location (Join-Path $Root "sesync"); cargo build --release --quiet; Pop-Location
+foreach ($crate in "sesync-lock", "sesync-conv", "sesync") {
+  cargo build --release --quiet --manifest-path (Join-Path $Root "$crate\Cargo.toml") --target-dir (Join-Path $Root "$crate\target")
+  # PowerShell does not stop when a program fails, and an older build may still be there to install.
+  if ($LASTEXITCODE -ne 0) { throw "building $crate failed; nothing was installed" }
+}
 
 New-Item -ItemType Directory -Force -Path $Bin, (Join-Path $Share "hooks") | Out-Null
 $recorded = @()
