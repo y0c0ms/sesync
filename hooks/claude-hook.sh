@@ -6,6 +6,8 @@
 #
 #   UserPromptSubmit  -> claim; on refusal emit {"decision":"block"} so the
 #                        prompt is not sent and the user sees who holds it.
+#                        A claim by "phone" is this prompt's own: the bridge
+#                        claims before it types and holds it for the turn.
 #   Stop / SessionEnd -> release.
 #
 # Fail open: if sesync-lock is missing, print a notice as additionalContext and
@@ -26,7 +28,7 @@ elif command -v sesync-lock >/dev/null 2>&1; then
 elif command -v sesync-lock.exe >/dev/null 2>&1; then
   HS="$(command -v sesync-lock.exe)"
 else
-  HS="$HOME/bin/sesync-lock"
+  HS="$HOME/.local/bin/sesync-lock"
 fi
 IN=$(cat)
 SID=${CLAUDE_CODE_SESSION_ID:-$(printf '%s' "$IN" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)}
@@ -35,7 +37,7 @@ PID=${CLAUDE_PID:-$PPID}
 
 if [ ! -x "$HS" ]; then
   if [ "$EVENT" = "submit" ]; then
-    printf '{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"sesync: lock binary missing (sesync-lock is not on PATH); this turn is unprotected (cd ~/.local/share/sesync/lock && cargo build --release && cp target/release/sesync-lock.exe ~/bin/)"}}\n'
+    printf '{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"sesync: lock binary missing (sesync-lock is not on PATH); this turn is unprotected (install sesync again: https://github.com/y0c0ms/sesync#install)"}}\n'
   fi
   exit 0
 fi
@@ -45,6 +47,7 @@ case "$EVENT" in
     OUT=$("$HS" claim "$SID" claude "$PID" "$SID" 2>/dev/null); RC=$?
     if [ "$RC" = 2 ]; then
       WHO=${OUT%% *}; WPID=${OUT#* }
+      [ "$WHO" = phone ] && exit 0
       printf '{"decision":"block","reason":"This conversation is being written by %s (pid %s). Finish the turn there first; this prompt was not sent."}\n' "$WHO" "$WPID"
     fi
     ;;

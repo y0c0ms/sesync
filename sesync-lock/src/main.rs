@@ -15,8 +15,9 @@
 //! * Stale locks are detected by pid liveness. A harness killed mid-turn
 //!   leaves a lock whose pid is dead; `check` treats that as free and `sweep`
 //!   removes it. No timeouts, no clocks to disagree about.
-//! * Creation is atomic (create_new). Two harnesses racing for the same
-//!   conversation cannot both win.
+//! * Every change to the lock files (claim, release, sweep) runs under one
+//!   system file lock, so two harnesses racing for the same conversation
+//!   cannot both win: not on a free one, and not on a stale one.
 //! * The conversation id is the SOURCE session id. Mirrors in other harnesses
 //!   map back to it through the daemon's state; the hooks pass whatever id
 //!   their harness has and the daemon resolves it before calling us (or the
@@ -209,12 +210,23 @@ fn now_nanos() -> u128 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
 }
 
+/// Serialises the changes to the lock files: held from before a claim reads a lock until after it has written its own.
+/// Without it two claimers both read "stale" (or a lock created and not yet written) and both take it. The system
+/// releases it when the file closes, also when the process dies. A file system without file locks gives None: the
+/// change then runs as it did before the guard existed.
+fn guard() -> Option<fs::File> {
+    let file = fs::OpenOptions::new().write(true).create(true).truncate(false).open(lock_dir().join(".guard")).ok()?;
+    file.lock().ok()?;
+    Some(file)
+}
+
 fn claim(id: &str, harness: &str, pid: u32, target: &str, force: bool) -> i32 {
     let dir = lock_dir();
     if fs::create_dir_all(&dir).is_err() {
         eprintln!("sesync_lock: cannot create {}", dir.display());
         return 1;
     }
+    let _guard = guard();
     let p = lock_path(id);
     let line = format!("{harness} {pid} {} {target}\n", now());
     match lock_state(&p) {
@@ -267,6 +279,7 @@ fn claim(id: &str, harness: &str, pid: u32, target: &str, force: bool) -> i32 {
 }
 
 fn release(id: &str, harness: &str, pid: u32) -> i32 {
+    let _guard = guard();
     let p = lock_path(id);
     match read_lock(&p) {
         None => 0, // nothing to release is not an error
@@ -299,6 +312,7 @@ fn check(id: &str) -> i32 {
 fn sweep() -> i32 {
     let dir = lock_dir();
     let Ok(rd) = fs::read_dir(&dir) else { return 0 };
+    let _guard = guard();
     let mut removed = 0;
     for e in rd.flatten() {
         let p = e.path();

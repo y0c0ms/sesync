@@ -141,3 +141,30 @@ fn ids_are_sanitised_against_path_escape() {
     assert_eq!(code(&o), 0);
     assert!(d.lock_file("evil").exists(), "traversal chars must be stripped");
 }
+
+#[test]
+fn of_many_claims_at_once_exactly_one_wins_on_a_free_and_on_a_stale_conversation() {
+    let d = Dir::new("race");
+    let pid = self_pid().to_string();
+    for stale in [false, true] {
+        for round in 0..150 {
+            let conv = format!("conv-{stale}-{round}");
+            if stale {
+                fs::write(d.lock_file(&conv), format!("omp {DEAD_PID} 1 t\n")).unwrap();
+            }
+            // Started together, each as a harness of its own with a live pid, as the hooks of several windows are.
+            let claims: Vec<_> = (0..8)
+                .map(|n| {
+                    Command::new(BIN)
+                        .args(["claim", &conv, &format!("harness{n}"), &pid, "t"])
+                        .env("SESYNC_LOCK_DIR", &d.0)
+                        .stdout(std::process::Stdio::null())
+                        .spawn()
+                        .expect("run sesync_lock")
+                })
+                .collect();
+            let won = claims.into_iter().map(|mut c| c.wait().unwrap()).filter(|s| s.success()).count();
+            assert_eq!(won, 1, "stale: {stale}, round {round}: {won} claimers were told they hold the conversation");
+        }
+    }
+}
