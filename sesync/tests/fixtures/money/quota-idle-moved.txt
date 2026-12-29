@@ -1,0 +1,12 @@
+───────────────────────────────────────────────────────────────────
+
+ The provider cache expired (idle 2.0 h, it keeps 60 min). Sending
+
+   Send as is
+ → Compact first, then send
+   Cancel (keep the prompt in the editor)
+
+ ↑↓ navigate  type filter  enter select  esc cancel
+
+───────────────────────────────────────────────────────────────────
+models.dev: offline · catalog only

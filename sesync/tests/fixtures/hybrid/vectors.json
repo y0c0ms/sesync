@@ -1,0 +1,47 @@
+{
+  "about": "Protocol v3 of the sesync bridge (docs/BRIDGE.md, Framing). The same file is in sesync and in the app; both test against it. All keys and the token are made up.",
+  "deviceToken": "example-device-token-for-the-vectors-only-0",
+  "clientX25519SecretB64": "ERERERERERERERERERERERERERERERERERERERERERE=",
+  "clientMlkemSeedB64": "MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMw==",
+  "bridgeX25519SecretB64": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=",
+  "bridgeX25519PublicB64": "D6poTtKIZ7l/Smot7l34zpdOdrcBjj8iocTPJnhXDyA=",
+  "bridgeEncapsulationRandomnessB64": "REREREREREREREREREREREREREREREREREREREREREQ=",
+  "hello": {
+    "type": "e2ee_hello",
+    "v": 3,
+    "publicKeyB64": "e06Qm75//kTEZaIgA31gjuNYl9Me+XLwf3SJLLD3PxM=",
+    "mlkemEncapsulationKeyB64": "AQjM6uNz+0thb/UrvGI63/V63CzJALJHk8IQPmAjV5p5fCeMnfAOkWtEAKW2e1Bgk6KsVaAX/6lZ29anPkgnR+VQr7OX4dWQJTQEiVkG8FRJpWmAGcldsjMF4yeec1d5CEdYeXCG06ZcEzLLQuszHyi+55sAw2ZHhUWoIOdK0DdP54VI0DJ/FBrGQPcvaPudEUJpRcEa/SUuDYNFjuyYCGOp80PKcxuoo1x2DKxCb9AynTkrzBcN1uPNFXGQrUBkpOmydbhWfPOx0YrIymxCsCuJnAYcY8Gu7Rkx5pus4mq3dTLH6lkDSrxR+kCaXYSDPey8vAepDSyTsGzC81d82KtC0sfNBTgk6KdDrBSDh4RQlRW30LI+FCENCmUehNpjiakdnPSbGIw4oZkkuckpXDo5oiqbZhcIC3oZx4sbY7OjBMTF7wedYQAYrrdC3jiMPXF4mmExmkatPmGaY9HMeHUOygRy1HdZ2GUVfKp8JEEzq1WzquBRM5SxO8tqGbSO71q9GkLKkPmDs0MqNDOIlBBMDDqek0NcgOa9tguWo8y9t+vIuCCdGomBAoF29oEPMKetedNUe/lM7GtbSRbJ3VObyvIf7Zp8W4Wg0sKqWkWOXmJ0ZjWtwCivyke9fsnAljNQ9Ddu2/jLz8Avb9a4EwMhwHsQj4tgQiW+7hwl++C7Nbe4SlqpgDCbzKJwJZDK7YpSJRektDVLs3EXwTZm5uM9BckXeaMiOxlo7pxx6jfEHcysFrtqSmyidYbI2md/AMiJJDOABSJWV3tL0xbNAgu7yQJxzPld6owBSqibIcYi+tsT4GV0AEk1N2UKqSA39vljU6SvDDJYlMo5Kiu+sgZ0yFwM9TvFb9wOPsGICtLHtmMNyaiztiY8WBiojhewOiq+lYea0eZnybVlhIZDrJDHNTcfa7GE7EkAwAKuShYifBpQ6PKfILZ8t7aD91ZzIYl1WOtpwBxyPYQIQSxFK5abD5s6CRgAvDCrbGG0BNZXg9YPAEMJU+KhQWMWdJMl2KW7t/ylSTeD7NgauLBP+VEj3azKiQiCl4UmJZhwqjNeUMBu6lGRpQzBXVxFV4l+5BdkhHx0DXVKQymIqoAXSRMbRCOEfMwkt1MdopqF9xAo49Jdb+wLZluww8Nkj5h3FSZ5s6lDznCS2nFJ9uJA/vcGteEunkwB85GdtjMvc3c6BskuZUo1MMVUJ9zA4lWa1Zsc/FodlTFub8TDXSqDXZBYAPJ0O/UQ/jBMgemyU/dupdI04UIyWxa3b8pbFwePcZwvdSJ23+OT01kbI8G2qQwGy7Np+7OWGiuEE1wqTPRVmKhpvzE578OkyFOvmrqKvHxrEzOO1JsDJDacK+JgyLUDxEu3Hfadg8o4a8MIhOlkjJk4ZzR78CAgnTgqfndr2GRZw2srkiGWt0MbOGVM+EEGy/UJzxYf8LltOkGuY8Fe9ugeKRbEK6VTYCwdNttt1ZNrVtJ6ksVm/WsIEOwtrQwSyeR+h2TIRwOMUcMLesElEXtSVkFVtlEnlAiM1HKQ4Kif5aAnxkNF3rWlKamLdlhS6o0Nivp4cEQQvTrdlc0=",
+    "deviceTagB64": "e9t3NvvKFHSWzqfGhEJbU1purXGWLmt65LOKbOycIjg="
+  },
+  "ready": {
+    "type": "e2ee_ready",
+    "v": 3,
+    "mlkemCiphertextB64": "4qOuYkyYFnkSabPnW0wOrlgQoR0ls2/q42GEgvkt7PcxEXqOiJopEVD/p2SIcAtc9O6MzNC9YRJhOCOtoiICGhUyUcYTRhjLypIYrq2X1LNyqLk2mBjbSxtZtmFe1aFiBRQhuId6N7tUK8ds7adbafDfGN010obqOxmyBetc5FEiLewkE9AeFOfpLSbKjB8Pl5s7STkafCESlRlTwstQOK4AyJ9JyyTU631fhdLOj5/5dUlNDA8Ps82UN7yKBKmLfQ/usHbD3pijurg1TPShqpdetC2XSbGiYdh+MMUDOMBxQBo0dn54+kJmF+A/i83shgWLt/SYCPcxbM0Lv7IfBGrPLu3dclGcAjpgp7x6IEeUZ8DzT/vhouJm4ucvWegWuQyDpHtL55WqhqvMQUEnPpdfGjCpCtbvBTmPLu27yrHCHshl2s0GjkEJmrIospbWaGbuhYJIVZf2uv+L4BEhcbaYs8Z3sNhPTYMIwIXLBuk8eWXCvry4bPKTEJmKABa3NsPyvC8bgGlPn+97QtCJNK8Hu3kuyP7nIrmSrQbm0bMsazTKPY9x467eaWbIGAXLGh7RyJwT9ORBy2CPD4s7bv8RTF4iCTeMoHhqp3Rh6jURNREVXipSNrSmfN1aEIUYRGmHj6JTagkeZuPnm46/w87o6tyytJEp75t+GVTaQ65SIoJPmxkWVR9cPDQKWvcbmL90/xNlTdpxu5WS7FLlgJBOXh3YPlrnQjcFaQcl/GBlR9rs+18XonQ2nWSzsYPFKCuSd/N3o2DAL4u7M4lzC7k3nEwC0kNR3rhd7NT0hDmRqFJPdB04nBUqN/Pn40Mcy9J3SzrN8Ez3cOpDkRXVaFypzNqr0NWJXtHNf5xDQLOHqv7Y2YCbcHIa5OldoYTX7hbJw5DsxkBqjAskSmUlyijmAsoONQHom4iQ9loMK06odil81NvlwkpQJKACH0FLwpbtxgGzeqs4cWfgd8v9nC00+Oc+YaLJVoy4cLb0FCi/bL9lU6IWh5982OxKQVwWswv6FMmQQQLP4WmrzyId+8cKSUDw61z1B9+zfiqLH3W5QmTcqVZGZrgPuIDHA0055/HK7BiB5q1x1a9mxUVFoTa+NkTf5GFs6r/Y26XbpLwyq3o21aucSjpwzrByS9pUg9nE6d2QcM7c8bACIJyRyVaCdaJvvMIWzeTp3Qk+3652f/WDn+A8FkeMGbK4peVMErWE97z9txLptk4GEDGZt5WhLlqXQfBTFyCFVgF0xZTyEoOIcBa/KlVYKrTwosHqmUJvF+dBSxOUOnmpRaDh+v81MH1xSlZrOySin1xZowulBDWKB+VuJ31lXo2SrEQ9KHSV8Kj4D/uBOev2NxRq+aD5se9ZiAB9odIGy3HHnDjtuOoKW54AeDHOMrQMC+ByVNGEQzCY3eiSs8Gl33Ram6dnq19AqG3zT8Jdsw8x3tw="
+  },
+  "clientToBridgeKeyB64": "sthk6bmjHkk0nwjYnrqZEsoTc9+htn6ureGZbHC2rY8=",
+  "bridgeToClientKeyB64": "ca3hsSrg8CfxGntDBKngWJwonSDXCJpBqB7iiJhR7AI=",
+  "clientToBridge": [
+    {
+      "text": "{\"type\":\"e2ee_auth\"}",
+      "frameB64": "AAAAAAAAAAFLFfwBil/0x7G/6auuHbE7msDFi5d6QcckAI2k7KOsi4YPftI="
+    },
+    {
+      "text": "status.get é 你好",
+      "frameB64": "AAAAAAAAAAKALDih+ax8wRlwXF5d4VnSt692jqTaIGJJInwM+Xw7q0np90Y="
+    }
+  ],
+  "bridgeToClient": [
+    {
+      "text": "{\"type\":\"e2ee_authenticated\"}",
+      "frameB64": "AAAAAAAAAAGsgAtF45yBC2p5PCOTXQXyjGY6WmIQzWKAa8ZsGPyMYYIbMAyMRUW4dKmKbqc="
+    },
+    {
+      "binaryB64": "AP8H",
+      "frameB64": "AAAAAAAAAAI+bqhose0T17IYbcfjNLKgsykk"
+    },
+    {
+      "text": "",
+      "frameB64": "AAAAAAAAAANd9apqXOOoJlBBEKYjCjyv"
+    }
+  ]
+}

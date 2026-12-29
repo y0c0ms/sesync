@@ -1,0 +1,4 @@
+# Files a Unix shell or the harnesses run. A Windows checkout would give them CRLF endings (core.autocrlf), and bash
+# refuses such a script: the Windows archive of v0.2.0 shipped a Claude Code hook that failed on every prompt.
+*.sh    text eol=lf
+hooks/* text eol=lf

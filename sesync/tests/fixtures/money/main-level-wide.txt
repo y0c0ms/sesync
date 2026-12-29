@@ -1,0 +1,34 @@
+                                                                                                                                                  ░┃󰄽
+ Earlier answer 5. The LoRA run has done 61 of 180 questions.                                                                                     ░┃󰚩
+                                                                                                                                                  ░┃󱁉
+                                                                                                                                                  ░┃󰉖
+ ❯ main-level-150: earlier question 6 qqqqqqqqqqqqqqqqqqqq                                                                                        ░┃󰊢
+                                                                                                                                                  ░┃󱇗
+                                                                                                                                                  ░┃󰄵
+ Earlier answer 6. The LoRA run has done 61 of 180 questions.                                                                                     ░┃󰆍
+                                                                                                                                                  ░┃󰨝
+                                                                                                                                                  ░┃󰒓
+ ❯ main-level-150: earlier question 7 qqqqqqqqqqqqqqqqqqqq                                                                                        ░┃
+                                                                                                                                                  ░┃
+                                                                                                                                                  ░┃
+ Earlier answer 7. The LoRA run has done 61 of 180 questions.                                                                                     █┃
+                                                                                                                                                  █┃
+                                                                                                                                                  █┃
+ ❯ Say hi                                                                                                                                         █┃
+                                                                                                                                                  █┃
+                                                                                                                                                  █┃
+ Mock answer: done.                                                                                                                               █┃
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+ anthropic does not support changing the thinking effort mid-session without re-reading the cached prompt. Changing it to high re-reads about 50000
+ tokens, about $0.30.
+ If no key is pressed for 5 min, the level stays as it is.
+
+ → Switch now
+   Compact, then switch
+   Keep the current level
+
+ ↑↓ navigate  type filter  enter select  esc cancel
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+models.dev: offline · catalog only

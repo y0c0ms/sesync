@@ -1,0 +1,86 @@
+[package]
+name = "sesync"
+version = "0.3.0"
+edition = "2021"
+license = "MIT"
+description = "sesync daemon (Rust port of daemon/harness_sync.py)."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+uuid = { version = "1", features = ["v5"] }
+ring = "0.17"
+crypto_box = { version = "0.9", features = ["seal"] }
+sesync-team = { path = "../sesync-team", version = "0.3.0" }
+# The machine protocol's wire types, shared with the service so the two sides cannot drift.
+sesync-protocol = { path = "../sesync-protocol", version = "0.3.0" }
+ratatui = "0.30"
+# The width table ratatui itself places glyphs with (already in the lock file through ratatui),
+# so the list's columns are cut and padded by the same widths the terminal frame uses.
+unicode-width = "0.2"
+rusqlite = { version = "0.43", features = ["bundled"] }
+# `use-dev-tty`: the default Unix reader (mio, edge-triggered) reads 1 KiB of a burst and leaves the rest until more
+# input arrives, so a swipe (hundreds of wheel events) stopped part way. This one polls level-triggered.
+crossterm = { version = "0.29", features = ["use-dev-tty"] }
+sha2 = "0.10"
+zstd = "0.14"
+# `native-certs` is deliberately not used: it reads the operating system's certificate store through
+# the unmaintained `rustls-pemfile` (RUSTSEC-2025-0134). `http_agent` hands `ureq` that same store
+# through `rustls-native-certs` 0.8, the crate the machine client already uses, so an HTTPS call
+# behind a TLS-inspecting proxy (Zscaler re-signs every connection with a corporate CA that only the
+# Windows store holds) still trusts what the platform trusts.
+ureq = { version = "2", features = ["json"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
+qrcodegen = "1"
+# This machine's addresses for `sesync bridge pair` (`bridge::phone_address`), on every platform.
+if-addrs = "0.14"
+# The phone bridge (`sesync bridge`): a WebSocket server on tokio. Only the bridge subcommand runs it.
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "io-util", "signal", "sync"] }
+# `rustls-tls-native-roots`: `sesync machine` can dial a bridge at a `wss://` address (one published over HTTPS, e.g.
+# behind Cloudflare), with the operating system's certificate store for the same reason as `ureq` above. rustls takes
+# its crypto provider (ring) from the feature `ureq` already enables.
+tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"] }
+futures-util = "0.3"
+base64 = "0.22"
+# The gitignore-aware walk behind the phone's file search (files.rs). Only that module uses it.
+ignore = "0.4"
+# Mutexes the bridge holds for one short section each; parking_lot's guards need no poison handling.
+parking_lot = "0.12"
+# The bridge's hybrid handshake for sesync clients (`bridge::hybrid`): ML-KEM-768 (FIPS 203, pure Rust) beside
+# X25519. curve25519-dalek gives the raw X25519 secret the HKDF needs; it is in the lock file through crypto_box.
+ml-kem = { version = "0.3", features = ["getrandom", "zeroize"] }
+curve25519-dalek = "5.1"
+# Wipes the handshake's secrets from memory. Already in the lock file through both of them.
+zeroize = "1"
+# Accent-blind chat search (`bridge::search`): é and e are one letter. Already in the lock file through other crates.
+unicode-normalization = "0.1"
+# File transfer over the bridge (`bridge::transfer`): a directory is sent as a zip. Deflate only, no encryption,
+# bzip2 or lzma, so the crate pulls in as little as it can.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# Voice over the bridge (`bridge::opus`): speech crosses the phone link as Opus. libopus itself (BSD-3-Clause), translated to
+# Rust, so no C toolchain is needed on any platform the bridge is built for.
+unsafe-libopus = "0.2"
+
+[target.'cfg(unix)'.dependencies]
+# A pane's cell size in pixels (`bridge::mouse_px`), and dropping what was typed before a question (`bridge::pair_phone`).
+# `net`: a herdr socket whose timeout is set before it connects (`bridge::herdr`). Already in the lock file through crossterm.
+rustix = { version = "1", features = ["termios", "fs", "net"] }
+
+[target.'cfg(windows)'.dependencies]
+# The process list "Open in herdr" reads (`proc_tree`): herdr on Windows reports only a pane's
+# shell. Already in the lock file through other crates.
+# The phone bridge talks to herdr over its named pipe (`bridge::herdr`, `PeekNamedPipe`).
+# `sesync machine attach` turns on virtual-terminal input so keys arrive as escape sequences (Console).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Pipes", "Win32_System_Console"] }
+
+[dev-dependencies]
+proptest = "1"
+postgres = "0.19"
+# The client end-to-end tests run the real team-server router in-process over a TCP socket.
+# axum is already in the lock file through sesync-team.
+axum = "0.7"
+
+[target.'cfg(windows)'.dev-dependencies]
+# A named pipe that answers as herdr's does (the tests of `bridge::herdr`).
+windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes"] }

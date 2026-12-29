@@ -1,0 +1,15 @@
+[package]
+name = "sesync-lock"
+version = "0.3.0"
+edition = "2021"
+license = "MIT"
+description = "Conversation lock for sesync: one harness writes a conversation at a time."
+
+[dependencies]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
