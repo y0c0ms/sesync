@@ -1,7 +1,7 @@
 ---
 /**
  * Tentacles: a field of drawn octopus arms, generated from a fixed seed so every build is the
- * same, and swayed by the pointer (CSS variables, one rAF loop, no dependencies).
+ * same. The still field is static: no animation and no pointer following.
  */
 interface Props {
   /** How many arms to draw. */
@@ -11,7 +11,7 @@ interface Props {
   /** Opacity of the whole field. */
   opacity?: number;
   class?: string;
-  /** Sway towards the pointer; off for the still variant. */
+  /** Kept as the variant marker for callers of the still field. */
   still?: boolean;
 }
 
@@ -91,31 +91,6 @@ for (let i = 0; i < arms; i++) {
   </g>
 </svg>
 
-{!still && (
-  <script>
-    // Pointer sway: one rAF loop writes two variables; the arms read them through `--f`.
-    const fields = document.querySelectorAll<SVGSVGElement>("[data-tentacles]");
-    if (fields.length && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      let tx = 0, ty = 0, x = 0, y = 0, raf = 0;
-      const step = () => {
-        x += (tx - x) * 0.06;
-        y += (ty - y) * 0.06;
-        for (const svg of fields) {
-          svg.style.setProperty("--sway", x.toFixed(3));
-          svg.style.setProperty("--lift", y.toFixed(3));
-        }
-        raf = Math.abs(tx - x) + Math.abs(ty - y) > 0.001 ? requestAnimationFrame(step) : 0;
-      };
-      const kick = () => { if (!raf) raf = requestAnimationFrame(step); };
-      window.addEventListener("pointermove", (e) => {
-        tx = (e.clientX / window.innerWidth - 0.5) * 2;
-        ty = (e.clientY / window.innerHeight - 0.5) * 2;
-        kick();
-      }, { passive: true });
-      window.addEventListener("pointerleave", () => { tx = 0; ty = 0; kick(); });
-    }
-  </script>
-)}
 
 <style>
   .tentacles {
@@ -131,10 +106,7 @@ for (let i = 0; i < arms; i++) {
   .tentacles .arm,
   .tentacles .arm-glow,
   .tentacles .arm-suckers {
-    transform-box: fill-box;
-    transform-origin: 50% 100%;
-    transform: rotate(calc(var(--f) * var(--sway) * 2.2deg)) translateY(calc(var(--lift) * 1.4px));
-    transition: none;
+    transform: none;
   }
   .tentacles .arm-suckers { opacity: 0.5; }
   @media (prefers-reduced-motion: reduce) {

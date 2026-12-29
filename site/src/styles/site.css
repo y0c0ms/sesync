@@ -267,6 +267,19 @@ a:hover { text-decoration-color: currentColor; }
   box-shadow: var(--shadow);
 }
 
+.screen.video-failed {
+  aspect-ratio: var(--ratio, 16 / 9);
+}
+
+.screen.video-failed video { display: none; }
+
+.screen.video-failed::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--poster) center / cover no-repeat;
+}
+
 .recording video,
 .recording img,
 .frame img {

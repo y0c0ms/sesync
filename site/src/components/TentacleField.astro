@@ -5,8 +5,8 @@
  * underside, creases across the flesh, and two staggered rows of suckers that shrink toward
  * the tip. Generated from a seed, so the same build always draws the same field.
  *
- * Motion: the arms sway continuously (CSS), the pointer turns them a little, and pointing at
- * the right of the page makes them sway harder. All transforms, so nothing re-renders.
+ * The field is still: no animation and no pointer following. The arms are drawn once and
+ * stay as the page's fixed background.
  */
 interface Props {
   arms?: number;
@@ -193,43 +193,8 @@ for (let i = 0; i < arms; i++) {
   ))}
 </svg>
 
-<script>
-  // Continuous sway lives in CSS; this only steers it: the pointer turns the arms a little, and
-  // pointing at the right of the page (where they are) excites them.
-  const fields = document.querySelectorAll<SVGSVGElement>("[data-tentacle-field]");
-  if (fields.length && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    let tx = 0, ty = 0, x = 0, y = 0, raf = 0;
-    const step = () => {
-      x += (tx - x) * 0.05;
-      y += (ty - y) * 0.05;
-      for (const svg of fields) {
-        svg.style.setProperty("--turn", x.toFixed(3));
-        svg.style.setProperty("--rise", y.toFixed(3));
-      }
-      raf = Math.abs(tx - x) + Math.abs(ty - y) > 0.0015 ? requestAnimationFrame(step) : 0;
-    };
-    const kick = () => { if (!raf) raf = requestAnimationFrame(step); };
-    addEventListener("pointermove", (e) => {
-      tx = (e.clientX / innerWidth - 0.5) * 2;
-      ty = (e.clientY / innerHeight - 0.5) * 2;
-      document.documentElement.classList.toggle("arms-awake", e.clientX > innerWidth * 0.55);
-      kick();
-    }, { passive: true });
-    addEventListener("pointerleave", () => {
-      tx = 0; ty = 0;
-      document.documentElement.classList.remove("arms-awake");
-      kick();
-    });
-  }
-</script>
 
 <style>
-  @property --amp {
-    syntax: "<number>";
-    inherits: true;
-    initial-value: 1;
-  }
-
   .tentacle-field {
     position: absolute;
     inset: 0;
@@ -237,9 +202,6 @@ for (let i = 0; i < arms; i++) {
     height: 100%;
     pointer-events: none;
     z-index: 0;
-    --turn: 0;
-    --rise: 0;
-    --amp: 1;
 
     /* The mark's palette: silver flesh, a cold shadow, a sea-green tip. */
     --arm-base: #131b21;
@@ -252,32 +214,7 @@ for (let i = 0; i < arms; i++) {
   }
 
   .tentacle-field .arm-outer {
-    transform-box: fill-box;
-    transform-origin: 100% 50%;
-    transform: translateY(calc(var(--rise) * 7px)) rotate(calc(var(--f) * var(--turn) * 2.2deg));
-  }
-
-  .tentacle-field .arm {
-    transform-box: fill-box;
-    transform-origin: 100% 50%;
-    animation:
-      arm-sway var(--dur, 7s) ease-in-out infinite alternate,
-      arm-drift calc(var(--dur, 7s) * 1.7) ease-in-out infinite alternate;
-    animation-delay: calc(var(--i, 0) * -1.15s), calc(var(--i, 0) * -2.1s);
-    transition: --amp 420ms ease;
-    will-change: transform;
-  }
-
-  html.arms-awake .tentacle-field .arm { --amp: 2.6; }
-
-  @keyframes arm-sway {
-    from { transform: rotate(calc(var(--amp) * -0.9deg)) translateY(calc(var(--amp) * -3px)); }
-    to   { transform: rotate(calc(var(--amp) * 0.9deg)) translateY(calc(var(--amp) * 2px)); }
-  }
-
-  @keyframes arm-drift {
-    from { scale: calc(1 - var(--amp) * 0.004); }
-    to   { scale: calc(1 + var(--amp) * 0.006); }
+    transform: none;
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -57,6 +57,19 @@ const repo = 'https://github.com/y0c0ms/sesync';
     </footer>
 
     <script>
+      // A video that cannot decode shows its poster instead of an empty white box.
+      const showPoster = (video: HTMLVideoElement) => {
+        video.pause();
+        video.removeAttribute("autoplay");
+        video.closest(".screen")?.classList.add("video-failed");
+      };
+      for (const video of document.querySelectorAll<HTMLVideoElement>("video")) {
+        const failed = () => showPoster(video);
+        video.addEventListener("error", failed);
+        for (const source of video.querySelectorAll("source")) source.addEventListener("error", failed);
+        if (video.error || video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) failed();
+      }
+
       // A reader who asked for less motion gets still recordings with controls, not looping ones.
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
         for (const video of document.querySelectorAll("video")) {
