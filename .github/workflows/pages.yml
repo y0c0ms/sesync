@@ -29,6 +29,8 @@ jobs:
       - uses: withastro/action@v3
         with:
           path: site
+          # Astro 6 needs Node 22.12 or newer; the action's default is 20.
+          node-version: 22
       # withastro/action uploads the artifact by default.
 
   deploy:
